@@ -687,3 +687,28 @@ textarea.full-w { width: 100%; }
 .pref-c.lv0.wish { box-shadow: inset 0 0 0 1.5px var(--s7); color: var(--text); }
 .pref-c.on { outline: 2px solid var(--text); outline-offset: 1px; }
 @media (max-width: 900px) { .japan-layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- 家計・毎日の支出・資産の計画と実績・取り込み ---------- */
+.month-nav { display: inline-flex; align-items: center; gap: 6px; } .month-nav b { min-width: 7.5em; text-align: center; font-size: 15px; }
+.nowrap { white-space: nowrap; } .pos { color: var(--good-ink); } td.sat { color: var(--s1); }
+.tbl .sticky-c { position: sticky; left: 0; background: var(--surface); z-index: 1; box-shadow: 1px 0 0 var(--border); }
+.tbl thead .sticky-c { z-index: 2; }
+.tbl tr.now td.sticky-c { background: color-mix(in oklab, var(--accent) 6%, var(--surface)); }
+.tbl tr.sum td { border-top: 1px solid var(--border2); background: var(--surface2); }
+.tbl tr.sum td.sticky-c { background: var(--surface2); }
+.tbl td.click { cursor: pointer; } .tbl td.click:hover { background: var(--hover); }
+.tbl tr.dim td { opacity: .55; }
+.mtx td.sticky-c { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.mtx .link { color: var(--text); text-align: left; }
+.qe { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 12px; align-items: center; }
+.qe > :nth-child(3), .qe > .btn { grid-column: 1 / -1; }
+.qe input { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border2); background: var(--surface); color: var(--text); }
+.form.f3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.chip-c { padding: 4px 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--border2); background: var(--surface); }
+.file-pick { cursor: pointer; }
+.imp { margin-top: 12px; }
+@media (max-width: 900px) {
+
+  .form.f3 { grid-template-columns: 1fr; }
+  .mtx td.sticky-c { max-width: 120px; }
+}

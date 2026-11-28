@@ -59,7 +59,7 @@ export function ledger(tx, cats) {
 // 分類 × 年・月。value は円（支出はマイナスのまま）
 export function buildMatrix(tx, cats, year) {
   const rows = new Map() // category_id|'' → { cat, years:{y:v}, months:{m:v} }
-  const get = id => { if (!rows.has(id)) rows.set(id, { id, cat: cats.find(c => c.id === id) || null, years: {}, months: {}, n: 0 }); return rows.get(id) }
+  const get = id => { if (!rows.has(id)) rows.set(id, { id, cat: cats.find(c => c.id === id) || null, years: {}, months: {}, prevMonths: {}, n: 0 }); return rows.get(id) }
   const years = new Set(), monthsWithData = new Set()
   for (const t of ledger(tx, cats)) {
     const y = Number(t.date.slice(0, 4)), m = Number(t.date.slice(5, 7)), v = Number(t.amount) || 0
@@ -67,24 +67,30 @@ export function buildMatrix(tx, cats, year) {
     const r = get(t.category_id || '')
     r.years[y] = (r.years[y] || 0) + v; r.n++
     if (y === year) { r.months[m] = (r.months[m] || 0) + v; monthsWithData.add(m) }
+    if (y === year - 1) r.prevMonths[m] = (r.prevMonths[m] || 0) + v
   }
   const ys = [...years].sort((a, b) => a - b)
   const cur = ymKey(todayKey())
   // 月平均は「その年でデータのある月」で割る（今年は今月まで）
   const nMonths = Math.max(1, monthsWithData.size || (year === Number(cur.slice(0, 4)) ? Number(cur.slice(5, 7)) : 12))
+  // 今年はまだ途中なので、前年も同じ月まで（1月〜今月）で比べる
+  const partial = year === Number(cur.slice(0, 4)) ? Number(cur.slice(5, 7)) : 0
+  const prevOf = r => { if (!partial) return r.years[year - 1]; const ks = Object.keys(r.prevMonths).filter(k => Number(k) <= partial); return ks.length ? ks.reduce((a, k) => a + r.prevMonths[k], 0) : undefined }
   const out = [...rows.values()].map(r => {
-    const tot = r.years[year] || 0, prev = r.years[year - 1]
+    const tot = r.years[year] || 0, prev = prevOf(r)
     return { ...r, total: tot, avg: tot / nMonths, prev: prev ?? null, diff: prev == null ? null : tot - prev, ratio: prev ? (tot - prev) / Math.abs(prev) : null }
   })
   const order = new Map(cats.map((c, i) => [c.id, [c.kind === 'income' ? 1 : 0, c.position ?? i]]))
   out.sort((a, b) => { const A = order.get(a.id) || [2, 1e9], B = order.get(b.id) || [2, 1e9]; return A[0] - B[0] || A[1] - B[1] })
   const totals = { years: {}, months: {} }
   for (const r of out) { if (r.cat?.kind === 'income') continue; for (const [y, v] of Object.entries(r.years)) totals.years[y] = (totals.years[y] || 0) + v; for (const [m, v] of Object.entries(r.months)) totals.months[m] = (totals.months[m] || 0) + v }
-  return { rows: out, years: ys, nMonths, totals }
+  totals.prev = out.filter(r => r.cat?.kind !== 'income' && r.prev != null).reduce((a, r) => a + r.prev, 0)
+  return { rows: out, years: ys, nMonths, totals, partial }
 }
 
 // 毎日の支出に入る明細：項目（item）がついたもの、または「毎日の支出に入れる」分類の支出
-export function isDaily(t, catMap) { const c = catMap[t.category_id]; return Number(t.amount) < 0 && (!!t.item || (!!c?.daily && !t.excluded)) }
+// （Excel から入れた月合計は日の明細ではないので、項目がない限り入れない）
+export function isDaily(t, catMap) { const c = catMap[t.category_id]; return Number(t.amount) < 0 && (!!t.item || (!!c?.daily && !t.excluded && t.source !== 'excel')) }
 export function dailyTable(tx, cats, set, ym) {
   const catMap = Object.fromEntries(cats.map(c => [c.id, c]))
   const target = targetFor(set, ym), n = daysIn(ym), today = todayKey()
@@ -252,7 +258,8 @@ export function genPlan({ from, months = 120, start = 0, monthly = 0, bonus = 0,
     const ym = ymAdd(from, i), m = Number(ym.slice(5, 7))
     const b = bonusMonths.includes(m) ? Number(bonus) || 0 : 0
     v = (i === 0 ? v : v * g) + (Number(monthly) || 0) + b
-    out.push({ ym, plan_value: round(v, 4), plan_contrib: Number(monthly) || 0, plan_bonus: b })
+    // 始めの残高は最初の月の拠出として数える（累計拠出・含み益の起点になる）
+    out.push({ ym, plan_value: round(v, 4), plan_contrib: (Number(monthly) || 0) + (i === 0 ? Number(start) || 0 : 0), plan_bonus: b })
   }
   return out
 }
@@ -275,7 +282,9 @@ export function headerText(grid, c, upto) {
   const parts = []
   for (let r = Math.max(0, upto - 5); r < upto; r++) {
     const row = grid[r] || []; let t = txt(row[c])
-    if (!t) { for (let k = c - 1; k >= Math.max(0, c - 12); k--) { const u = txt(row[k]); if (u) { if (r < upto - 1) t = u + '›'; break } } } // 大見出しは左から引き継ぐ
+    // 大見出し（結合セル）は左から引き継ぐ。ただし下の行にこの列の小見出しがあるときだけ
+    const below = () => { for (let q = r + 1; q < upto; q++) if (txt(grid[q]?.[c])) return true; return false }
+    if (!t && r < upto - 1 && below()) { for (let k = c - 1; k >= Math.max(0, c - 12); k--) { const u = txt(row[k]); if (u) { t = u + '›'; break } } }
     if (t) parts.push(t)
   }
   return parts.join(' ').replace(/›\s*/g, '› ')
@@ -317,7 +326,14 @@ export function detectWide(grid) {
   const years = new Set(good.map(r => r.year))
   const yearOnly = []
   if (yearRow >= 0) for (let c = 0; c < width; c++) { const y = yr(c); if (y && !years.has(y) && grid[monthRow]?.[c] == null && !yearOnly.some(x => x.year === y)) yearOnly.push({ year: y, c }) }
-  return { monthRow, yearRow, nameCol, codeCol, dataStart: monthRow + 1, runs: good.filter(r => r.year), yearOnly }
+  // 分類の行に「*」などの印がついた列があれば、印のある行だけを読む（表の下の集計を拾わないため）
+  let markCol = -1, mark = ''
+  for (let c = 0; c < nameCol; c++) {
+    const cnt = {}; for (const r of dataRows) { if (!txt(r?.[nameCol])) continue; const t = txt(r?.[c]); if (t && t.length <= 2 && !/^\d+$/.test(t)) cnt[t] = (cnt[t] || 0) + 1 }
+    const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]
+    if (top && top[1] >= 8) { markCol = c; mark = top[0]; break }
+  }
+  return { monthRow, yearRow, nameCol, codeCol, markCol, mark, useMark: markCol >= 0, dataStart: monthRow + 1, runs: good.filter(r => r.year), yearOnly }
 }
 export function parseWide(grid, cfg) {
   const out = []
@@ -325,6 +341,7 @@ export function parseWide(grid, cfg) {
     const row = grid[r] || []
     const name = txt(row[cfg.nameCol])
     if (!name || /^(合計|総計|小計|total)$/i.test(name)) continue
+    if (cfg.useMark && cfg.markCol >= 0 && txt(row[cfg.markCol]) !== cfg.mark) continue
     const rawCode = cfg.codeCol >= 0 ? row[cfg.codeCol] : null
     const code = isInt(rawCode, 0, 99999) ? String(rawCode).padStart(4, '0') : ''
     for (const run of cfg.runs) {
@@ -373,8 +390,8 @@ export function parseDaily(grid, cfg) {
 // 資産（1行1か月）：年・月の列を探す（年は1月の行だけのことが多いので下に引き継ぐ）
 export const ASSET_FIELDS = {
   invest: [['plan_value', '計画（運用の総額）', /^計画$|計画総額|計画残高/], ['contrib', '毎月の投資', /mthly|月々|月額|毎月/i], ['bonus', 'ボーナス投資', /bou?nus|賞与|ボーナス/i], ['plan_dist', '計画の分配金（月）', /計画分配(?!.*年)/], ['nisa', '月末実績：NISA', /NISA/i], ['general', '月末実績：一般', /一般|特定/], ['cash', '月末実績：現金', /現金/], ['total', '月末実績：合計（内訳がないとき）', /^資産$|月末実績.*資産/], ['dist', '分配金（実績）', /分配金.*実績|^分配金$/], ['gain', '含み益（実績）', /含み益.*実績/]],
-  dc: [['plan_value', '計画', /計画/], ['contrib', '掛金（月）', /掛金(?!累計)/], ['dc', '評価額（月末）', /評価額|資産/]],
-  espp: [['plan_value', '計画', /計画/], ['contrib', '掛金（月々）', /掛金.*月々|月々/], ['bonus', '掛金（賞与）', /賞与/], ['incentive', '奨励金（月）', /奨励金.*月|奨励金/], ['shares', '株式数', /株式数|株数/], ['dist', '配当', /配当(?!.*(税|率|／))/], ['dist_net', '配当（税引後）', /税引後|税後/], ['espp', '時価（月末）', /時価|資産額|評価額/]],
+  dc: [['plan_value', '計画', /^計画$|計画額|計画残高/], ['contrib', '掛金（月）', /掛金(?!累計)/], ['dc', '評価額（月末）', /評価額|資産/]],
+  espp: [['plan_value', '計画', /^計画$|計画額|計画残高/], ['contrib', '掛金（月々）', /掛金.*月々|月々/], ['bonus', '掛金（賞与）', /賞与/], ['incentive', '奨励金（月）', /奨励金.*月|奨励金/], ['shares', '株式数', /株式数|株数/], ['dist', '配当', /配当(?!.*(税|率|／))/], ['dist_net', '配当（税引後）', /税引後|税後/], ['espp', '時価（月末）', /時価|資産額|評価額/]],
 }
 export function detectAssetCols(grid) {
   const R = Math.min(grid.length, 400)

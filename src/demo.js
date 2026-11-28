@@ -1,6 +1,7 @@
 // デモモード用のサンプルデータ（架空の人物・家族）。ログインせずに全画面を試せる
 import { uuid, dayKey, addDays, rng, startOfDay } from './lib.js'
 import { defaultPlan } from './sim.js'
+import { defaultCategoryRows, DEFAULT_ITEMS, genPlan } from './fin.js'
 
 export function buildDemo() {
   const R = rng(7)
@@ -143,12 +144,98 @@ export function buildDemo() {
     trip('wish', '屋久島 縄文杉', null, null, [pl('屋久島', 'JP', 30.3581, 130.5281, '46')], { kind: 'family', impression: '子どもが中学生になったら一緒に歩きたい。' }),
   ]
 
-  return {
+  const out = {
     profile, ld_people: people, ld_trips: trips, ld_events: events, ld_career: career, ld_skills: skills, ld_list_items: lists, ld_quotes: quotes,
     ld_risks: risks, ld_goals: goals, ld_wheel: wheel, ld_accounts: accounts, ld_balances: balances,
     ld_cf_plans: [{ id: id(), name: '基本プラン', params: plan, is_default: true }],
     lifelog: demoLifelog(R), health: demoHealth(R), tokens: [],
   }
+  return Object.assign(out, buildFinDemo(out))
+}
+
+// 家計・資産の月次（架空）。d は既存のデモ（科目・残高に持株会と証券口座の現金を足す）
+export function buildFinDemo(d) {
+  const R = rng(11), id = () => uuid()
+  const today = startOfDay(new Date()), tk = dayKey(today)
+  const cats = defaultCategoryRows().map(c => ({ id: id(), ...c, budget: { 食費: 45000, 外食: 25000, 子ども: 30000, 買い物: 20000 }[c.name] ?? null }))
+  const C = Object.fromEntries(cats.map(c => [c.name, c.id]))
+  const settings = { id: id(), daily_target: 4000, target_by_month: {}, items: DEFAULT_ITEMS.map(([name, cat]) => ({ name, category_id: C[cat] || null })), rules: [{ match: 'AMAZON', category_id: C['買い物'], item: 'Amazon' }, { match: 'KINDLE', category_id: C['本・雑誌'], item: 'Kindle' }, { match: 'スーパー', category_id: C['食費'], item: '西友' }], mf_map: {}, bucket_map: {}, asset_plan: {} }
+  const tx = []
+  const T = (date, amount, cat, extra = {}) => tx.push({ id: id(), date, amount: Math.round(amount), category_id: C[cat] || null, item: '', merchant: '', memo: '', account: '', source: 'manual', external_id: null, excluded: false, ...extra })
+  const rnd = (a, b) => a + R() * (b - a)
+  // 直近13か月：明細
+  for (let m = 12; m >= 0; m--) {
+    const first = new Date(today.getFullYear(), today.getMonth() - m, 1), y = first.getFullYear(), mo = first.getMonth() + 1
+    const k = n => dayKey(new Date(y, mo - 1, n))
+    const ok = n => k(n) <= tk
+    if (ok(25)) T(k(25), 452000 + rnd(-3000, 3000), '給与', { merchant: '給与振込', account: '〇〇銀行' })
+    if ((mo === 6 || mo === 12) && ok(10)) T(k(10), 820000, '賞与', { merchant: '賞与振込', account: '〇〇銀行' })
+    if (ok(27)) T(k(27), -128000, '住宅', { merchant: '住宅ローン返済・管理費', account: '〇〇銀行' })
+    if (ok(15)) { T(k(15), -rnd(7000, 13000), '電気', { merchant: '電力会社', account: 'カードA' }); T(k(15), -rnd(3500, 7000), 'ガス', { merchant: 'ガス会社', account: 'カードA' }) }
+    if (mo % 2 === 0 && ok(20)) T(k(20), -rnd(7000, 9000), '水道', { merchant: '水道局', account: '〇〇銀行' })
+    if (ok(5)) { T(k(5), -6400, '携帯電話', { merchant: '携帯電話', account: 'カードA', source: 'gmail' }); T(k(5), -980, 'サブスク', { merchant: '動画配信', account: 'カードA', source: 'gmail' }); T(k(6), -1100, 'WEBサービス', { merchant: 'クラウドストレージ', account: 'カードB' }) }
+    if (ok(1)) T(k(1), -15800, '生命保険', { merchant: '生命保険料', account: '〇〇銀行' })
+    if (ok(12)) T(k(12), -rnd(15000, 40000), '子ども', { merchant: '習い事・学用品', account: 'カードA' })
+    if (R() > 0.5 && ok(18)) T(k(18), -rnd(3000, 12000), '衣服', { merchant: '衣料品店', account: 'カードB' })
+    if (R() > 0.7 && ok(9)) T(k(9), -rnd(1500, 6000), '病院', { merchant: 'クリニック', account: '現金' })
+    if (mo === 12 && ok(20)) T(k(20), -60000, 'ふるさと納税', { merchant: 'ふるさと納税サイト', account: 'カードA' })
+    for (let n = 1; n <= new Date(y, mo, 0).getDate(); n++) {
+      if (!ok(n)) break
+      const wd = new Date(y, mo - 1, n).getDay(), weekday = wd > 0 && wd < 6
+      const I = (item, cat, a, merchant, src = 'manual') => T(k(n), -a, cat, { item, merchant, account: src === 'gmail' ? 'カードA' : '現金', source: src })
+      if (R() < 0.75) I('珈琲・水', '食費', Math.round(rnd(1, 3)) * 130, 'コンビニ')
+      if (weekday && R() < 0.8) I('昼食', '外食', Math.round(rnd(7, 13)) * 100, '社員食堂・定食屋')
+      if (R() < 0.25) I('夕飯', '食費', Math.round(rnd(15, 40)) * 100, '惣菜・テイクアウト')
+      if (wd === 6) I('西友', '食費', Math.round(rnd(50, 95)) * 100, 'スーパー', 'gmail')
+      if (R() < 0.08) I('Kindle', '本・雑誌', Math.round(rnd(5, 18)) * 100 - 1, 'KINDLE', 'gmail')
+      if (R() < 0.12) I('Amazon', '買い物', Math.round(rnd(10, 60)) * 100, 'AMAZON.CO.JP', 'gmail')
+      if (R() < 0.05) I('DAISO', '消耗品', Math.round(rnd(2, 10)) * 110, '100円ショップ')
+      if (R() < 0.08) I('他', '未分類', Math.round(rnd(5, 30)) * 100, '')
+    }
+  }
+  // それより前の2年：Excel から取り込んだ月合計の形
+  const Y = today.getFullYear()
+  const monthly = { 住宅: 128000, 電気: 10000, ガス: 5200, 水道: 4000, 携帯電話: 6800, 生命保険: 15800, 食費: 52000, 外食: 21000, 子ども: 22000, 消耗品: 4000, 本・雑誌: 3500, 買い物: 15000, サブスク: 980, 衣服: 6000 }
+  for (const y of [Y - 3, Y - 2, Y - 1]) for (let mo = 1; mo <= 12; mo++) {
+    const ym = `${y}-${String(mo).padStart(2, '0')}`
+    if (`${ym}-01` >= dayKey(new Date(today.getFullYear(), today.getMonth() - 12, 1))) continue
+    for (const [name, v] of Object.entries(monthly)) T(`${ym}-01`, -v * (y === Y - 3 ? 0.93 : 0.97) * rnd(0.85, 1.15), name, { source: 'excel', memo: 'Excel の月合計', external_id: `demo:xl:${name}:${ym}` })
+    if (mo === 12) T(`${ym}-01`, -55000, 'ふるさと納税', { source: 'excel', memo: 'Excel の月合計', external_id: `demo:xl:furusato:${ym}` })
+  }
+
+  // 資産：持株会と証券口座の現金を足し、運用・DC・持株会の計画と拠出を入れる
+  const accounts = [...d.ld_accounts]
+  const add = (name, kind) => { const a = { id: id(), name, kind, position: accounts.length + 1, archived: false }; accounts.push(a); return a }
+  const espp = add('従業員持株会', 'invest'), cash = add('証券口座の現金（MRF）', 'cash')
+  const balances = [...d.ld_balances]
+  const dates = [...new Set(d.ld_balances.map(b => b.as_of))].sort()
+  dates.forEach((k, i) => { balances.push({ id: id(), account_id: espp.id, as_of: k, amount: Math.round((140 + i * 1.6 + (R() - 0.5) * 6) * 10) / 10 }); balances.push({ id: id(), account_id: cash.id, as_of: k, amount: Math.round((15 + (R() - 0.5) * 10) * 10) / 10 }) })
+  const bucket_map = { [cash.id]: 'cash' }
+  const nisa = accounts.find(a => /NISA/.test(a.name)), gen = accounts.find(a => /特定/.test(a.name)), dc = accounts.find(a => a.kind === 'pension')
+  const at = (acc, k) => Number(balances.find(b => b.account_id === acc.id && b.as_of === k)?.amount || 0)
+  const from = dates[0].slice(0, 7)
+  const startInvest = at(nisa, dates[0]) + at(gen, dates[0]) + at(cash, dates[0])
+  const months = []
+  const plans = {
+    invest: genPlan({ from, months: 72, start: startInvest, monthly: 10, bonus: 20, rate: 4 }),
+    dc: genPlan({ from, months: 72, start: at(dc, dates[0]), monthly: 2.3, bonus: 0, rate: 3 }),
+    espp: genPlan({ from, months: 72, start: at(espp, dates[0]), monthly: 1, bonus: 2, rate: 3 }),
+  }
+  const lastActual = dates[dates.length - 1].slice(0, 7)
+  let shares = 520
+  for (const [bucket, rows] of Object.entries(plans)) for (const p of rows) {
+    const past = p.ym <= lastActual
+    const r = { id: id(), ym: `${p.ym}-01`, bucket, ...p, plan_dist: bucket === 'invest' ? 0.4 : null, source: 'plan', note: '' }
+    if (past) {
+      r.contrib = p.plan_contrib; r.bonus = p.plan_bonus; r.source = 'manual'
+      if (bucket === 'invest') { r.dist = Math.round((0.3 + R() * 0.3) * 100) / 100; r.dist_net = Math.round(r.dist * 0.8 * 100) / 100 }
+      if (bucket === 'espp') { r.incentive = Math.round((p.plan_contrib + p.plan_bonus) * 0.1 * 100) / 100; shares += (p.plan_contrib + p.plan_bonus + r.incentive) * 10000 / 2600; r.shares = Math.round(shares * 100) / 100; if (/-0[39]$/.test(p.ym)) { r.dist = Math.round(shares * 45 / 10000 * 100) / 100; r.dist_net = Math.round(r.dist * 0.8 * 100) / 100 } }
+    }
+    months.push(r)
+  }
+  settings.asset_plan = { invest: { from, months: 72, start: Math.round(startInvest), monthly: 10, bonus: 20, rate: 4 }, dc: { from, months: 72, start: at(dc, dates[0]), monthly: 2.3, bonus: 0, rate: 3 }, espp: { from, months: 72, start: at(espp, dates[0]), monthly: 1, bonus: 2, rate: 3 } }
+  settings.bucket_map = bucket_map
+  return { ld_fin_categories: cats, ld_fin_transactions: tx.sort((a, b) => (a.date < b.date ? -1 : 1)), ld_fin_settings: [settings], ld_asset_months: months, ld_accounts: accounts, ld_balances: balances, finTokens: [] }
 }
 
 function demoLifelog(R) {

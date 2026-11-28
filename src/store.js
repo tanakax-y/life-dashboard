@@ -123,7 +123,7 @@ class Local {
   async loadFin() {
     let d = await this.db()
     // 家計の機能より前に作ったデモには家計のサンプルがないので、そこだけ足す
-    if (!d.ld_fin_categories) { const { buildFinDemo } = await import('./demo.js'); await this.write(x => Object.assign(x, buildFinDemo(x))); d = await this.db() }
+    if (!d.ld_fin_categories) { const { buildFinDemo } = await import('./demo.js'); await this.write(x => Object.assign(x, buildFinDemo(x))); d = await this.db(); return { ...Object.fromEntries(FIN_TABLES.map(t => [t, d[t] || []])), ld_accounts: d.ld_accounts, ld_balances: d.ld_balances } }
     return Object.fromEntries(FIN_TABLES.map(t => [t, d[t] || []]))
   }
   async upsert(t, rows, onConflict, ignoreDuplicates = false) {
@@ -243,7 +243,7 @@ export async function ensureFin() {
   if (S.finReady || !S.backend) return
   if (S.finLoading) return S.finLoading
   S.finLoading = (async () => {
-    try { const d = await S.backend.loadFin(); for (const t of FIN_TABLES) S[t] = d[t] || []; S.finReady = true; S.finError = null }
+    try { const d = await S.backend.loadFin(); for (const t of FIN_TABLES) S[t] = d[t] || []; if (d.ld_accounts) { S.ld_accounts = d.ld_accounts; S.ld_balances = d.ld_balances } S.finReady = true; S.finError = null }
     catch (e) { console.error(e); S.finError = e.message || String(e) }
     S.finLoading = false; emit()
   })()

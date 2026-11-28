@@ -8,25 +8,37 @@ import { financialAssets, latestBalances, EDU_COURSES, EDU_COST, EXPENSE_TYPES, 
 import { KIND_LABEL } from '../analysis.js'
 import { useSim, computeSim, currentPlan } from '../derived.js'
 import { PeopleIssues } from './common.js'
+import { useFin } from '../store.js'
+import { Kakei, Daily } from './money-kakei.js'
+import { Assets } from './money-assets.js'
+import { Imports } from './money-import.js'
 
 const KIND_COLOR = { cash: 'var(--s1)', invest: 'var(--s3)', pension: 'var(--s7)', realestate: 'var(--s4)', insurance: 'var(--s5)', other: 'var(--s6)', loan: 'var(--s8)', debt: 'var(--s2)' }
 const ageFmt = v => `${v}歳`
 const manAxis = manTick
 
+const FIN_TABS = ['kakei', 'daily', 'assets', 'import']
 export function Money({ sub }) {
   const s = useStore()
   const [tab, setTab] = useLocal('money.tab', 'bs')
   const t = sub || tab
   const sim = useSim(s)
+  const fin = FIN_TABS.includes(t)
+  const finReady = useFin()
   return html`<div class="page">
-    <${PageHead} title="お金・キャッシュフロー" sub="いまの資産（バランスシート）と、これからの収支を一続きで見る。金額の単位は万円" />
+    <${PageHead} title="お金・キャッシュフロー" sub=${fin ? '家計（円）と資産の計画・実績（万円）。取り込みはブラウザの中で読み、確認してから保存します' : 'いまの資産（バランスシート）と、これからの収支を一続きで見る。金額の単位は万円'} />
     <${PeopleIssues} s=${s} />
-    <${Tabs} tabs=${[['bs', 'バランスシート'], ['cf', 'キャッシュフロー'], ['mc', 'シミュレーション'], ['plan', '前提']]} value=${t} onChange=${k => { setTab(k); if (sub) go('money') }} />
-    ${sim.plan.sample && t !== 'bs' && html`<div class="card setup"><div><b>前提はまだサンプル値です</b><p class="sub">収入・生活費・年金などをご自身の数字に変えると、ツインがあなたの未来に近づきます。</p></div><button class="btn" onClick=${() => { setTab('plan'); if (sub) go('money') }}>前提を編集</button></div>`}
+    <${Tabs} tabs=${[['bs', 'バランスシート'], ['cf', 'キャッシュフロー'], ['mc', 'シミュレーション'], ['plan', '前提'], ['kakei', '家計'], ['daily', '毎日の支出'], ['assets', '資産の計画と実績'], ['import', '取り込み']]} value=${t} onChange=${k => { setTab(k); if (sub) go('money') }} />
+    ${sim.plan.sample && (t === 'cf' || t === 'mc') && html`<div class="card setup"><div><b>前提はまだサンプル値です</b><p class="sub">収入・生活費・年金などをご自身の数字に変えると、ツインがあなたの未来に近づきます。</p></div><button class="btn" onClick=${() => { setTab('plan'); if (sub) go('money') }}>前提を編集</button></div>`}
     ${t === 'bs' && html`<${BalanceSheet} s=${s} sim=${sim} />`}
     ${t === 'cf' && html`<${Cashflow} s=${s} sim=${sim} />`}
     ${t === 'mc' && html`<${MonteCarlo} s=${s} sim=${sim} />`}
     ${t === 'plan' && html`<${PlanEditor} s=${s} sim=${sim} />`}
+    ${fin && !finReady && (s.finError ? html`<div class="card errbox"><b>家計のデータを読み込めませんでした</b><p>${s.finError}</p></div>` : html`<div class="loading">家計のデータを読み込み中…</div>`)}
+    ${fin && finReady && t === 'kakei' && html`<${Kakei} s=${s} />`}
+    ${fin && finReady && t === 'daily' && html`<${Daily} s=${s} />`}
+    ${fin && finReady && t === 'assets' && html`<${Assets} s=${s} />`}
+    ${fin && finReady && t === 'import' && html`<${Imports} s=${s} />`}
     <p class="hint">※ この画面は自分の数字で将来を試算するための道具で、特定の金融商品や投資判断をすすめるものではありません。</p>
   </div>`
 }
@@ -216,7 +228,7 @@ function PlanEditor({ s, sim }) {
   const N = (o, k, opt = {}) => html`<input class="cell-in num" type="number" step=${opt.step || 1} value=${o[k]} onInput=${e => upd(n => { opt.get(n)[k] = e.target.value === '' ? 0 : Number(e.target.value) })} />`
   const T = (o, k, get) => html`<input class="cell-in" value=${o[k]} onInput=${e => upd(n => { get(n)[k] = e.target.value })} />`
   return html`
-    <div class="savebar ${dirty ? 'on' : ''}"><span>${dirty ? '未保存の変更があります' : '保存済み'}</span><span class="muted small">試算：${preview.det.dep ? `${preview.det.dep}歳で資産が尽きる` : `${preview.det.endAge}歳時点の資産 ${man(preview.det.endAssets)}`}・リタイア時 ${man(preview.det.atRetire)}</span><span style="flex:1"></span><button class="btn ghost small" onClick=${reset}>初期値に戻す</button><button class="btn small" disabled=${!dirty} onClick=${save}>保存</button></div>
+    <div class="savebar ${dirty ? 'on' : ''}"><span>${dirty ? '未保存の変更があります' : sim.plan.sample ? 'いまはサンプル値です。下の数字を自分の値に直して「保存」' : '保存済み'}</span><span class="muted small">試算：${preview.det.dep ? `${preview.det.dep}歳で資産が尽きる` : `${preview.det.endAge}歳時点の資産 ${man(preview.det.endAssets)}`}・リタイア時 ${man(preview.det.atRetire)}</span><span style="flex:1"></span><button class="btn ghost small" onClick=${reset}>初期値に戻す</button><button class="btn small" disabled=${!dirty} onClick=${save}>保存</button></div>
     <div class="grid g-3">
       <${Card} title="基本">
         <div class="form">
