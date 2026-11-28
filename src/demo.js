@@ -2,7 +2,8 @@
 import { uuid, dayKey, addDays, rng, startOfDay } from './lib.js'
 import { defaultPlan } from './sim.js'
 
-export function buildDemo() {
+export function buildDemo() { const base = buildBase(); return { ...base, ...demoLearn(base) } }
+function buildBase() {
   const R = rng(7)
   const now = new Date(), Y = now.getFullYear()
   const id = () => uuid()
@@ -215,4 +216,91 @@ function demoHealth(R) {
     out.push({ day, metric: 'active_kcal', value: Math.round(250 + R() * 350), unit: 'kcal', source: 'demo' })
   }
   return out
+}
+
+// 学び（ロードマップ）のサンプル：TOEIC・資格・英語・AI・財務・読書の約4年分。LifeLog の項目はテーマのキーワードで自動でつながる
+function demoLearn(base) {
+  const R = rng(23)
+  const now = new Date(), Y = now.getFullYear(), today = dayKey(now)
+  const p2 = n => String(n).padStart(2, '0')
+  const M = (y, m) => `${y}-${p2(m)}-01`
+  const thisM = M(Y, now.getMonth() + 1)
+  const S = (name, color, extra = {}) => ({ id: uuid(), name, color, keywords: [], target_days: null, target_hours: null, archived: false, note: '', ...extra })
+  const sb = {
+    life: S('Life', '#52514e'), cert: S('資格', '#eb6834'), toeic: S('TOEIC', '#2a78d6'),
+    eng: S('英語', '#1baf7a', { keywords: ['英語', '単語', 'リスニング', 'シャドーイング'], target_days: 20 }),
+    ai: S('AI・データ', '#6250d6', { keywords: ['AI', '勉強', 'Udemy'], target_hours: 15 }),
+    fin: S('財務・会計', '#eda100', { keywords: ['簿記', '会計'] }),
+    read: S('読書・教養', '#e87ba4', { keywords: ['読書'], target_days: 15 }),
+  }
+  const subjects = Object.values(sb).map((x, i) => ({ ...x, position: i }))
+  const goal = base.ld_goals.find(g => g.title.includes('英語'))
+  const entries = []
+  const E = (s, y, m, title, extra = {}) => {
+    const day = extra.day || null
+    const done = day ? day < today : M(y, m) < thisM
+    const e = { id: uuid(), subject_id: s.id, month: day ? `${day.slice(0, 7)}-01` : M(y, m), day, kind: 'plan', title, status: done ? 'done' : 'planned', important: false, score: null, passed: null, detail: '', goal_id: null, list_item_id: null, note: '', position: entries.length, ...extra }
+    if (!done && e.kind === 'exam') { e.score = null; e.passed = null; e.status = 'planned' }
+    entries.push(e)
+  }
+  const X = (s, y, m, d, title, extra = {}) => E(s, y, m, title, { kind: 'exam', day: `${y}-${p2(m)}-${p2(d)}`, ...extra })
+  // TOEIC：3〜4か月ごとに受けて、少しずつ上がる（先の回は予定）
+  const toeic = [[-3, 3, 12, 545], [-3, 6, 18, 590], [-3, 10, 22, 625], [-2, 1, 15, 610], [-2, 5, 21, 680], [-2, 9, 24, 705], [-1, 1, 21, 740], [-1, 6, 16, 765], [-1, 11, 17, 790], [0, 3, 15, 815], [0, 7, 19, 800], [0, 12, 13, 830], [1, 3, 14, 860]]
+  toeic.forEach(([dy, m, d, sc], i) => {
+    const L = Math.round(sc * 0.53 / 5) * 5
+    X(sb.toeic, Y + dy, m, d, 'TOEIC', { score: sc, detail: `#${301 + i} L${L} R${sc - L}`, important: sc >= 800, goal_id: dy >= 0 ? goal?.id || null : null, note: dy === 1 ? '目標 860。ここを超えたら会話の練習に重心を移す' : '' })
+  })
+  for (const e of entries) if (e.status === 'planned') e.detail = e.detail.replace(/ L.*$/, '')
+  X(sb.fin, Y - 3, 11, 19, '日商簿記2級', { passed: true, important: true })
+  X(sb.cert, Y - 2, 9, 12, 'FP2級', { passed: true })
+  X(sb.cert, Y - 1, 7, 6, 'G検定', { passed: false, note: '統計の問題で時間切れ' })
+  X(sb.cert, Y - 1, 11, 9, 'G検定', { passed: true, important: true })
+  X(sb.cert, Y + 1, 8, 2, '中小企業診断士 1次', { important: true, note: '7科目。財務・会計と経済学から' })
+  E(sb.cert, Y, 10, '診断士の勉強スタート（通信講座）')
+  E(sb.fin, Y - 3, 6, '簿記2級のテキスト1周目', { kind: 'book' })
+  E(sb.fin, Y - 3, 9, '過去問10回分')
+  E(sb.fin, Y, now.getMonth() + 1, '財務・会計（診断士）の過去問', { important: true })
+  E(sb.fin, Y + 1, 2, '経済学・経済政策のテキスト', { kind: 'book' })
+  E(sb.eng, Y - 3, 4, '文法をやり直す（中学〜高校）')
+  E(sb.eng, Y - 3, 7, '単語帳を3周', { kind: 'book' })
+  E(sb.eng, Y - 2, 2, 'オーバーラッピング 毎朝15分', { important: true })
+  E(sb.eng, Y - 1, 4, 'オンライン英会話 週3回')
+  E(sb.eng, Y, 1, '英語で会議のファシリテーション練習', { important: true, goal_id: goal?.id || null })
+  E(sb.eng, Y, 9, 'Podcast で多聴（通勤）')
+  E(sb.eng, Y + 1, 4, '社内の英語プレゼン', { kind: 'result' })
+  E(sb.ai, Y - 1, 7, 'AI の勉強を本格的に開始', { kind: 'result', important: true })
+  E(sb.ai, Y - 1, 8, 'Python 入門（Udemy）')
+  E(sb.ai, Y - 1, 10, '統計の参考書', { kind: 'book' })
+  E(sb.ai, Y, 2, 'AI で議事録を自動化（業務）', { kind: 'result' })
+  E(sb.ai, Y, 5, 'RAG のハンズオン')
+  E(sb.ai, Y, 8, '社内勉強会で発表', { kind: 'result', important: true })
+  E(sb.ai, Y + 1, 1, '小さなアプリを1本公開')
+  E(sb.life, Y - 3, 1, '長男誕生（育休1か月）', { kind: 'note' })
+  E(sb.life, Y - 2, 4, '経営企画に異動', { kind: 'note' })
+  E(sb.life, Y, 4, '長女 小学校入学', { kind: 'note' })
+  E(sb.life, Y + 1, 8, '家族でハワイ', { kind: 'note' })
+  for (const b of base.ld_list_items.filter(i => i.list === 'book' && (i.status === 'done' || i.status === 'doing'))) {
+    const k = b.done_at || today
+    E(sb.read, +k.slice(0, 4), +k.slice(5, 7), b.title, { kind: 'book', list_item_id: b.id, status: b.status === 'done' ? 'done' : 'planned', detail: b.subtitle })
+  }
+  E(sb.read, Y + 1, 1, '夜と霧', { kind: 'book', list_item_id: base.ld_list_items.find(b => b.title === '夜と霧')?.id || null })
+  const memos = [
+    { start_month: M(Y - 3, 4), end_month: M(Y - 3, 11), subject_id: null, title: '平日は英語、週末は簿記', body: '平日の朝は英語（単語＋リスニング）、通勤は Podcast。\n週末は簿記の過去問とまとめノートづくり', important: false },
+    { start_month: M(Y - 1, 1), end_month: M(Y - 1, 6), subject_id: sb.eng.id, title: 'まず文法と読解を固める', body: '文法・読解を終えてから速読へ。単語は毎日、同じ本を3周', important: true },
+    { start_month: M(Y - 1, 7), end_month: null, subject_id: sb.ai.id, title: 'AI は手を動かして学ぶ', body: '月に1本、仕事で使う小さなアプリを作る。学んだことは社内で共有する', important: false },
+    { start_month: M(Y, 10), end_month: M(Y + 1, 8), subject_id: sb.cert.id, title: '診断士1次まで', body: '平日は朝30分の動画＋問題、週末に過去問1科目。\nTOEIC は維持（月1回の模試だけ）', important: true },
+  ].map(m => ({ id: uuid(), ...m }))
+  // LifeLog のデイリーに学びの項目を2つ足す（テーマのキーワードで自動でつながる）
+  const ll = base.lifelog
+  const n0 = ll.dailyItems.length
+  const ai = { id: uuid(), name: 'AI勉強', icon: '🤖', kind: 'text', is_habit: false, target: 0, unit: '', hidden: false, position: n0 }
+  const words = { id: uuid(), name: '単語アプリ', icon: '📱', kind: 'number', is_habit: false, target: 0, unit: '語', hidden: false, position: n0 + 1 }
+  ll.dailyItems.push(ai, words)
+  const topics = ['Python 演習', 'RAG の記事', 'Udemy 2本', 'プロンプト整理', 'アプリ改修', '論文の要約', 'なし']
+  for (let d = 120; d >= 0; d--) {
+    const dt = addDays(startOfDay(now), -d), day = dayKey(dt), wd = dt.getDay()
+    if (R() < (wd === 0 || wd === 6 ? 0.7 : 0.45)) ll.dailyValues.push({ item_id: ai.id, day, value: topics[Math.floor(R() * topics.length)] })
+    if (R() < 0.8) ll.dailyValues.push({ item_id: words.id, day, value: String(R() < 0.1 ? 0 : 10 + Math.floor(R() * 50)) })
+  }
+  return { ld_learn_subjects: subjects, ld_learn_entries: entries, ld_learn_memos: memos }
 }

@@ -11,6 +11,16 @@ const ORDER = { ld_people: 'position', ld_events: 'date', ld_trips: 'start_date'
 const HAS_UPDATED = new Set(['ld_events', 'ld_trips', 'ld_list_items', 'ld_risks', 'ld_goals', 'ld_cf_plans'])
 export const emptyProfile = () => ({ display_name: '', birthday: null, life_expectancy: 90, retire_age: 65, vision: '', mission: '', annual_theme: '', core_values: [], settings: {} })
 
+// 学び（学習ロードマップ）
+TABLES.push('ld_learn_subjects', 'ld_learn_entries', 'ld_learn_memos')
+Object.assign(ORDER, { ld_learn_subjects: 'position', ld_learn_entries: 'month', ld_learn_memos: 'start_month' })
+HAS_UPDATED.add('ld_learn_entries').add('ld_learn_memos')
+// テーマを消すと、そのマスも消える（DB の on delete cascade と同じ）。方針メモはテーマなしで残す
+const learnCascade = (d, id) => {
+  d.ld_learn_entries = (d.ld_learn_entries || []).filter(e => e.subject_id !== id)
+  d.ld_learn_memos = (d.ld_learn_memos || []).map(m => (m.subject_id === id ? { ...m, subject_id: null } : m))
+}
+
 // Supabase は1回で最大1000行なので、ページを分けて全部取る
 async function fetchAll(make) {
   const out = []
@@ -79,7 +89,10 @@ class Local {
   async db() {
     let raw = localStorage.getItem(DEMO_KEY)
     if (!raw) { const { buildDemo } = await import('./demo.js'); raw = JSON.stringify(buildDemo()); localStorage.setItem(DEMO_KEY, raw) }
-    return JSON.parse(raw)
+    const d = JSON.parse(raw)
+    // あとから増えた画面のテーブルは、前から使っているデモにもサンプルを足す
+    if (TABLES.some(t => !(t in d))) { const { buildDemo } = await import('./demo.js'); const fresh = buildDemo(); for (const t of TABLES) if (!(t in d)) d[t] = fresh[t] || []; localStorage.setItem(DEMO_KEY, JSON.stringify(d)) }
+    return d
   }
   async write(f) { const d = await this.db(); f(d); localStorage.setItem(DEMO_KEY, JSON.stringify(d)) }
   async loadAll() { const d = await this.db(); const out = { profile: d.profile }; for (const t of TABLES) out[t] = d[t] || []; return out }
@@ -91,6 +104,7 @@ class Local {
       d[t] = (d[t] || []).filter(r => r.id !== id)
       if (t === 'ld_accounts') d.ld_balances = d.ld_balances.filter(b => b.account_id !== id)
       if (t === 'ld_people') d.ld_events = d.ld_events.map(e => (e.person_id === id ? { ...e, person_id: null } : e))
+      if (t === 'ld_learn_subjects') learnCascade(d, id)
     })
   }
   async upsertBalances(rows) {
@@ -163,8 +177,10 @@ export const api = {
     S[t] = S[t].filter(x => x.id !== id)
     if (t === 'ld_accounts') S.ld_balances = S.ld_balances.filter(b => b.account_id !== id)
     if (t === 'ld_people') S.ld_events = S.ld_events.map(e => (e.person_id === id ? { ...e, person_id: null } : e))
+    const learnPrev = t === 'ld_learn_subjects' ? { e: S.ld_learn_entries, m: S.ld_learn_memos } : null
+    if (learnPrev) learnCascade(S, id)
     emit()
-    try { await S.backend.remove(t, id) } catch (e) { fail(e); S[t] = prev; emit() }
+    try { await S.backend.remove(t, id) } catch (e) { fail(e); S[t] = prev; if (learnPrev) { S.ld_learn_entries = learnPrev.e; S.ld_learn_memos = learnPrev.m } emit() }
   },
   async saveProfile(patch) {
     const prev = S.profile

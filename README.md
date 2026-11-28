@@ -23,6 +23,7 @@
 | 振り返り・棚卸 | 振り返り年表（出来事・職歴・旅・LifeLog の月次）／旅の記録（世界地図・都道府県マップ・一覧。時期・誰と・感想・コメント・写真リンク）／人生曲線／キャリア棚卸（Will・Can・Must、棚卸の問い）／スキル |
 | 夢・目標 | ビジョン・価値観／ライフバランス（人生の輪）／目標（人生〜今期）／やりたいことリスト |
 | 本・心得・名言 | 読書記録（Google Books 検索）／自分の心得／名言集 |
+| 学び | 学習ロードマップ（年月 × テーマ：予定・受験・本・結果・メモ、重要の黄色、方針メモ）／LifeLog の毎日の記録（日付 × 項目をテーマごとに、週末の色分け）と月の実績（日数・時間 vs 月の目標）／スコアの推移・資格の一覧／Excel（月次シート）・CSV・貼り付けからの取り込み |
 | お金・CF | バランスシート／キャッシュフロー（教育費・出来事の費用込み）／モンテカルロ（1,000通り）＋what-if／前提の編集 |
 | リスク・DD | ライフDD（自動所見と総合評価）／リスク台帳（ヒートマップ）／ストレステスト |
 | ログ分析 | LifeLog の時間・習慣・タスク・メモ、ヘルスケアの推移 |
@@ -34,6 +35,7 @@
 
 - LifeDashboard のテーブルは `ld_` プレフィックス（`ld_profile`, `ld_people`, `ld_events`, `ld_trips`, `ld_career`, `ld_skills`, `ld_list_items`, `ld_quotes`, `ld_risks`, `ld_goals`, `ld_wheel`, `ld_accounts`, `ld_balances`, `ld_cf_plans`）
 - LifeLog のテーブル（`tb_`）は**読むだけ**：`tb_actions`, `tb_logs`, `tb_daily_items`, `tb_daily_values`, `tb_items`, `tb_memos`
+- 学び：`ld_learn_subjects`（テーマ＝ロードマップの列。keywords で LifeLog の項目を自動で対応づけ、月の目標日数・時間）、`ld_learn_entries`（年月 × テーマのマス。month は月初、受験は score・passed）、`ld_learn_memos`（期間の方針メモ）。LifeLog の項目との対応づけの上書きは `ld_profile.settings.learnMap`
 - ヘルスケア：`health_metrics_daily`（1日×指標で1行）、`health_ingest_tokens`（取り込みキーのハッシュ）
 - どのテーブルも RLS で「自分の行だけ」。スキーマは [supabase/migrations](supabase/migrations) に写しあり
 - 金額の単位は**万円**
@@ -74,5 +76,6 @@ docs/IDEAS.md    コンテンツのアイデア集
 - 旅の記録の地図データ（world-atlas・jpn-atlas）と d3-geo は、旅の記録を開いたときだけ CDN から読み込む。地名検索は OpenStreetMap の Nominatim（つながらないときは Open-Meteo）に、検索ボタンを押したときだけ問い合わせる
 
 - お金の画面は自分の数字で将来を試算するための道具で、特定の金融商品や投資判断をすすめるものではありません
+- 学びの Excel 取り込みは、.xlsx を選んだときだけ SheetJS を公式 CDN（cdn.sheetjs.com）から読み込み、ブラウザの中で読み取る（ファイルはどこにも送らない）。書き込む前に中身を一覧で見せる
 - 教育費の目安は文部科学省「子供の学習費調査」などをもとにした概算です。前提の画面で進路を選べます
 - 内蔵の名言で「（伝）」がついているものは、その人の言葉として広く知られているが出典がはっきりしないものです

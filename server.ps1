@@ -37,7 +37,9 @@ while ($true) {
     if ($path -eq '/') { $path = '/index.html' }
     $file = [IO.Path]::GetFullPath((Join-Path $root $path.TrimStart('/')))
 
-    $blocked = ($file -like '*.ps1') -or ($file -like '*\.git\*') -or ($file -like '*\.claude\*') -or ($file -like '*\supabase\*')
+    # ルートより下の部分だけで判定する（git worktree は .claude\worktrees\ の下にあるため）
+    $rel = if ($file.Length -gt $root.Length) { $file.Substring($root.Length) } else { '' }
+    $blocked = ($file -like '*.ps1') -or ($rel -like '*\.git') -or ($rel -like '*\.git\*') -or ($rel -like '*\.claude\*') -or ($rel -like '*\supabase\*')
     if ($file.StartsWith($root) -and (Test-Path -LiteralPath $file -PathType Leaf) -and -not $blocked) {
       $body = [IO.File]::ReadAllBytes($file); $status = '200 OK'
       $ct = $types[[IO.Path]::GetExtension($file).ToLower()]
