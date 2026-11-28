@@ -628,6 +628,13 @@ button.le.imp:hover { background: color-mix(in oklab, var(--warning) 55%, var(--
 .imp-prev { max-height: 340px; border: 1px solid var(--border); border-radius: 10px; margin-top: 6px; }
 .imp-row td { background: color-mix(in oklab, var(--warning) 18%, var(--surface)); }
 .imp-memo { white-space: pre-wrap; }
+.sp-mats { max-height: 560px; }
+.sp-mats td .sel-s { max-width: 150px; }
+.sp-recent { list-style: none; display: flex; flex-direction: column; max-height: 420px; overflow: auto; }
+.sp-recent li { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.sp-recent li:last-child { border: 0; }
+.sp-recent .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dm td.sp { color: var(--s3); }
 @media (max-width: 900px) {
   .lr th.lr-s, .lr td.lr-c { min-width: 128px; }
   .lr th.lr-mh, .lr td.lr-mc { min-width: 200px; }

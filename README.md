@@ -23,7 +23,7 @@
 | 振り返り・棚卸 | 振り返り年表（出来事・職歴・旅・LifeLog の月次）／旅の記録（世界地図・都道府県マップ・一覧。時期・誰と・感想・コメント・写真リンク）／人生曲線／キャリア棚卸（Will・Can・Must、棚卸の問い）／スキル |
 | 夢・目標 | ビジョン・価値観／ライフバランス（人生の輪）／目標（人生〜今期）／やりたいことリスト |
 | 本・心得・名言 | 読書記録（Google Books 検索）／自分の心得／名言集 |
-| 学び | 学習ロードマップ（年月 × テーマ：予定・受験・本・結果・メモ、重要の黄色、方針メモ）／LifeLog の毎日の記録（日付 × 項目をテーマごとに、週末の色分け）と月の実績（日数・時間 vs 月の目標）／スコアの推移・資格の一覧／Excel（月次シート）・CSV・貼り付けからの取り込み |
+| 学び | 学習ロードマップ（年月 × テーマ：予定・受験・本・結果・メモ、重要の黄色、方針メモ）／LifeLog の毎日の記録（日付 × 項目をテーマごとに、週末の色分け）と月の実績（日数・時間 vs 月の目標）／Studyplus の勉強時間（年別・月別・教材別、直近の記録。教材をテーマにつないで月の実績に合算）／スコアの推移・資格の一覧／Excel（月次シート）・CSV・貼り付け・Studyplus の CSV からの取り込み |
 | お金・CF | バランスシート／キャッシュフロー（教育費・出来事の費用込み）／モンテカルロ（1,000通り）＋what-if／前提の編集／家計（分類 × 年・月）／毎日の支出（1日の目標・日残・月残）／資産の計画と実績（NISA・一般・現金・DC・持株会）／取り込み（Excel・MoneyForward ME・SBI証券・Gmail） |
 | リスク・DD | ライフDD（自動所見と総合評価）／リスク台帳（ヒートマップ）／ストレステスト |
 | ログ分析 | LifeLog の時間・習慣・タスク・メモ、ヘルスケアの推移 |
@@ -36,6 +36,7 @@
 - LifeDashboard のテーブルは `ld_` プレフィックス（`ld_profile`, `ld_people`, `ld_events`, `ld_trips`, `ld_career`, `ld_skills`, `ld_list_items`, `ld_quotes`, `ld_risks`, `ld_goals`, `ld_wheel`, `ld_accounts`, `ld_balances`, `ld_cf_plans`）
 - LifeLog のテーブル（`tb_`）は**読むだけ**：`tb_actions`, `tb_logs`, `tb_daily_items`, `tb_daily_values`, `tb_items`, `tb_memos`
 - 学び：`ld_learn_subjects`（テーマ＝ロードマップの列。keywords で LifeLog の項目を自動で対応づけ、月の目標日数・時間）、`ld_learn_entries`（年月 × テーマのマス。month は月初、受験は score・passed）、`ld_learn_memos`（期間の方針メモ）。LifeLog の項目との対応づけの上書きは `ld_profile.settings.learnMap`
+- Studyplus：`ld_studyplus_records`（1行＝1回の記録。主キー user_id + record_id、date・start_time は日本時間、duration_sec は秒）と、ビュー `ld_studyplus_daily`（日別 × 教材の集計。security_invoker なので RLS はそのまま）。学び → 取り込み で studyplus_records_all.csv を選ぶと、ログイン中のユーザーで upsert（同じ record_id は上書き）。教材とテーマの対応づけは keywords と `learnMap` の `s:教材コード`。CSV のコメントは個人的な内容を含むので、リポジトリには置かない
 - ヘルスケア：`health_metrics_daily`（1日×指標で1行）、`health_ingest_tokens`（取り込みキーのハッシュ）
 - どのテーブルも RLS で「自分の行だけ」。スキーマは [supabase/migrations](supabase/migrations) に写しあり
 - 金額の単位は**万円**

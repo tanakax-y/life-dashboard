@@ -1,0 +1,114 @@
+// 学び → Studyplus：年別・月別（テーマ別に積み上げ）・教材別の推移と、直近の記録。教材はテーマに対応づけてロードマップの実績に合算する
+import { html, useState, useMemo, fmtDate, round, todayKey, dayKey, addDays, keyToDate } from '../lib.js'
+import { api } from '../store.js'
+import { Card, Empty, Stat, Tabs, useLocal } from '../ui.js'
+import { Columns, StackedColumns, Spark } from '../charts.js'
+import { mapKey, guessSubject, spKey, spSubject } from '../learn.js'
+import { SP_TYPES } from '../studyplus.js'
+
+const h1 = m => (m >= 600 ? Math.round(m / 60) : round(m / 60, 1))
+const fmtH = m => `${h1(m).toLocaleString()}h`
+const fmtHM = sec => { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)}時間${m % 60 ? `${m % 60}分` : ''}` : `${m}分` }
+
+export function StudyplusTab({ s, subjects, map, sp, setImp }) {
+  const [span, setSpan] = useLocal('learn.spSpan', 24)
+  const [stackBy, setStackBy] = useLocal('learn.spStack', 'subject')
+  const [q, setQ] = useState('')
+  const [showAll, setShowAll] = useState(false)
+  const daily = sp.daily || []
+  const today = todayKey(), y = today.slice(0, 4)
+  const subjName = id => subjects.find(x => x.id === id)?.name
+  const subjColor = id => subjects.find(x => x.id === id)?.color
+  const agg = useMemo(() => {
+    const byYear = {}, byMonth = {}, mats = new Map(), days = new Set()
+    let total = 0
+    const d30 = dayKey(addDays(new Date(), -29)), d90 = dayKey(addDays(new Date(), -89))
+    for (const r of daily) {
+      const m = r.duration_sec / 60
+      total += m; days.add(r.date)
+      byYear[r.date.slice(0, 4)] = (byYear[r.date.slice(0, 4)] || 0) + m
+      const k = spKey(r)
+      const x = mats.get(k) || { key: k, title: r.material_title || '（教材なし）', type: r.material_type, mins: 0, days: new Set(), first: r.date, last: r.date, m90: 0, m30: 0, records: 0, row: r, months: {} }
+      x.mins += m; x.days.add(r.date); x.records += r.records || 0
+      if (r.date < x.first) x.first = r.date; if (r.date > x.last) x.last = r.date
+      if (r.date >= d90) x.m90 += m; if (r.date >= d30) x.m30 += m
+      const mk = r.date.slice(0, 7); x.months[mk] = (x.months[mk] || 0) + m
+      mats.set(k, x)
+      ;(byMonth[mk] ||= []).push(r)
+    }
+    return { byYear, byMonth, mats: [...mats.values()].sort((a, b) => b.mins - a.mins), days, total, first: daily[0]?.date, last: daily[daily.length - 1]?.date }
+  }, [daily])
+  const subjOfMat = useMemo(() => Object.fromEntries(agg.mats.map(x => [x.key, spSubject(x.row, subjects, map)])), [agg, subjects, map])
+
+  if (sp.error) return html`<div class="card errbox"><b>Studyplus の記録を読めませんでした</b><p>${sp.error}</p></div>`
+  if (!sp.daily) return html`<div class="loading">Studyplus の記録を読み込み中…</div>`
+  if (!daily.length) return html`<${Empty} icon="📗" title="Studyplus の記録はまだありません"
+    text="Studyplus から書き出した記録の CSV（studyplus_records_all.csv）を取り込むと、年別・月別・教材別の勉強時間がここに出て、ロードマップの月の実績にも合算されます。CSV はこの端末の中で読むだけで、どこにも送りません。"
+    action=${html`<button class="btn" onClick=${() => setImp(true)}>Studyplus の CSV を取り込む</button>`} />`
+
+  // 年別
+  const years = Object.keys(agg.byYear).sort()
+  const yearData = years.map(k => ({ x: k, label: `${k.slice(2)}年`, value: agg.byYear[k] / 60 }))
+  // 月別（テーマ別 or 上位の教材別に積み上げ）
+  const months = []; { const d = new Date(); d.setDate(1); for (let i = span - 1; i >= 0; i--) { const x = new Date(d.getFullYear(), d.getMonth() - i, 1); months.push(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`) } }
+  const topMats = agg.mats.slice(0, 6)
+  const keys = stackBy === 'subject'
+    ? [...subjects.filter(sb => agg.mats.some(x => subjOfMat[x.key] === sb.id)).map(sb => ({ key: sb.id, label: sb.name, color: sb.color })), { key: '_none', label: 'テーマなし', color: 'var(--muted2)' }]
+    : [...topMats.map((x, i) => ({ key: x.key, label: x.title, color: `var(--s${i + 1})` })), { key: '_none', label: 'その他', color: 'var(--muted2)' }]
+  const rows = months.map(mk => {
+    const v = {}
+    for (const r of agg.byMonth[mk] || []) {
+      const k = spKey(r)
+      const key = stackBy === 'subject' ? subjOfMat[k] || '_none' : topMats.some(x => x.key === k) ? k : '_none'
+      v[key] = (v[key] || 0) + r.duration_sec / 3600
+    }
+    return { label: `${+mk.slice(5)}月`, mk, values: v }
+  })
+  const yearMins = agg.byYear[y] || 0
+  const last30 = agg.mats.reduce((t, x) => t + x.m30, 0)
+  const mats = agg.mats.filter(x => !q || x.title.includes(q))
+  const setMap = (k, v) => api.setting('learnMap', { ...map, [k]: v || undefined })
+  const sel = x => {
+    const k = mapKey('s', x.key), cur = map[k] || '', g = guessSubject(x.title, subjects)
+    return html`<select class="sel-s" value=${cur} onChange=${e => setMap(k, e.target.value)} aria-label=${x.title + 'のテーマ'}>
+      <option value="" selected=${!cur}>自動（${g ? subjName(g) : 'なし'}）</option>
+      ${subjects.map(sb => html`<option value=${sb.id} selected=${cur === sb.id}>${sb.name}</option>`)}
+      <option value="none" selected=${cur === 'none'}>対象外</option></select>`
+  }
+  const monthKeys12 = months.slice(-12)
+  return html`
+    <div class="stats">
+      <${Stat} label="Studyplus の合計" value=${fmtH(agg.total)} sub=${`${fmtDate(agg.first)} 〜 ${fmtDate(agg.last)}・${agg.days.size.toLocaleString()}日`} />
+      <${Stat} label=${`${y}年`} value=${fmtH(yearMins)} sub=${`1日あたり ${round(yearMins / Math.max(1, (keyToDate(today) - keyToDate(`${y}-01-01`)) / 864e5 + 1), 0)}分`} />
+      <${Stat} label="直近30日" value=${fmtH(last30)} sub=${`1日あたり ${Math.round(last30 / 30)}分`} />
+      <${Stat} label="教材" value=${`${agg.mats.length}教材`} sub=${`テーマにつながっている ${agg.mats.filter(x => subjOfMat[x.key]).length}`} />
+    </div>
+    <div class="grid g-1-2">
+      <${Card} title="年ごとの勉強時間">
+        <${Columns} data=${yearData} height=${200} yFmt=${v => `${Math.round(v)}h`} color="var(--s3)" tipFmt=${d => html`<b>${d.x}年</b><div>${Math.round(d.value).toLocaleString()}時間</div>`} />
+      <//>
+      <${Card} title="月ごとの勉強時間" right=${html`<${Tabs} small tabs=${[['subject', 'テーマ別'], ['material', '教材別']]} value=${stackBy} onChange=${setStackBy} /><${Tabs} small tabs=${[[12, '1年'], [24, '2年'], [60, '5年']]} value=${span} onChange=${setSpan} />`}>
+        <${StackedColumns} keys=${keys} rows=${rows} height=${220} yFmt=${v => `${round(v, 1)}h`} tipTitle=${r => `${r.mk.slice(0, 4)}年${+r.mk.slice(5)}月`} />
+      <//>
+    </div>
+    <${Card} title="教材ごと" sub="テーマを選ぶと、その教材の時間がロードマップの月の実績（○日・h）に入ります。自動はテーマのキーワードが教材名に入っているかで決めています" pad=${false}
+      right=${html`<div class="search"><input placeholder="教材を探す" value=${q} onInput=${e => setQ(e.target.value)} /></div>`}>
+      <div class="tbl-wrap sp-mats"><table class="tbl">
+        <thead><tr><th>教材</th><th>テーマ</th><th class="num">合計</th><th class="num">日数</th><th>期間</th><th class="num">直近90日</th><th>直近12か月</th></tr></thead>
+        <tbody>${(showAll || q ? mats : mats.slice(0, 30)).map(x => html`<tr>
+          <td><b>${x.title}</b><small class="muted d-b">${SP_TYPES[x.type] || x.type || ''}${x.records ? `・${x.records.toLocaleString()}回` : ''}</small></td>
+          <td>${sel(x)}</td>
+          <td class="num b">${fmtH(x.mins)}</td><td class="num">${x.days.size}</td>
+          <td class="small">${fmtDate(x.first)}〜${x.last === x.first ? '' : fmtDate(x.last)}</td>
+          <td class="num">${x.m90 ? fmtH(x.m90) : ''}</td>
+          <td><${Spark} values=${monthKeys12.map(k => (x.months[k] || 0) / 60)} width=${110} height=${26} color=${subjColor(subjOfMat[x.key]) || 'var(--s3)'} /></td></tr>`)}</tbody>
+      </table></div>
+      ${!showAll && !q && mats.length > 30 && html`<div class="card-f"><button class="link" onClick=${() => setShowAll(true)}>残り ${mats.length - 30}件も表示</button></div>`}
+    <//>
+    <${Card} title="直近の記録">
+      <ul class="sp-recent">${(sp.recent || []).map(r => html`<li>
+        <span class="muted small">${fmtDate(r.date, false)} ${r.start_time ? r.start_time.slice(0, 5) : ''}</span>
+        <span><b>${r.material_title}</b>${r.comment && html`<small class="muted d-b">${r.comment}</small>`}</span>
+        <span class="num">${fmtHM(r.duration_sec)}${r.amount != null ? html`<small class="muted d-b">${r.amount}${r.unit}</small>` : ''}</span></li>`)}</ul>
+    <//>`
+}

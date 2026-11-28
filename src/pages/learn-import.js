@@ -1,8 +1,9 @@
 // 学び：Excel の月次シート（.xlsx）・CSV・貼り付けからロードマップに取り込む。書き込む前に中身を見せて確かめてもらう
-import { html, useState, useMemo, todayKey, cls, uuid } from '../lib.js'
+import { html, useState, useMemo, useEffect, todayKey, cls, uuid, fmtDate, round } from '../lib.js'
 import { api, S, toast } from '../store.js'
 import { Modal, Pill } from '../ui.js'
 import { KINDS, STATUS, gridFromText, readWorkbook, detectLayout, defaultColumns, buildImport, ymText, md, passText } from '../learn.js'
+import { isStudyplusGrid, parseStudyplus, countStored, upsertStudyplus, SP_TYPES } from '../studyplus.js'
 
 // Excel の CSV は Shift_JIS のことが多い
 async function fileText(f) {
@@ -52,13 +53,14 @@ export function ImportModal({ s, onClose }) {
     } finally { setBusy(false) }
   }
 
+  if (grid && isStudyplusGrid(grid)) return html`<${StudyplusImport} grid=${grid} src=${src} onClose=${onClose} reset=${reset} />`
   const total = plan ? plan.entries.length + plan.memos.length + plan.subjects.length : 0
   return html`<${Modal} title="ロードマップに取り込む" wide onClose=${onClose} footer=${html`
     ${grid && html`<button class="btn ghost" onClick=${reset}>ファイルを選び直す</button>`}<span style="flex:1"></span>
     <button class="btn ghost" onClick=${onClose}>キャンセル</button>
     ${plan && html`<button class="btn" disabled=${busy || !total} onClick=${write}>${busy ? '書き込み中…' : total ? `この内容で書き込む（${plan.entries.length + plan.memos.length}件）` : '新しく書き込むものはありません'}</button>`}`}>
     ${!layout?.ok ? html`
-      <p class="small">Excel の月次シート（左の列に年・月、いちばん上の行にテーマの見出し）をそのまま取り込みます。まだ何も書き込みません。次の画面で中身を確かめてから保存します。</p>
+      <p class="small">Excel の月次シート（左の列に年・月、いちばん上の行にテーマの見出し）、または Studyplus の記録の CSV（studyplus_records_all.csv）を取り込みます。まだ何も書き込みません。次の画面で中身を確かめてから保存します。</p>
       <div class="imp-src">
         <label class="btn soft"><input type="file" accept=".xlsx,.xlsm,.xls,.csv,.tsv,.txt" hidden onChange=${onFile} />${busy ? '読み込み中…' : 'Excel・CSV ファイルを選ぶ'}</label>
         <span class="muted small">.xlsx は SheetJS（公式 CDN）をそのときだけ読み込んで、この端末の中で読み取ります（ファイルはどこにも送りません）</span>
@@ -110,4 +112,47 @@ function ColumnTable({ conf, setConf, grid, layout, subjects }) {
         ${['plan', 'book', 'result', 'note'].map(k => html`<option value=${k} selected=${c.kind === k}>${KINDS[k].label}</option>`)}
       </select></td></tr>`)}</tbody></table></div>
   <p class="hint">「10/28 #236: 735」のような点数・「→〇」「合格」・TOEIC／漢検／CFA などの試験名があるマスは、自動で「受験・試験」になります。「38歳」のような年齢だけのマスは飛ばします。</p>`
+}
+
+/* ---------- Studyplus の記録（studyplus_records_all.csv）：ログイン中のユーザーで ld_studyplus_records に upsert ---------- */
+function StudyplusImport({ grid, src, onClose, reset }) {
+  const { rows, bad } = useMemo(() => parseStudyplus(grid), [grid])
+  const [stored, setStored] = useState(null)
+  const [done, setDone] = useState(null) // 書き込んだ件数（進み具合）
+  const [busy, setBusy] = useState(false)
+  const demo = S.backend?.demo
+  useEffect(() => { countStored().then(setStored).catch(() => setStored(-1)) }, [])
+  const sum = useMemo(() => {
+    const mats = new Map(); let sec = 0
+    for (const r of rows) { sec += r.duration_sec; const k = r.material_title || '（教材なし）'; mats.set(k, (mats.get(k) || 0) + r.duration_sec) }
+    return { sec, mats: [...mats.entries()].sort((a, b) => b[1] - a[1]), comments: rows.filter(r => r.comment).length, days: new Set(rows.map(r => r.date)).size }
+  }, [rows])
+  const write = async () => {
+    setBusy(true); setDone(0)
+    try { await upsertStudyplus(rows, n => setDone(n)); toast(`Studyplus の記録を ${rows.length.toLocaleString()}件 保存しました`); onClose() }
+    catch (e) { console.error(e); toast('保存に失敗しました: ' + (e?.message || e), 'error') }
+    finally { setBusy(false) }
+  }
+  return html`<${Modal} title="Studyplus の記録を取り込む" wide onClose=${onClose} footer=${html`
+    <button class="btn ghost" disabled=${busy} onClick=${reset}>ファイルを選び直す</button><span style="flex:1"></span>
+    <button class="btn ghost" disabled=${busy} onClick=${onClose}>キャンセル</button>
+    <button class="btn" disabled=${busy || !rows.length} onClick=${write}>${busy ? `保存中… ${(done || 0).toLocaleString()} / ${rows.length.toLocaleString()}` : `${demo ? 'この端末に' : 'Supabase に'}保存する（${rows.length.toLocaleString()}件）`}</button>`}>
+    <div class="imp-head"><span><b>${src}</b>　Studyplus の記録として読み取りました</span></div>
+    ${!rows.length ? html`<p class="msg err">読める行がありませんでした（record_id・日付・時間（分）の列を確認してください）</p>` : html`
+    <div class="stats tight">
+      <div class="stat"><span class="stat-l">記録</span><span class="stat-v">${rows.length.toLocaleString()}件</span><span class="stat-s">${sum.days.toLocaleString()}日分</span></div>
+      <div class="stat"><span class="stat-l">期間</span><span class="stat-v" style="font-size:16px">${fmtDate(rows[0].date)}〜${fmtDate(rows[rows.length - 1].date)}</span></div>
+      <div class="stat"><span class="stat-l">合計</span><span class="stat-v">${round(sum.sec / 3600, 1).toLocaleString()}時間</span></div>
+      <div class="stat"><span class="stat-l">教材</span><span class="stat-v">${sum.mats.length}</span><span class="stat-s">コメントあり ${sum.comments.toLocaleString()}件</span></div>
+    </div>
+    <p class="hint">${demo ? 'デモモードなので、この端末（ブラウザ）の中にだけ保存します。' : `ログイン中のあなたのアカウントで Supabase の ld_studyplus_records に保存します（自分の行だけ読める設定）。いま保存されているのは ${stored == null ? '…' : stored < 0 ? '（数えられませんでした）' : `${stored.toLocaleString()}件`}。`}
+      同じ record_id の記録は上書きするので、同じ CSV を何度取り込んでも重なりません。ファイルはこのブラウザの中で読むだけで、Supabase 以外には送りません。${bad.length ? `読めなかった行 ${bad.length}件（${bad.slice(0, 5).join('・')}行目${bad.length > 5 ? ' など' : ''}）は飛ばします。` : ''}</p>
+    <h4 class="sub-h">時間の多い教材</h4>
+    <div class="tbl-wrap imp-prev"><table class="tbl small"><thead><tr><th>教材</th><th class="num">時間</th></tr></thead>
+      <tbody>${sum.mats.slice(0, 12).map(([t, sec]) => html`<tr><td>${t}</td><td class="num">${round(sec / 3600, 1).toLocaleString()}h</td></tr>`)}
+      ${sum.mats.length > 12 && html`<tr><td colspan="2" class="muted">ほか ${sum.mats.length - 12}教材</td></tr>`}</tbody></table></div>
+    <h4 class="sub-h">新しい記録から8件（コメントはここでは出しません）</h4>
+    <div class="tbl-wrap imp-prev"><table class="tbl small"><thead><tr><th>日付</th><th>開始</th><th>教材</th><th>種類</th><th class="num">分</th><th class="num">量</th></tr></thead>
+      <tbody>${rows.slice(-8).reverse().map(r => html`<tr><td>${fmtDate(r.date)}</td><td>${(r.start_time || '').slice(0, 5)}</td><td>${r.material_title}</td><td>${SP_TYPES[r.material_type] || r.material_type}</td><td class="num">${Math.round(r.duration_sec / 60)}</td><td class="num">${r.amount ?? ''}${r.unit}</td></tr>`)}</tbody></table></div>`}
+  <//>`
 }
