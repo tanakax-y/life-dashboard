@@ -34,6 +34,9 @@ export function Kakei({ s }) {
   const totY = m.totals.years[year] || 0, prevY = m.totals.years[year - 1] != null ? m.totals.prev : null
   const prevLbl = m.partial ? `前年の1〜${m.partial}月比` : '前年比'
   const income = inc.reduce((a, r) => a + r.total, 0)
+  // 件数は家計の集計に入る明細だけ（毎日の支出だけに出す明細は「集計外」）
+  const yearTx = ledger(tx, cats).filter(t => t.date.startsWith(String(year)))
+  const outN = tx.filter(t => t.date.startsWith(String(year))).length - yearTx.length
   // 月ごとの積み上げ（支出の多い6分類 + その他）
   const top = [...exp].sort((a, b) => a.total - b.total).slice(0, 6)
   const keys = [...top.map((r, i) => ({ key: r.id, label: r.cat?.name || '未分類', color: catColor(r.cat, i) })), { key: 'other', label: 'その他', color: 'var(--muted2)' }]
@@ -54,7 +57,7 @@ export function Kakei({ s }) {
       <${Stat} label=${`${year}年の支出`} value=${yen(sp(totY))} delta=${prevY ? yen(sp(totY - prevY), { sign: true }) : null} good=${prevY ? sp(totY) <= sp(prevY) : null} sub=${prevY ? prevLbl : ''} />
       <${Stat} label="月平均" value=${yen(sp(totY / m.nMonths))} sub=${`${m.nMonths}か月で平均`} />
       <${Stat} label=${`${year}年の収入`} value=${income ? yen(income) : '—'} sub=${income ? `収支 ${yen(income + totY, { sign: true })}` : '給与などを入れると収支が出ます'} />
-      <${Stat} label="明細の件数" value=${`${tx.filter(t => t.date.startsWith(String(year))).length.toLocaleString()}件`} sub=${`未分類 ${tx.filter(t => t.date.startsWith(String(year)) && !t.category_id).length}件`} />
+      <${Stat} label="明細の件数" value=${`${yearTx.length.toLocaleString()}件`} sub=${`未分類 ${yearTx.filter(t => !t.category_id).length}件${outN ? `・集計外 ${outN}件` : ''}`} />
     </div>
     <div class="grid g-2-1">
       <${Card} title=${`${year}年の月ごとの支出`} sub="多い分類から6つと、その他"><${StackedColumns} keys=${keys} rows=${stackRows} height=${230} yFmt=${yenTick} /><//>
