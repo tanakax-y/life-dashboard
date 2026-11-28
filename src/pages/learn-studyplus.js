@@ -2,7 +2,7 @@
 import { html, useState, useMemo, fmtDate, round, todayKey, dayKey, addDays, keyToDate } from '../lib.js'
 import { api } from '../store.js'
 import { Card, Empty, Stat, Tabs, useLocal } from '../ui.js'
-import { Columns, StackedColumns, Spark } from '../charts.js'
+import { StackedColumns, Spark } from '../charts.js'
 import { mapKey, guessSubject, spKey, spSubject } from '../learn.js'
 import { SP_TYPES } from '../studyplus.js'
 
@@ -47,23 +47,23 @@ export function StudyplusTab({ s, subjects, map, sp, setImp }) {
     action=${html`<button class="btn" onClick=${() => setImp(true)}>Studyplus の CSV を取り込む</button>`} />`
 
   // 年別
-  const years = Object.keys(agg.byYear).sort()
-  const yearData = years.map(k => ({ x: k, label: `${k.slice(2)}年`, value: agg.byYear[k] / 60 }))
-  // 月別（テーマ別 or 上位の教材別に積み上げ）
-  const months = []; { const d = new Date(); d.setDate(1); for (let i = span - 1; i >= 0; i--) { const x = new Date(d.getFullYear(), d.getMonth() - i, 1); months.push(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`) } }
+  // 積み上げの内訳：テーマ別（教材をつないだテーマ）／教材別（時間の多い6教材＋その他）／種類別（書籍・アプリ・自作教材など）
   const topMats = agg.mats.slice(0, 6)
+  const typeOf = r => SP_TYPES[r.material_type] || r.material_type || '（種類なし）'
+  const types = Object.entries(daily.reduce((m, r) => { const t = typeOf(r); m[t] = (m[t] || 0) + r.duration_sec; return m }, {})).sort((a, b) => b[1] - a[1]).map(x => x[0])
   const keys = stackBy === 'subject'
     ? [...subjects.filter(sb => agg.mats.some(x => subjOfMat[x.key] === sb.id)).map(sb => ({ key: sb.id, label: sb.name, color: sb.color })), { key: '_none', label: 'テーマなし', color: 'var(--muted2)' }]
-    : [...topMats.map((x, i) => ({ key: x.key, label: x.title, color: `var(--s${i + 1})` })), { key: '_none', label: 'その他', color: 'var(--muted2)' }]
-  const rows = months.map(mk => {
-    const v = {}
-    for (const r of agg.byMonth[mk] || []) {
-      const k = spKey(r)
-      const key = stackBy === 'subject' ? subjOfMat[k] || '_none' : topMats.some(x => x.key === k) ? k : '_none'
-      v[key] = (v[key] || 0) + r.duration_sec / 3600
-    }
-    return { label: `${+mk.slice(5)}月`, mk, values: v }
-  })
+    : stackBy === 'type'
+      ? types.map((t, i) => ({ key: t, label: t, color: i < 7 ? `var(--s${[1, 3, 2, 7, 4, 5, 8][i]})` : 'var(--muted2)' }))
+      : [...topMats.map((x, i) => ({ key: x.key, label: x.title, color: `var(--s${i + 1})` })), { key: '_none', label: 'その他', color: 'var(--muted2)' }]
+  const bucket = r => { const k = spKey(r); return stackBy === 'subject' ? subjOfMat[k] || '_none' : stackBy === 'type' ? typeOf(r) : topMats.some(x => x.key === k) ? k : '_none' }
+  const stack = list => { const v = {}; for (const r of list) { const b = bucket(r); v[b] = (v[b] || 0) + r.duration_sec / 3600 } return v }
+  // 年別
+  const byYearRows = {}; for (const r of daily) (byYearRows[r.date.slice(0, 4)] ||= []).push(r)
+  const yearRows = Object.keys(byYearRows).sort().map(k => ({ label: `${k.slice(2)}年`, yk: k, values: stack(byYearRows[k]) }))
+  // 月別
+  const months = []; { const d = new Date(); d.setDate(1); for (let i = span - 1; i >= 0; i--) { const x = new Date(d.getFullYear(), d.getMonth() - i, 1); months.push(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`) } }
+  const rows = months.map(mk => ({ label: `${+mk.slice(5)}月`, mk, values: stack(agg.byMonth[mk] || []) }))
   const yearMins = agg.byYear[y] || 0
   const last30 = agg.mats.reduce((t, x) => t + x.m30, 0)
   const mats = agg.mats.filter(x => !q || x.title.includes(q))
@@ -83,11 +83,13 @@ export function StudyplusTab({ s, subjects, map, sp, setImp }) {
       <${Stat} label="直近30日" value=${fmtH(last30)} sub=${`1日あたり ${Math.round(last30 / 30)}分`} />
       <${Stat} label="教材" value=${`${agg.mats.length}教材`} sub=${`テーマにつながっている ${agg.mats.filter(x => subjOfMat[x.key]).length}`} />
     </div>
+    <div class="toolbar"><span class="muted small">グラフの内訳</span><${Tabs} small tabs=${[['subject', 'テーマ別'], ['material', '教材別'], ['type', '種類別']]} value=${stackBy} onChange=${setStackBy} />
+      ${stackBy === 'subject' && agg.mats.some(x => !subjOfMat[x.key]) && html`<span class="muted small">「テーマなし」は、下の教材ごとでテーマを選ぶと振り分けられます</span>`}</div>
     <div class="grid g-1-2">
       <${Card} title="年ごとの勉強時間">
-        <${Columns} data=${yearData} height=${200} yFmt=${v => `${Math.round(v)}h`} color="var(--s3)" tipFmt=${d => html`<b>${d.x}年</b><div>${Math.round(d.value).toLocaleString()}時間</div>`} />
+        <${StackedColumns} keys=${keys} rows=${yearRows} height=${220} yFmt=${v => `${Math.round(v)}h`} tipTitle=${r => `${r.yk}年`} />
       <//>
-      <${Card} title="月ごとの勉強時間" right=${html`<${Tabs} small tabs=${[['subject', 'テーマ別'], ['material', '教材別']]} value=${stackBy} onChange=${setStackBy} /><${Tabs} small tabs=${[[12, '1年'], [24, '2年'], [60, '5年']]} value=${span} onChange=${setSpan} />`}>
+      <${Card} title="月ごとの勉強時間" right=${html`<${Tabs} small tabs=${[[12, '1年'], [24, '2年'], [60, '5年']]} value=${span} onChange=${setSpan} />`}>
         <${StackedColumns} keys=${keys} rows=${rows} height=${220} yFmt=${v => `${round(v, 1)}h`} tipTitle=${r => `${r.mk.slice(0, 4)}年${+r.mk.slice(5)}月`} />
       <//>
     </div>

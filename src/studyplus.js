@@ -3,7 +3,8 @@
 import { useState, useEffect, pad } from './lib.js'
 import { sb, S, useStore } from './store.js'
 
-export const SP_TYPES = { itunes_app: 'アプリ', google_play_app: 'アプリ', amazon: '本', private: '自作', web: 'Web' }
+// 教材の種類。CSV と毎日の取り込みは日本語（書籍・アプリ・自作教材）、API とデモは英語のコードなので、表示はそろえる
+export const SP_TYPES = { itunes_app: 'アプリ', google_play: 'アプリ', google_play_app: 'アプリ', amazon: '書籍', private: '自作教材', web: 'Web', dummy: 'その他' }
 export const matKey = r => r.material_code || r.material_title || '（教材なし）'
 
 /* ---------- 読み込み（画面全体で1回。取り込みのあとは読み直す） ---------- */
