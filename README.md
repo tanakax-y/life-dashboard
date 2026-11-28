@@ -68,7 +68,7 @@
 
 ## Gmail のカード利用通知から自動で取り込む
 
-1. Edge Function `fin-ingest`（コードは `supabase/functions/fin-ingest`）。JWT 検証はオフで、キーは `x-ingest-token`（`ldf_` で始まる）。デプロイ：
+1. Edge Function `fin-ingest`（コードは `supabase/functions/fin-ingest`）は 2026-11-28 にデプロイ済み（JWT 検証はオフ。キーは `x-ingest-token`、`ldf_` で始まる）。コードを直したら同じ設定でデプロイし直す：
    ```
    supabase functions deploy fin-ingest --no-verify-jwt
    ```
