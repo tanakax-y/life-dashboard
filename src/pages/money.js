@@ -1,0 +1,273 @@
+// お金：個人のバランスシート・将来キャッシュフロー・モンテカルロ（ツインが1,000通りの未来を生きる）・前提の編集
+import { html, useState, useMemo, useEffect, todayKey, fmtDate, keyToDate, man, pct, round, uuid, cls, ageAt, sum } from '../lib.js'
+import { useStore, api } from '../store.js'
+import { Card, Tabs, PageHead, Empty, Pill, FormModal, Modal, useLocal, go, Stat } from '../ui.js'
+import { Icon } from '../icons.js'
+import { LineChart, Columns, Donut, Spark, manTick } from '../charts.js'
+import { financialAssets, latestBalances, EDU_COURSES, EDU_COST, EXPENSE_TYPES, schoolStage, defaultPlan } from '../sim.js'
+import { KIND_LABEL } from '../analysis.js'
+import { useSim, computeSim, currentPlan } from '../derived.js'
+
+const KIND_COLOR = { cash: 'var(--s1)', invest: 'var(--s3)', pension: 'var(--s7)', realestate: 'var(--s4)', insurance: 'var(--s5)', other: 'var(--s6)', loan: 'var(--s8)', debt: 'var(--s2)' }
+const ageFmt = v => `${v}歳`
+const manAxis = manTick
+
+export function Money({ sub }) {
+  const s = useStore()
+  const [tab, setTab] = useLocal('money.tab', 'bs')
+  const t = sub || tab
+  const sim = useSim(s)
+  return html`<div class="page">
+    <${PageHead} title="お金・キャッシュフロー" sub="いまの資産（バランスシート）と、これからの収支を一続きで見る。金額の単位は万円" />
+    <${Tabs} tabs=${[['bs', 'バランスシート'], ['cf', 'キャッシュフロー'], ['mc', 'シミュレーション'], ['plan', '前提']]} value=${t} onChange=${k => { setTab(k); if (sub) go('money') }} />
+    ${sim.plan.sample && t !== 'bs' && html`<div class="card setup"><div><b>前提はまだサンプル値です</b><p class="sub">収入・生活費・年金などをご自身の数字に変えると、ツインがあなたの未来に近づきます。</p></div><button class="btn" onClick=${() => { setTab('plan'); if (sub) go('money') }}>前提を編集</button></div>`}
+    ${t === 'bs' && html`<${BalanceSheet} s=${s} sim=${sim} />`}
+    ${t === 'cf' && html`<${Cashflow} s=${s} sim=${sim} />`}
+    ${t === 'mc' && html`<${MonteCarlo} s=${s} sim=${sim} />`}
+    ${t === 'plan' && html`<${PlanEditor} s=${s} sim=${sim} />`}
+    <p class="hint">※ この画面は自分の数字で将来を試算するための道具で、特定の金融商品や投資判断をすすめるものではありません。</p>
+  </div>`
+}
+
+/* ================= バランスシート ================= */
+function BalanceSheet({ s, sim }) {
+  const [rec, setRec] = useState(false)
+  const [acc, setAcc] = useState(null)
+  const accounts = s.ld_accounts.filter(a => !a.archived)
+  const lb = latestBalances(s.ld_accounts, s.ld_balances)
+  const fa = sim.fa
+  const dates = [...new Set(s.ld_balances.map(b => b.as_of))].sort()
+  // 日付ごとの純資産（その日までの最新残高で）
+  const trend = useMemo(() => {
+    const cur = {}; const out = []
+    const byDate = {}; for (const b of s.ld_balances) (byDate[b.as_of] ||= []).push(b)
+    for (const d of dates) {
+      for (const b of byDate[d]) cur[b.account_id] = Number(b.amount)
+      let net = 0, fin = 0
+      for (const a of s.ld_accounts) { const v = cur[a.id]; if (v == null) continue; if (a.kind === 'loan' || a.kind === 'debt') net -= v; else { net += v; if (a.kind !== 'realestate') fin += v } }
+      out.push({ x: keyToDate(d).getTime(), d, net, fin })
+    }
+    return out
+  }, [s.ld_balances, s.ld_accounts])
+  const prev = trend[trend.length - 2], last = trend[trend.length - 1]
+  const byKind = {}
+  for (const a of accounts) { const v = lb[a.id]?.amount; if (v == null || a.kind === 'loan' || a.kind === 'debt') continue; byKind[a.kind] = (byKind[a.kind] || 0) + Number(v) }
+  const seed = () => api.addMany('ld_accounts', [['普通預金', 'cash'], ['定期預金', 'cash'], ['NISA', 'invest'], ['特定口座', 'invest'], ['iDeCo', 'pension'], ['自宅（時価の目安）', 'realestate'], ['住宅ローン', 'loan']].map(([name, kind]) => ({ name, kind, archived: false })))
+  if (!accounts.length) return html`<${Empty} icon="🏦" title="個人のバランスシート" text="預金・投資・年金・不動産・ローンなどの科目を作り、ときどき残高を記録します。純資産の推移と、キャッシュフローの出発点になります。"
+    action=${html`<div class="row-c"><button class="btn" onClick=${seed}>よく使う科目をまとめて作る</button><button class="btn ghost" onClick=${() => setAcc({ kind: 'cash' })}>1つずつ作る</button></div>`} />
+    ${acc && html`<${AccountModal} value=${acc} onClose=${() => setAcc(null)} />`}`
+  return html`
+    <div class="stats">
+      <${Stat} label="純資産" value=${man(fa.net)} delta=${prev ? man(last.net - prev.net, { sign: true }) : null} good=${prev ? last.net >= prev.net : null} sub=${prev ? `前回（${fmtDate(prev.d)}）比` : ''} />
+      <${Stat} label="総資産" value=${man(fa.total)} />
+      <${Stat} label="負債" value=${man(fa.debt)} />
+      <${Stat} label="金融資産（不動産を除く）" value=${man(fa.fin)} sub="シミュレーションの出発点" />
+      <${Stat} label="現預金" value=${man(fa.cash)} sub=${sim.flows[0] ? `生活費の ${round(fa.cash / (sim.flows[0].expense / 12), 1)}ヶ月分` : ''} />
+    </div>
+    <div class="grid g-2-1">
+      <${Card} title="純資産の推移" right=${html`<button class="btn small" onClick=${() => setRec(true)}>残高を記録</button>`}>
+        <${LineChart} height=${240} series=${[{ name: '純資産', color: 'var(--s1)', points: trend.map(t => ({ x: t.x, y: t.net })) }, { name: '金融資産', color: 'var(--s3)', points: trend.map(t => ({ x: t.x, y: t.fin })) }]}
+          xFmt=${v => { const d = new Date(v); return `${d.getFullYear() % 100}/${d.getMonth() + 1}` }} yFmt=${manAxis} tipFmt=${x => { const t = trend.find(q => q.x === x); return html`<b>${fmtDate(t.d)}</b><div><i class="ln" style="background:var(--s1)"></i>純資産 ${man(t.net)}</div><div><i class="ln" style="background:var(--s3)"></i>金融資産 ${man(t.fin)}</div>` }} />
+      <//>
+      <${Card} title="資産の内訳">
+        <div style="display:grid;place-items:center"><${Donut} parts=${Object.entries(byKind).map(([k, v]) => ({ label: KIND_LABEL[k], value: v, color: KIND_COLOR[k] }))} center=${man(fa.total)} sub="総資産" size=${170} fmt=${v => man(v)} /></div>
+        <ul class="legend-list">${Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([k, v]) => html`<li><i style=${{ background: KIND_COLOR[k] }}></i><span>${KIND_LABEL[k]}</span><b>${man(v)}</b><small class="muted">${pct(v / fa.total)}</small></li>`)}</ul>
+      <//>
+    </div>
+    <${Card} title="科目" pad=${false} right=${html`<button class="btn small ghost" onClick=${() => setAcc({ kind: 'cash' })}><${Icon} name="plus" size="14" /> 科目</button><button class="btn small" onClick=${() => setRec(true)}>残高を記録</button>`}>
+      <table class="tbl">
+        <thead><tr><th>科目</th><th>種類</th><th class="num">最新残高</th><th>記録日</th><th>推移</th></tr></thead>
+        <tbody>${accounts.map(a => { const hist = s.ld_balances.filter(b => b.account_id === a.id).map(b => Number(b.amount)); const neg = a.kind === 'loan' || a.kind === 'debt'; return html`<tr class="click" onClick=${() => setAcc(a)}>
+          <td><i class="sw" style=${{ background: KIND_COLOR[a.kind] }}></i>${a.name}</td><td class="muted">${KIND_LABEL[a.kind]}</td>
+          <td class=${cls('num', neg && 'neg')}>${lb[a.id] ? (neg ? '−' : '') + man(lb[a.id].amount) : '—'}</td><td class="muted">${lb[a.id] ? fmtDate(lb[a.id].as_of) : ''}</td>
+          <td><${Spark} values=${hist.slice(-12)} color=${KIND_COLOR[a.kind]} width=${90} height=${24} /></td></tr>` })}</tbody>
+      </table>
+    <//>
+    <p class="hint">住宅ローンは「前提」の住居費として毎年の支出に入るため、シミュレーションの初期資産からは差し引いていません。</p>
+    ${rec && html`<${RecordModal} s=${s} onClose=${() => setRec(false)} />`}
+    ${acc && html`<${AccountModal} value=${acc} onClose=${() => setAcc(null)} />`}`
+}
+function AccountModal({ value, onClose }) {
+  return html`<${FormModal} title=${value.id ? '科目を編集' : '科目を追加'} value=${value} onClose=${onClose}
+    fields=${[{ key: 'name', label: '名前', placeholder: '例：〇〇銀行 普通預金' }, { key: 'kind', label: '種類', type: 'select', options: Object.entries(KIND_LABEL) }, { key: 'archived', label: '', type: 'check', text: '使わなくなった（非表示）' }]}
+    onSave=${row => (value.id ? api.update('ld_accounts', value.id, row) : api.add('ld_accounts', row))}
+    onDelete=${value.id ? () => api.remove('ld_accounts', value.id) : null} />`
+}
+function RecordModal({ s, onClose }) {
+  const accounts = s.ld_accounts.filter(a => !a.archived)
+  const lb = latestBalances(s.ld_accounts, s.ld_balances)
+  const [day, setDay] = useState(todayKey())
+  const [v, setV] = useState(() => Object.fromEntries(accounts.map(a => [a.id, lb[a.id]?.amount ?? ''])))
+  const save = () => { const rows = accounts.filter(a => v[a.id] !== '' && v[a.id] != null).map(a => ({ account_id: a.id, as_of: day, amount: Number(v[a.id]) })); if (rows.length) api.upsertBalances(rows); onClose() }
+  return html`<${Modal} title="残高を記録（万円）" onClose=${onClose} footer=${html`<span style="flex:1"></span><button class="btn ghost" onClick=${onClose}>キャンセル</button><button class="btn" onClick=${save}>記録する</button>`}>
+    <div class="field"><label>記録日</label><input type="date" value=${day} onInput=${e => setDay(e.target.value)} /></div>
+    <p class="hint">前回の値を入れてあります。変わったところだけ直せばOK。ローンは残高をプラスの数字で。</p>
+    <div class="rec-grid">${accounts.map(a => html`<label><span><i class="sw" style=${{ background: KIND_COLOR[a.kind] }}></i>${a.name}</span><div class="inp-u"><input type="number" inputmode="decimal" value=${v[a.id]} onInput=${e => setV({ ...v, [a.id]: e.target.value })} /><span>万円</span></div></label>`)}</div>
+  <//>`
+}
+
+/* ================= キャッシュフロー ================= */
+function Cashflow({ s, sim }) {
+  const [real, setReal] = useLocal('cf.real', false)
+  const [open, setOpen] = useState(null)
+  const ra = s.profile.retire_age || 65
+  const rows = sim.det.rows
+  const adj = r => (real ? 1 / r.infl : 1)
+  const d = sim.det
+  const kids = s.ld_people.filter(p => p.relation === 'child' && p.birthday)
+  if (!s.profile.birthday) return html`<${Empty} text="誕生日を設定すると、年齢ごとのキャッシュフローを計算できます。" action=${html`<button class="btn soft" onClick=${() => go('settings')}>設定へ</button>`} />`
+  return html`
+    <div class="toolbar"><label class="check"><input type="checkbox" checked=${real} onChange=${e => setReal(e.target.checked)} /> いまのお金の価値に直して表示（インフレ ${sim.plan.inflation}%/年 を割り引く）</label></div>
+    <div class="stats">
+      <${Stat} label=${`${ra}歳（リタイア）時点の資産`} value=${d.atRetire != null ? man(d.atRetire * (real ? 1 / (rows.find(r => r.age === ra)?.infl || 1) : 1)) : '—'} />
+      <${Stat} label="資産がいちばん少ない年" value=${d.minAge != null ? `${d.minAge}歳` : '—'} sub=${man(d.min)} />
+      <${Stat} label="資産が尽きる年齢" value=${d.dep ? `${d.dep}歳` : 'なし'} good=${!d.dep} sub=${d.dep ? '期待リターンどおりでも不足' : `${d.endAge}歳まで持つ`} />
+      <${Stat} label="資産のピーク" value=${d.peakAge != null ? `${d.peakAge}歳` : '—'} sub=${man(d.peak)} />
+      <${Stat} label="出発点の金融資産" value=${man(sim.initial)} sub=${sim.plan.initialAssets != null ? '前提で指定' : 'バランスシートから'} />
+    </div>
+    <div class="grid g-2">
+      <${Card} title="資産残高の推移" sub=${`期待リターン ${sim.plan.returnMean}% が毎年続く場合（決定論）`}>
+        <${LineChart} height=${240} series=${[{ name: '年末資産', color: 'var(--s1)', points: rows.map(r => ({ x: r.age, y: r.assets * adj(r) })) }]} xFmt=${ageFmt} yFmt=${manAxis} refX=${[{ x: ra, label: 'リタイア' }]}
+          tipFmt=${x => { const r = rows.find(q => q.age === x); return html`<b>${r.year}年・${r.age}歳</b><div>年末資産 ${man(r.assets * adj(r))}</div><div class="muted">収支 ${man(r.net * adj(r), { sign: true })}</div>` }} />
+      <//>
+      <${Card} title="年間の収支（収入 − 支出）" sub="マイナスの年は貯蓄を取り崩す年">
+        <${Columns} height=${240} data=${rows.map(r => ({ x: r.age, label: `${r.age}`, value: r.net * adj(r), r }))} yFmt=${manAxis} color="var(--s3)" negColor="var(--s8)" refX=${[{ x: ra, label: 'リタイア' }]}
+          tipFmt=${dd => html`<b>${dd.r.year}年・${dd.r.age}歳</b><div>収入 ${man((dd.r.income + Math.max(0, dd.r.oneoff)) * adj(dd.r))}</div><div>支出 ${man(dd.r.out * adj(dd.r))}${dd.r.edu ? `（教育 ${man(dd.r.edu * adj(dd.r))}）` : ''}</div><div><b>収支 ${man(dd.value, { sign: true })}</b></div>`} />
+      <//>
+    </div>
+    <${Card} title="年ごとの明細" sub="行をクリックすると内訳" pad=${false}>
+      <div class="tbl-wrap"><table class="tbl cf">
+        <thead><tr><th>年</th><th>年齢</th>${kids.map(k => html`<th>${k.name}</th>`)}<th class="num">収入</th><th class="num">生活費など</th><th class="num">教育費</th><th class="num">イベント</th><th class="num">一時金</th><th class="num">収支</th><th class="num">年末資産</th></tr></thead>
+        <tbody>${rows.map(r => html`<tr class=${cls('click', r.age === ra && 'retire', r.t === 0 && 'now')} onClick=${() => setOpen(open === r.year ? null : r.year)}>
+          <td>${r.year}</td><td>${r.age}</td>${kids.map(k => { const st = schoolStage(k.birthday, r.year); const a = r.year - keyToDate(k.birthday).getFullYear(); return html`<td class="muted small">${a >= 0 ? `${a}歳` : ''}${st.key !== 'pre' && st.key !== 'adult' && a >= 0 ? ` ${st.label}` : ''}</td>` })}
+          <td class="num">${man(r.income * adj(r), { unit: false })}</td><td class="num">${man(r.expense * adj(r), { unit: false })}</td><td class="num">${r.edu ? man(r.edu * adj(r), { unit: false }) : ''}</td><td class="num">${r.ev ? man(r.ev * adj(r), { unit: false }) : ''}</td><td class="num">${r.oneoff ? man(r.oneoff * adj(r), { unit: false, sign: true }) : ''}</td>
+          <td class=${cls('num', r.net < 0 && 'neg')}>${man(r.net * adj(r), { unit: false, sign: true })}</td><td class=${cls('num b', r.assets < 0 && 'neg')}>${man(r.assets * adj(r), { unit: false })}</td>
+        </tr>
+        ${open === r.year && html`<tr class="detail"><td colspan=${9 + kids.length}><div class="cf-items">${r.items.map(i => html`<span class=${'it-' + i.k}>${i.k === 'in' ? '＋' : '−'} ${i.name} ${man(i.v * adj(r))}</span>`)}</div></td></tr>`}`)}</tbody>
+      </table></div>
+    <//>`
+}
+
+/* ================= モンテカルロ ================= */
+function MonteCarlo({ s, sim }) {
+  const base = sim.plan
+  const ra0 = s.profile.retire_age || 65
+  const [w, setW] = useState({ retire: ra0, living: 0, ret: base.returnMean, vol: base.returnVol, infl: base.inflation, raise: 0 })
+  const changed = w.retire !== ra0 || w.living !== 0 || w.ret !== base.returnMean || w.vol !== base.returnVol || w.infl !== base.inflation || w.raise !== 0
+  const plan = useMemo(() => {
+    const p = JSON.parse(JSON.stringify(base))
+    p.returnMean = w.ret; p.returnVol = w.vol; p.inflation = w.infl
+    const d = w.retire - ra0
+    for (const i of p.incomes) { if (i.type === 'work' && i.to >= ra0 - 1) i.to = i.to + d; if (i.type === 'work' && i.who === 'self') i.growth = (Number(i.growth) || 0) + w.raise }
+    for (const e of p.expenses) if (e.type === 'living' || e.type === 'leisure') e.amount = e.amount * (1 + w.living / 100)
+    for (const o of p.oneoffs) if (/退職/.test(o.name)) o.age = Number(o.age) + d
+    return p
+  }, [w, base])
+  const r = useMemo(() => computeSim({ ...s, profile: { ...s.profile, retire_age: w.retire } }, plan), [plan, s.ld_people, s.ld_events, s.ld_accounts, s.ld_balances])
+  const mc = r.mc, b = mc.bands
+  const at = age => b.find(x => x.age === age)
+  const atR = at(w.retire), end = b[b.length - 1]
+  const savePlan = () => {
+    const p = { ...plan, sample: false }
+    if (sim.row) api.update('ld_cf_plans', sim.row.id, { params: p }); else api.add('ld_cf_plans', { name: '基本プラン', params: p, is_default: true })
+    if (w.retire !== ra0) api.saveProfile({ retire_age: w.retire })
+    setW({ ...w, living: 0, raise: 0 })
+  }
+  const Slider = ({ k, label, min, max, step, unit, fmt }) => html`<div class="range-row"><span>${label}</span><input type="range" min=${min} max=${max} step=${step} value=${w[k]} onInput=${e => setW({ ...w, [k]: Number(e.target.value) })} /><b>${fmt ? fmt(w[k]) : w[k] + unit}</b></div>`
+  if (!s.profile.birthday) return html`<${Empty} text="誕生日を設定すると、シミュレーションできます。" action=${html`<button class="btn soft" onClick=${() => go('settings')}>設定へ</button>`} />`
+  return html`
+    <div class="grid g-1-2">
+      <${Card} title="もしも…（what-if）" sub="動かすとすぐに再計算。保存するまで前提は変わりません">
+        <${Slider} k="retire" label="リタイア年齢" min=${50} max=${75} step=${1} unit="歳" />
+        <${Slider} k="living" label="生活費・ゆとり費" min=${-30} max=${30} step=${5} unit="%" fmt=${v => (v > 0 ? '+' : '') + v + '%'} />
+        <${Slider} k="raise" label="本人の昇給率（上乗せ）" min=${-2} max=${3} step=${0.5} unit="%" fmt=${v => (v > 0 ? '+' : '') + v + '%/年'} />
+        <${Slider} k="ret" label="期待リターン" min=${0} max=${8} step=${0.5} unit="%/年" />
+        <${Slider} k="vol" label="変動の大きさ（標準偏差）" min=${0} max=${25} step=${1} unit="%" />
+        <${Slider} k="infl" label="インフレ率" min=${0} max=${4} step=${0.5} unit="%/年" />
+        <div class="row-end" style="margin-top:10px">${changed && html`<button class="btn ghost small" onClick=${() => setW({ retire: ra0, living: 0, ret: base.returnMean, vol: base.returnVol, infl: base.inflation, raise: 0 })}>元に戻す</button>`}<span style="flex:1"></span><button class="btn small" disabled=${!changed} onClick=${savePlan}>この条件を前提に保存</button></div>
+      <//>
+      <${Card} title="あなたのツインが 1,000通りの未来を生きた結果" sub="毎年の運用成績がランダムに上下する1,000本の人生から、資産残高の分布を描いたもの">
+        <div class="stats tight">
+          <${Stat} label=${`${end?.age}歳まで資産が尽きない確率`} value=${pct(mc.success)} good=${mc.success >= 0.85} delta=${mc.success >= 0.85 ? '良好' : mc.success >= 0.6 ? '要注意' : '不足'} />
+          <${Stat} label=${`${w.retire}歳時点の資産（中央値）`} value=${atR ? man(atR.p50) : '—'} sub=${atR ? `下位10% ${man(atR.p10)} 〜 上位10% ${man(atR.p90)}` : ''} />
+          <${Stat} label="尽きる場合の年齢（中央値）" value=${mc.failMedianAge ? `${mc.failMedianAge}歳` : '—'} sub=${mc.failMedianAge ? `早いケースで ${mc.failP10Age}歳` : '尽きるケースはほぼなし'} />
+        </div>
+        <${LineChart} height=${300} xFmt=${ageFmt} yFmt=${manAxis} refX=${[{ x: w.retire, label: 'リタイア' }]}
+          areas=${[{ name: '10〜90%の範囲', color: 'var(--s1)', opacity: 0.12, points: b.map(x => ({ x: x.age, lo: x.p10, hi: x.p90 })) }, { name: '25〜75%の範囲', color: 'var(--s1)', opacity: 0.22, points: b.map(x => ({ x: x.age, lo: x.p25, hi: x.p75 })) }]}
+          series=${[{ name: '中央値', color: 'var(--s1)', points: b.map(x => ({ x: x.age, y: x.p50 })) }, { name: '期待リターン一定の場合', color: 'var(--s2)', dash: '5 4', points: r.det.rows.map(x => ({ x: x.age, y: x.assets })) }]}
+          tipFmt=${x => { const q = at(x); const dd = r.det.rows.find(y => y.age === x); return html`<b>${x}歳（${q.year}年）</b><div>上位10%: ${man(q.p90)}</div><div>中央値: <b>${man(q.p50)}</b></div><div>下位10%: ${man(q.p10)}</div><div class="muted">期待リターン一定: ${man(dd?.assets)}</div>` }} />
+        <p class="hint">年リターンを平均 ${w.ret}%・標準偏差 ${w.vol}% の正規分布で毎年引いています。暴落が続く・制度が変わるなどは含みません。リスクの画面で「ストレステスト」も見られます。</p>
+      <//>
+    </div>`
+}
+
+/* ================= 前提の編集 ================= */
+function PlanEditor({ s, sim }) {
+  const [p, setP] = useState(() => JSON.parse(JSON.stringify(sim.plan)))
+  const [dirty, setDirty] = useState(false)
+  const upd = f => { setP(o => { const n = JSON.parse(JSON.stringify(o)); f(n); return n }); setDirty(true) }
+  const save = () => { const params = { ...p, sample: false }; if (sim.row) api.update('ld_cf_plans', sim.row.id, { params }); else api.add('ld_cf_plans', { name: '基本プラン', params, is_default: true }); setDirty(false) }
+  const reset = () => { if (confirm('前提をサンプルの初期値に戻しますか？（保存するまで反映されません）')) { setP(defaultPlan(s.profile, s.ld_people)); setDirty(true) } }
+  const kids = s.ld_people.filter(x => x.relation === 'child')
+  const age = ageAt(s.profile.birthday) ?? 40
+  const preview = useMemo(() => computeSim(s, p, { mc: false }), [p, s.ld_people, s.ld_events, s.ld_accounts, s.ld_balances, s.profile])
+  const N = (o, k, opt = {}) => html`<input class="cell-in num" type="number" step=${opt.step || 1} value=${o[k]} onInput=${e => upd(n => { opt.get(n)[k] = e.target.value === '' ? 0 : Number(e.target.value) })} />`
+  const T = (o, k, get) => html`<input class="cell-in" value=${o[k]} onInput=${e => upd(n => { get(n)[k] = e.target.value })} />`
+  return html`
+    <div class="savebar ${dirty ? 'on' : ''}"><span>${dirty ? '未保存の変更があります' : '保存済み'}</span><span class="muted small">試算：${preview.det.dep ? `${preview.det.dep}歳で資産が尽きる` : `${preview.det.endAge}歳時点の資産 ${man(preview.det.endAssets)}`}・リタイア時 ${man(preview.det.atRetire)}</span><span style="flex:1"></span><button class="btn ghost small" onClick=${reset}>初期値に戻す</button><button class="btn small" disabled=${!dirty} onClick=${save}>保存</button></div>
+    <div class="grid g-3">
+      <${Card} title="基本">
+        <div class="form">
+          <div class="field"><label>シミュレーションの終わり</label><div class="inp-u"><input type="number" value=${p.endAge} onInput=${e => upd(n => { n.endAge = Number(e.target.value) })} /><span>歳</span></div></div>
+          <div class="field"><label>インフレ率</label><div class="inp-u"><input type="number" step="0.1" value=${p.inflation} onInput=${e => upd(n => { n.inflation = Number(e.target.value) })} /><span>%/年</span></div></div>
+          <div class="field"><label>期待リターン（運用資産全体）</label><div class="inp-u"><input type="number" step="0.1" value=${p.returnMean} onInput=${e => upd(n => { n.returnMean = Number(e.target.value) })} /><span>%/年</span></div></div>
+          <div class="field"><label>変動の大きさ（標準偏差）</label><div class="inp-u"><input type="number" step="0.5" value=${p.returnVol} onInput=${e => upd(n => { n.returnVol = Number(e.target.value) })} /><span>%</span></div></div>
+          <div class="field full"><label>出発点の金融資産</label><div class="inp-u"><input type="number" placeholder=${`空欄ならバランスシートから（いま ${man(sim.fa.fin)}）`} value=${p.initialAssets ?? ''} onInput=${e => upd(n => { n.initialAssets = e.target.value === '' ? null : Number(e.target.value) })} /><span>万円</span></div></div>
+          <label class="check full"><input type="checkbox" checked=${p.includeEvents} onChange=${e => upd(n => { n.includeEvents = e.target.checked })} /> 未来年表の出来事の「費用」を支出に入れる</label>
+        </div>
+      <//>
+      <${Card} class="span2" title="教育費" sub="子どもの学年に合わせて自動で入ります（文部科学省「子供の学習費調査」などをもとにした目安・年額）">
+        <label class="check"><input type="checkbox" checked=${p.education?.enabled} onChange=${e => upd(n => { n.education = { ...(n.education || { courses: {}, away: {} }), enabled: e.target.checked } })} /> 教育費を計算に入れる</label>
+        ${!kids.length ? html`<p class="muted small" style="margin-top:8px">設定で子どもを登録すると、ここで進路を選べます。</p>` : html`
+        <table class="tbl" style="margin-top:8px"><tbody>${kids.map(k => html`<tr><td>${k.name}${k.birthday ? html`<small class="muted">　${ageAt(k.birthday)}歳・${schoolStage(k.birthday, new Date().getFullYear()).label}</small>` : html`<small class="neg">　誕生日が未登録</small>`}</td>
+          <td><select value=${p.education?.courses?.[k.id] || 'public'} onChange=${e => upd(n => { n.education.courses = { ...(n.education.courses || {}), [k.id]: e.target.value } })}>${Object.entries(EDU_COURSES).map(([c, v]) => html`<option value=${c} selected=${(p.education?.courses?.[k.id] || 'public') === c}>${v.label}</option>`)}</select></td>
+          <td><label class="check"><input type="checkbox" checked=${!!p.education?.away?.[k.id]} onChange=${e => upd(n => { n.education.away = { ...(n.education.away || {}), [k.id]: e.target.checked } })} /> 大学は自宅外（+${EDU_COST.away}万/年）</label></td></tr>`)}</tbody></table>`}
+        <details class="small" style="margin-top:8px"><summary class="muted">目安の金額（万円/年）</summary>
+          <table class="tbl small"><thead><tr><th></th><th>幼稚園</th><th>小学校</th><th>中学</th><th>高校</th><th>大学</th></tr></thead><tbody>
+          <tr><td>公立・国公立</td><td>${EDU_COST.kinder.public}</td><td>${EDU_COST.elem.public}</td><td>${EDU_COST.jh.public}</td><td>${EDU_COST.hs.public}</td><td>${EDU_COST.univ.public}（入学時 +${EDU_COST.univEntry.public}）</td></tr>
+          <tr><td>私立</td><td>${EDU_COST.kinder.private}</td><td>${EDU_COST.elem.private}</td><td>${EDU_COST.jh.private}</td><td>${EDU_COST.hs.private}</td><td>${EDU_COST.univ.private}（入学時 +${EDU_COST.univEntry.private}）</td></tr></tbody></table></details>
+      <//>
+    </div>
+    <${Card} title="収入（手取り・万円/年）" sub=${`年齢は本人の年齢（いま ${age}歳）。伸び率は毎年の増加率`} pad=${false}>
+      <div class="tbl-wrap"><table class="tbl edit">
+        <thead><tr><th>名前</th><th>誰の</th><th>種類</th><th class="num">金額</th><th class="num">何歳から</th><th class="num">何歳まで</th><th class="num">伸び率%</th><th></th></tr></thead>
+        <tbody>${p.incomes.map((x, i) => html`<tr>
+          <td>${T(x, 'name', n => n.incomes[i])}</td>
+          <td><select class="cell-in" value=${x.who} onChange=${e => upd(n => { n.incomes[i].who = e.target.value })}>${[['self', '本人'], ['partner', 'パートナー'], ['other', 'その他']].map(([k, l]) => html`<option value=${k} selected=${x.who === k}>${l}</option>`)}</select></td>
+          <td><select class="cell-in" value=${x.type} onChange=${e => upd(n => { n.incomes[i].type = e.target.value })}>${[['work', '勤労'], ['pension', '年金'], ['other', 'その他']].map(([k, l]) => html`<option value=${k} selected=${x.type === k}>${l}</option>`)}</select></td>
+          <td>${N(x, 'amount', { get: n => n.incomes[i] })}</td><td>${N(x, 'from', { get: n => n.incomes[i] })}</td><td>${N(x, 'to', { get: n => n.incomes[i] })}</td><td>${N(x, 'growth', { get: n => n.incomes[i], step: 0.1 })}</td>
+          <td><button class="icon-btn" onClick=${() => upd(n => { n.incomes.splice(i, 1) })} aria-label="削除">✕</button></td></tr>`)}</tbody>
+      </table></div>
+      <div class="card-f"><button class="btn small soft" onClick=${() => upd(n => { n.incomes.push({ id: uuid(), name: '収入', who: 'self', type: 'other', amount: 0, from: age, to: age + 10, growth: 0 }) })}><${Icon} name="plus" size="14" /> 収入を追加</button></div>
+    <//>
+    <${Card} title="支出（万円/年）" sub="インフレ連動にした項目は、インフレ率で毎年増えます。教育費・未来の出来事の費用は自動で入るので、ここには入れない" pad=${false}>
+      <div class="tbl-wrap"><table class="tbl edit">
+        <thead><tr><th>名前</th><th>種類</th><th class="num">金額</th><th class="num">何歳から</th><th class="num">何歳まで</th><th>インフレ連動</th><th></th></tr></thead>
+        <tbody>${p.expenses.map((x, i) => html`<tr>
+          <td>${T(x, 'name', n => n.expenses[i])}</td>
+          <td><select class="cell-in" value=${x.type} onChange=${e => upd(n => { n.expenses[i].type = e.target.value })}>${Object.entries(EXPENSE_TYPES).map(([k, l]) => html`<option value=${k} selected=${x.type === k}>${l}</option>`)}</select></td>
+          <td>${N(x, 'amount', { get: n => n.expenses[i] })}</td><td>${N(x, 'from', { get: n => n.expenses[i] })}</td><td>${N(x, 'to', { get: n => n.expenses[i] })}</td>
+          <td><input type="checkbox" checked=${x.inflate} onChange=${e => upd(n => { n.expenses[i].inflate = e.target.checked })} /></td>
+          <td><button class="icon-btn" onClick=${() => upd(n => { n.expenses.splice(i, 1) })} aria-label="削除">✕</button></td></tr>`)}</tbody>
+      </table></div>
+      <div class="card-f"><button class="btn small soft" onClick=${() => upd(n => { n.expenses.push({ id: uuid(), name: '支出', type: 'other', amount: 0, from: age, to: age + 10, inflate: true }) })}><${Icon} name="plus" size="14" /> 支出を追加</button></div>
+    <//>
+    <${Card} title="一時的な収入・支出（万円）" sub="退職金・相続・保険の満期（＋）、住宅の頭金など（−）。未来年表の出来事の費用は自動で入ります" pad=${false}>
+      <div class="tbl-wrap"><table class="tbl edit">
+        <thead><tr><th>名前</th><th class="num">何歳のとき</th><th class="num">金額（＋収入／−支出）</th><th></th></tr></thead>
+        <tbody>${p.oneoffs.map((x, i) => html`<tr><td>${T(x, 'name', n => n.oneoffs[i])}</td><td>${N(x, 'age', { get: n => n.oneoffs[i] })}</td><td>${N(x, 'amount', { get: n => n.oneoffs[i] })}</td>
+          <td><button class="icon-btn" onClick=${() => upd(n => { n.oneoffs.splice(i, 1) })} aria-label="削除">✕</button></td></tr>`)}</tbody>
+      </table></div>
+      <div class="card-f"><button class="btn small soft" onClick=${() => upd(n => { n.oneoffs.push({ id: uuid(), name: '一時金', age: age + 5, amount: 0 }) })}><${Icon} name="plus" size="14" /> 追加</button></div>
+    <//>`
+}

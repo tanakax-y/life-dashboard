@@ -1,0 +1,14 @@
+{
+  "name": "LifeDashboard",
+  "short_name": "LifeDash",
+  "description": "自分の人生を俯瞰する、自分専用のダッシュボード",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f6f5f1",
+  "theme_color": "#1c5cab",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

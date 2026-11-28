@@ -1,0 +1,155 @@
+// ログ分析：LifeLog（時間・習慣・タスク・メモ）とヘルスケアを俯瞰する
+import { html, useState, useMemo, dayKey, keyToDate, addDays, startOfWeek, round, avg, cls, fmtDate, WD, hours, pct, daysBetween } from '../lib.js'
+import { useStore, api, useLifelog, useHealth, reloadLifelog } from '../store.js'
+import { Card, Tabs, PageHead, Empty, Pill, useLocal, go, Stat } from '../ui.js'
+import { Icon } from '../icons.js'
+import { StackedColumns, LineChart, Columns, CellGrid, Meter, Donut, compact } from '../charts.js'
+import { DIMS, dimOf, weekList, dimHoursPerWeek } from '../analysis.js'
+import { useLogSummary } from '../derived.js'
+
+export const METRICS = {
+  steps: { label: '歩数', unit: '歩', fmt: v => Math.round(v).toLocaleString(), color: 'var(--s6)' },
+  sleep_hours: { label: '睡眠時間', unit: 'h', fmt: v => round(v, 1), color: 'var(--s7)' },
+  weight_kg: { label: '体重', unit: 'kg', fmt: v => round(v, 1), color: 'var(--s1)', noZero: true },
+  resting_hr: { label: '安静時心拍数', unit: 'bpm', fmt: v => Math.round(v), color: 'var(--s8)', noZero: true },
+  active_kcal: { label: '活動エネルギー', unit: 'kcal', fmt: v => Math.round(v), color: 'var(--s2)' },
+  hrv_ms: { label: '心拍変動（HRV）', unit: 'ms', fmt: v => Math.round(v), color: 'var(--s5)', noZero: true },
+  exercise_min: { label: 'エクササイズ', unit: '分', fmt: v => Math.round(v), color: 'var(--s3)' },
+}
+
+export function LogPage({ sub }) {
+  const s = useStore()
+  const ll = useLifelog()
+  const health = useHealth()
+  const sum = useLogSummary(s)
+  const [tab, setTab] = useLocal('log.tab', 'time')
+  const t = sub || tab
+  const [range, setRange] = useLocal('log.range', 12)
+  return html`<div class="page">
+    <${PageHead} title="ログ分析" sub="LifeLog で毎日つけている記録を、週・月・年の単位で振り返る"
+      right=${html`<${Tabs} small tabs=${[[4, '4週'], [12, '12週'], [26, '半年'], [52, '1年']]} value=${range} onChange=${setRange} /><button class="icon-btn" onClick=${reloadLifelog} title="LifeLog から読み直す"><${Icon} name="refresh" /></button>`} />
+    <${Tabs} tabs=${[['time', '時間の使い方'], ['habit', '習慣'], ['task', 'タスク・メモ'], ['health', 'ヘルスケア']]} value=${t} onChange=${k => { setTab(k); if (sub) go('log') }} />
+    ${ll?.error && html`<div class="card errbox"><b>LifeLog のデータを読めませんでした</b><p>${ll.error}</p></div>`}
+    ${!ll && html`<div class="loading">LifeLog を読み込み中…</div>`}
+    ${sum && t === 'time' && html`<${Time} s=${s} sum=${sum} range=${range} />`}
+    ${sum && t === 'habit' && html`<${Habits} s=${s} sum=${sum} range=${range} />`}
+    ${sum && t === 'task' && html`<${Tasks} s=${s} sum=${sum} range=${range} />`}
+    ${ll && t === 'health' && html`<${Health} health=${health} range=${range} />`}
+  </div>`
+}
+
+function Time({ s, sum, range }) {
+  const map = s.profile.settings?.actionMap || {}
+  const weeks = weekList(range)
+  const dimsUsed = Object.keys(DIMS).filter(k => weeks.some(w => sum.weeks[w]?.dims[k]))
+  const keys = dimsUsed.map(k => ({ key: k, label: DIMS[k].label, color: DIMS[k].color }))
+  const rows = weeks.map(w => ({ label: `${keyToDate(w).getMonth() + 1}/${keyToDate(w).getDate()}`, w, values: Object.fromEntries(dimsUsed.map(k => [k, (sum.weeks[w]?.dims[k] || 0) / 60])) }))
+  const { perWeek, covered } = dimHoursPerWeek(sum, map, range * 7)
+  const targets = s.profile.settings?.timeTargets || {}
+  const setTarget = (k, v) => api.setting('timeTargets', { ...targets, [k]: v === '' ? null : Number(v) })
+  const tot = Object.values(perWeek).reduce((a, b) => a + b, 0)
+  // アクション別
+  const byAction = {}
+  for (const w of weeks) for (const [id, m] of Object.entries(sum.weeks[w]?.actions || {})) byAction[id] = (byAction[id] || 0) + m
+  const nDays = Math.max(1, covered)
+  const acts = Object.entries(byAction).map(([id, m]) => ({ a: sum.actions[id], m })).filter(x => x.a).sort((a, b) => b.m - a.m)
+  // 睡眠
+  const days = Array.from({ length: Math.min(range * 7, 90) }, (_, i) => dayKey(addDays(new Date(), -(Math.min(range * 7, 90) - 1 - i))))
+  const sleep = days.map(k => ({ x: k, label: `${keyToDate(k).getMonth() + 1}/${keyToDate(k).getDate()}`, value: sum.sleepByDay[k] ? sum.sleepByDay[k] / 60 : 0 }))
+  if (!sum.firstDay) return html`<${Empty} icon="⏱" text="LifeLog の「時間」で記録を始めると、ここに集計が出ます。" />`
+  return html`
+    <div class="hint">記録のある日：${covered}日（${fmtDate(sum.firstDay)} から）。アクションの分類は<button class="link" onClick=${() => go('settings', 'lifelog')}>設定</button>で変えられます。</div>
+    <${Card} title="週ごとの時間の使い方">
+      <${StackedColumns} keys=${keys} rows=${rows} tipTitle=${r => `${fmtDate(r.w)} の週`} />
+    <//>
+    <div class="grid g-2">
+      <${Card} title="1週間あたりの平均" sub=${`直近${range}週・記録のある日で平均。目標を入れると比べられます`}>
+        <table class="tbl"><thead><tr><th>分類</th><th class="num">h/週</th><th class="num">h/日</th><th class="num">目標 h/週</th><th></th></tr></thead>
+        <tbody>${Object.entries(perWeek).sort((a, b) => b[1] - a[1]).map(([k, h]) => { const tg = targets[k]; return html`<tr>
+          <td><i class="sw" style=${{ background: DIMS[k]?.color }}></i>${DIMS[k]?.label || k}</td><td class="num b">${round(h, 1)}</td><td class="num">${round(h / 7, 1)}</td>
+          <td class="num"><input class="mini-num" type="number" value=${tg ?? ''} placeholder="—" onChange=${e => setTarget(k, e.target.value)} /></td>
+          <td style="width:30%">${tg ? html`<${Meter} value=${h} max=${tg} thin color=${h >= tg ? 'var(--good)' : 'var(--s1)'} />` : ''}</td></tr>` })}</tbody></table>
+      <//>
+      <${Card} title="アクション別（合計）">
+        <ul class="act-list">${acts.map(({ a, m }) => html`<li><span>${a.icon} ${a.name}</span><small class="muted">${DIMS[dimOf(a, map)]?.label}</small><${Meter} value=${m} max=${acts[0].m} thin color=${DIMS[dimOf(a, map)]?.color} /><b>${hours(m)}</b><small class="muted">${round(m / 60 / nDays, 1)}h/日</small></li>`)}</ul>
+      <//>
+    </div>
+    <${Card} title="睡眠時間（日ごと）" sub="LifeLog の睡眠アクションを、起きた日に集計（7時間に線）">
+      <${Columns} data=${sleep} height=${180} yFmt=${v => v + 'h'} color="var(--s7)" tipFmt=${d => html`<b>${d.label}</b><div>${d.value ? round(d.value, 1) + '時間' : '記録なし'}</div>`} />
+    <//>`
+}
+
+function Habits({ s, sum, range }) {
+  const items = sum.habitItems
+  const [wk, setWk] = useState(Math.min(range, 8))
+  if (!items.length) return html`<${Empty} icon="✅" text="LifeLog のデイリーで項目を「習慣」にすると、ここに達成状況が出ます。" />`
+  const nDays = wk * 7
+  const end = new Date()
+  const days = Array.from({ length: nDays }, (_, i) => dayKey(addDays(end, -(nDays - 1 - i))))
+  const st = v => (v == null ? null : v === '-' ? 'rest' : sum.isDone(v) ? 'done' : 'miss')
+  const rows = items.map(h => {
+    const hv = sum.vals[h.id] || {}
+    const cells = days.map(k => ({ key: k, v: st(hv[k]), title: `${fmtDate(k)}（${WD[keyToDate(k).getDay()]}）${hv[k] == null ? '未入力' : hv[k] === '-' ? '休み' : sum.isDone(hv[k]) ? '達成' : '未達成'}` }))
+    const last4 = weekList(4).map(w => sum.habitWeeks[w]?.[h.id]).filter(Boolean)
+    const rate = last4.length ? avg(last4.map(x => Math.min(1, x.done / Math.max(1, (h.target || 7) - x.rest)))) : null
+    return { label: `${h.icon} ${h.name}`, cells, right: rate != null ? pct(rate) : '—' }
+  })
+  const weeks = weekList(range)
+  const rateSeries = weeks.map(w => ({ x: keyToDate(w).getTime(), y: sum.habitRate(w) == null ? null : Math.round(sum.habitRate(w) * 100), w }))
+  // 1年カレンダー（全習慣の達成割合）
+  const yWeeks = weekList(53)
+  const cal = [0, 1, 2, 3, 4, 5, 6].map(d => ({ label: '月火水木金土日'[d], cells: yWeeks.map(w => { const k = dayKey(addDays(keyToDate(w), d)); const vs = items.map(h => sum.vals[h.id]?.[k]).filter(v => v != null && v !== '-'); const r = vs.length ? vs.filter(sum.isDone).length / vs.length : null; return { key: k, v: k > dayKey(new Date()) ? null : r, title: `${fmtDate(k)} ${r == null ? '記録なし' : Math.round(r * 100) + '%'}` } }) }))
+  return html`
+    <${Card} title="習慣の記録" sub="緑＝達成・灰＝未達成・斜線＝休み。右端は直近4週の達成率（目標回数に対して）" right=${html`<${Tabs} small tabs=${[[4, '4週'], [8, '8週'], [12, '12週']]} value=${wk} onChange=${setWk} />`}>
+      <div class="tbl-wrap"><${CellGrid} rows=${rows} cols=${days} colLabel=${(k, i) => (keyToDate(k).getDay() === 1 ? `${keyToDate(k).getMonth() + 1}/${keyToDate(k).getDate()}` : '')} cell=${wk > 8 ? 11 : 14} /></div>
+    <//>
+    <${Card} title="週ごとの達成率（全習慣の平均）">
+      <${LineChart} height=${200} series=${[{ name: '', color: 'var(--s3)', points: rateSeries, dots: rateSeries.length <= 16 }]} xFmt=${v => { const d = new Date(v); return `${d.getMonth() + 1}/${d.getDate()}` }} yFmt=${v => v + '%'} yTicks=${[0, 25, 50, 75, 100]} />
+    <//>
+    <${Card} title="1年のカレンダー" sub="その日の習慣の達成割合（濃いほど多く達成）">
+      <div class="tbl-wrap"><${CellGrid} rows=${cal} cols=${yWeeks} colLabel=${k => (keyToDate(k).getDate() <= 7 ? `${keyToDate(k).getMonth() + 1}月` : '')} cell=${13} /></div>
+    <//>`
+}
+
+function Tasks({ s, sum, range }) {
+  const [q, setQ] = useState('')
+  const weeks = weekList(range)
+  const created = weeks.map(w => ({ x: keyToDate(w).getTime(), y: sum.tasksNewByWeek[w] || 0 }))
+  const done = weeks.map(w => ({ x: keyToDate(w).getTime(), y: sum.tasksDoneByWeek[w] || 0 }))
+  const memos = sum.memos.filter(m => !q || m.content.includes(q))
+  return html`
+    <div class="stats">
+      <${Stat} label="未完了のタスク" value=${`${sum.open.length}件`} />
+      <${Stat} label="期限切れ" value=${`${sum.overdue.length}件`} good=${sum.overdue.length === 0} />
+      <${Stat} label=${`${range}週で完了`} value=${`${done.reduce((a, b) => a + b.y, 0)}件`} sub=${`追加 ${created.reduce((a, b) => a + b.y, 0)}件`} />
+      <${Stat} label=${`${range}週のメモ`} value=${`${sum.memos.filter(m => m.created_at >= addDays(new Date(), -range * 7).toISOString()).length}件`} />
+    </div>
+    <div class="grid g-2">
+      <${Card} title="タスクの流れ（週ごと）">
+        <${LineChart} height=${220} series=${[{ name: '追加', color: 'var(--s2)', points: created }, { name: '完了', color: 'var(--s1)', points: done }]} xFmt=${v => { const d = new Date(v); return `${d.getMonth() + 1}/${d.getDate()}` }} yFmt=${v => v} />
+      <//>
+      <${Card} title="期限切れのタスク">
+        ${sum.overdue.length ? html`<ul class="mini-list">${sum.overdue.slice(0, 12).map(t => html`<li>☐ ${t.content}<small class="neg">　${fmtDate(t.due)}</small></li>`)}</ul>` : html`<p class="muted">ありません 👍</p>`}
+      <//>
+    </div>
+    <${Card} title="メモ（気づきの流れ）" right=${html`<div class="search"><input placeholder="メモを検索" value=${q} onInput=${e => setQ(e.target.value)} /></div>`}>
+      ${!memos.length ? html`<p class="muted">メモはありません</p>` : html`<ul class="memos">${memos.slice(0, 60).map(m => html`<li><small class="muted">${fmtDate(dayKey(new Date(m.created_at)))} ${new Date(m.created_at).toTimeString().slice(0, 5)}</small><p>${m.content}</p></li>`)}</ul>`}
+    <//>`
+}
+
+function Health({ health, range }) {
+  const from = dayKey(addDays(new Date(), -range * 7))
+  const data = (health || []).filter(h => h.day >= from)
+  const metrics = Object.keys(METRICS).filter(k => data.some(h => h.metric === k))
+  const other = [...new Set(data.map(h => h.metric))].filter(k => !METRICS[k])
+  if (!data.length) return html`<${Empty} icon="❤️" title="iPhone のヘルスケアとつなぐ準備ができています" text="歩数・睡眠・体重・心拍などを毎日取り込むと、ここに推移が出て、ツインやライフDDにも反映されます。設定の「ヘルスケア連携」から始められます。" action=${html`<button class="btn" onClick=${() => go('settings', 'health')}>連携の設定へ</button>`} />`
+  return html`<div class="grid g-2">${[...metrics, ...other].map(k => {
+    const M = METRICS[k] || { label: k, unit: '', fmt: v => round(v, 1), color: 'var(--s1)' }
+    const pts = data.filter(h => h.metric === k).map(h => ({ x: keyToDate(h.day).getTime(), y: Number(h.value), d: h.day }))
+    const a = avg(pts.slice(-7).map(p => p.y)), b = avg(pts.slice(-28, -7).map(p => p.y))
+    return html`<${Card} title=${M.label} sub=${`直近7日平均 ${M.fmt(a)}${M.unit}${pts.length > 14 ? `（その前3週 ${M.fmt(b)}${M.unit}）` : ''}`}>
+      <${LineChart} height=${170} yZero=${!M.noZero} series=${[{ name: '', color: M.color, points: pts }]} xFmt=${v => { const d = new Date(v); return `${d.getMonth() + 1}/${d.getDate()}` }} yFmt=${v => compact(v)}
+        tipFmt=${x => { const p = pts.find(q => q.x === x); return html`<b>${fmtDate(p.d)}</b><div>${M.fmt(p.y)} ${M.unit}</div>` }} />
+    <//>`
+  })}</div>`
+}

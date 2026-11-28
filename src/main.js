@@ -1,0 +1,124 @@
+// LifeDashboard 本体：ログイン・レイアウト・画面の切り替え
+import { html, render, useState, useEffect, cls } from './lib.js'
+import { sb, useStore, startRemote, startDemo, S, resetDemo } from './store.js'
+import { Toast } from './ui.js'
+import { Icon } from './icons.js'
+import { Home } from './pages/home.js'
+import { Future } from './pages/future.js'
+import { Past } from './pages/past.js'
+import { Vision } from './pages/vision.js'
+import { Library } from './pages/library.js'
+import { Money } from './pages/money.js'
+import { Risk } from './pages/risk.js'
+import { LogPage } from './pages/log.js'
+import { Settings } from './pages/settings.js'
+
+export const PAGES = [
+  { id: 'home', label: 'ホーム', icon: 'home', C: Home, group: 'いま' },
+  { id: 'future', label: '未来年表', icon: 'future', C: Future, group: '時間' },
+  { id: 'past', label: '振り返り・棚卸', icon: 'past', C: Past, group: '時間' },
+  { id: 'vision', label: '夢・目標', icon: 'star', C: Vision, group: '自分' },
+  { id: 'library', label: '本・心得・名言', icon: 'book', C: Library, group: '自分' },
+  { id: 'money', label: 'お金・CF', icon: 'money', C: Money, group: 'ツイン' },
+  { id: 'risk', label: 'リスク・DD', icon: 'shield', C: Risk, group: 'ツイン' },
+  { id: 'log', label: 'ログ分析', icon: 'pulse', C: LogPage, group: 'ツイン' },
+  { id: 'settings', label: '設定', icon: 'gear', C: Settings, group: '' },
+]
+const MOBILE = ['home', 'future', 'money', 'log']
+
+function useRoute() {
+  const parse = () => { const [, p = 'home', sub = ''] = (location.hash || '').split('/'); return { page: PAGES.some(x => x.id === p) ? p : 'home', sub } }
+  const [r, setR] = useState(parse)
+  useEffect(() => { const f = () => { setR(parse()); window.scrollTo(0, 0) }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
+  return r
+}
+
+function Shell({ session, demo }) {
+  const s = useStore()
+  const { page, sub } = useRoute()
+  const [more, setMore] = useState(false)
+  useEffect(() => setMore(false), [page, sub])
+  const P = PAGES.find(p => p.id === page)
+  const lifelogUrl = s.profile.settings?.lifelogUrl || 'http://localhost:5176'
+  const signOut = () => { if (demo) { localStorage.removeItem('ld:demo'); location.reload() } else sb.auth.signOut() }
+  useEffect(() => { document.title = `${P.label}｜LifeDashboard` }, [P])
+  let groups = []
+  for (const p of PAGES) { const g = groups.find(x => x.name === p.group); if (g) g.items.push(p); else groups.push({ name: p.group, items: [p] }) }
+  return html`<div class="shell">
+    <aside class="side">
+      <a class="brand" href="#/home"><img src="icon.svg" alt="" /><span>LifeDashboard</span></a>
+      <nav>${groups.map(g => html`<div class="nav-g">${g.name && html`<div class="nav-h">${g.name}</div>`}
+        ${g.items.map(p => html`<a href=${'#/' + p.id} class=${cls('nav-i', p.id === page && 'on')}><${Icon} name=${p.icon} /><span>${p.label}</span></a>`)}</div>`)}</nav>
+      <div class="side-f">
+        <a class="nav-i" href=${lifelogUrl} target="_blank" rel="noopener"><${Icon} name="external" /><span>LifeLog を開く</span></a>
+        <div class="who">${demo ? html`<span class="pill demo">デモモード</span>` : html`<span class="muted" title=${session?.user?.email}>${s.profile.display_name || 'ログイン中'}</span>`}
+          <button class="link" onClick=${signOut}>${demo ? 'デモを終了' : 'ログアウト'}</button></div>
+      </div>
+    </aside>
+    <main class="main">
+      ${demo && html`<div class="demobar">デモモード：架空のサンプルデータです（この端末にだけ保存）。<button class="link" onClick=${() => { if (confirm('サンプルデータを最初の状態に戻しますか？')) { resetDemo(); startDemo() } }}>初期化</button></div>`}
+      ${!s.ready && !s.error && html`<div class="loading">読み込み中…</div>`}
+      ${s.error && html`<div class="card errbox"><b>データを読み込めませんでした</b><p>${s.error}</p><button class="btn" onClick=${() => (demo ? startDemo() : startRemote(session.user.id))}>再読み込み</button></div>`}
+      ${s.ready && html`<${P.C} key=${page} sub=${sub} />`}
+    </main>
+    <nav class="tabbar">
+      ${MOBILE.map(id => { const p = PAGES.find(x => x.id === id); return html`<a href=${'#/' + id} class=${id === page ? 'on' : ''}><${Icon} name=${p.icon} /><span>${p.label.replace(/・.*/, '')}</span></a>` })}
+      <button class=${!MOBILE.includes(page) ? 'on' : ''} onClick=${() => setMore(true)}><${Icon} name="menu" /><span>その他</span></button>
+    </nav>
+    ${more && html`<div class="overlay" onClick=${() => setMore(false)}><div class="sheet" onClick=${e => e.stopPropagation()}>
+      ${PAGES.map(p => html`<a href=${'#/' + p.id} class=${cls('nav-i', p.id === page && 'on')} onClick=${() => setMore(false)}><${Icon} name=${p.icon} /><span>${p.label}</span></a>`)}
+      <a class="nav-i" href=${lifelogUrl} target="_blank" rel="noopener"><${Icon} name="external" /><span>LifeLog を開く</span></a>
+      <button class="nav-i" onClick=${signOut}><${Icon} name="logout" /><span>${demo ? 'デモを終了' : 'ログアウト'}</span></button>
+    </div></div>`}
+    <${Toast} t=${s.toast} />
+  </div>`
+}
+
+function Auth({ onDemo }) {
+  const [email, setEmail] = useState('')
+  const [pw, setPw] = useState('')
+  const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const submit = async e => {
+    e.preventDefault(); setBusy(true); setMsg(null)
+    const { error } = await sb.auth.signInWithPassword({ email, password: pw })
+    setBusy(false)
+    if (error) setMsg({ err: true, text: error.message === 'Invalid login credentials' ? 'メールアドレスかパスワードが違います' : error.message })
+  }
+  return html`<div class="auth-wrap"><div class="auth card">
+    <div class="auth-brand"><img src="icon.svg" alt="" /><h1>LifeDashboard</h1></div>
+    <p class="sub">自分の人生を俯瞰する、自分専用のダッシュボード。<br />LifeLog と同じアカウントでログインします。</p>
+    <form onSubmit=${submit} class="form">
+      <div class="field full"><label for="em">メールアドレス</label><input id="em" type="email" autocomplete="email" value=${email} onInput=${e => setEmail(e.target.value)} required /></div>
+      <div class="field full"><label for="pw">パスワード</label><input id="pw" type="password" autocomplete="current-password" value=${pw} onInput=${e => setPw(e.target.value)} required /></div>
+      <button class="btn wide" disabled=${busy}>${busy ? 'ログイン中…' : 'ログイン'}</button>
+      ${msg && html`<p class=${cls('msg', msg.err && 'err')}>${msg.text}</p>`}
+    </form>
+    <div class="or"><span>または</span></div>
+    <button class="btn ghost wide" onClick=${onDemo}>サンプルデータで試す（デモ）</button>
+  </div></div>`
+}
+
+function App() {
+  const [session, setSession] = useState(undefined)
+  const [demo, setDemo] = useState(() => localStorage.getItem('ld:demo') === '1')
+  useEffect(() => {
+    sb.auth.getSession().then(({ data }) => setSession(data.session))
+    const { data } = sb.auth.onAuthStateChange((ev, s) => setSession(s))
+    return () => data.subscription.unsubscribe()
+  }, [])
+  useEffect(() => {
+    if (demo) startDemo()
+    else if (session?.user?.id) startRemote(session.user.id)
+  }, [demo, session?.user?.id])
+  if (demo) return html`<${Shell} demo />`
+  if (session === undefined) return html`<div class="loading">読み込み中…</div>`
+  if (!session) return html`<${Auth} onDemo=${() => { localStorage.setItem('ld:demo', '1'); setDemo(true) }} />`
+  return html`<${Shell} key=${session.user.id} session=${session} />`
+}
+
+render(html`<${App} />`, document.getElementById('app'))
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {})
+}

@@ -1,0 +1,198 @@
+// データ層：Supabase（LifeLog と同じプロジェクト・同じアカウント）と、ログイン不要のデモ（端末内）を同じ API で扱う
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4'
+import { useState, useEffect, uuid, nowIso, dayKey, addDays } from './lib.js'
+
+export const SUPABASE_URL = 'https://aowozgaddvxfrmxvhdms.supabase.co'
+export const SUPABASE_KEY = 'sb_publishable_UoEj1KjRpaoCH1f__MplAw_Yd6NOY0L'
+export const sb = createClient(SUPABASE_URL, SUPABASE_KEY)
+
+export const TABLES = ['ld_people', 'ld_events', 'ld_career', 'ld_skills', 'ld_list_items', 'ld_quotes', 'ld_risks', 'ld_goals', 'ld_wheel', 'ld_accounts', 'ld_balances', 'ld_cf_plans']
+const ORDER = { ld_people: 'position', ld_events: 'date', ld_career: 'start_date', ld_skills: 'position', ld_list_items: 'position', ld_quotes: 'created_at', ld_risks: 'created_at', ld_goals: 'position', ld_wheel: 'day', ld_accounts: 'position', ld_balances: 'as_of', ld_cf_plans: 'created_at' }
+const HAS_UPDATED = new Set(['ld_events', 'ld_list_items', 'ld_risks', 'ld_goals', 'ld_cf_plans'])
+export const emptyProfile = () => ({ display_name: '', birthday: null, life_expectancy: 90, retire_age: 65, vision: '', mission: '', annual_theme: '', core_values: [], settings: {} })
+
+// Supabase は1回で最大1000行なので、ページを分けて全部取る
+async function fetchAll(make) {
+  const out = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await make().range(from, from + 999)
+    if (error) throw error
+    out.push(...data)
+    if (data.length < 1000) return out
+  }
+}
+
+/* ---------------- Supabase ---------------- */
+class Remote {
+  constructor(userId) { this.userId = userId; this.demo = false }
+  async loadAll() {
+    const res = await Promise.all([
+      sb.from('ld_profile').select('*').maybeSingle(),
+      ...TABLES.map(t => fetchAll(() => sb.from(t).select('*').order(ORDER[t]))),
+    ])
+    const [pr, ...lists] = res
+    if (pr.error) throw pr.error
+    const data = { profile: pr.data || null }
+    TABLES.forEach((t, i) => { data[t] = lists[i] })
+    return data
+  }
+  async saveProfile(row) {
+    const { error } = await sb.from('ld_profile').upsert({ ...row, user_id: this.userId, updated_at: nowIso() })
+    if (error) throw error
+  }
+  async insert(t, rows) { const { error } = await sb.from(t).insert(rows.map(r => ({ ...r, user_id: this.userId }))); if (error) throw error }
+  async update(t, id, patch) {
+    const { error } = await sb.from(t).update(HAS_UPDATED.has(t) ? { ...patch, updated_at: nowIso() } : patch).eq('id', id); if (error) throw error
+  }
+  async remove(t, id) { const { error } = await sb.from(t).delete().eq('id', id); if (error) throw error }
+  async upsertBalances(rows) {
+    const { error } = await sb.from('ld_balances').upsert(rows.map(r => ({ ...r, user_id: this.userId })), { onConflict: 'account_id,as_of' }); if (error) throw error
+  }
+  // LifeLog（tb_）のデータは読むだけ
+  async lifelog(fromDate) {
+    const from = fromDate.toISOString(), fromK = dayKey(fromDate)
+    const [actions, logs, dailyItems, dailyValues, items, memos] = await Promise.all([
+      fetchAll(() => sb.from('tb_actions').select('*').order('position')),
+      fetchAll(() => sb.from('tb_logs').select('id,action_id,started_at,ended_at').gte('started_at', from).order('started_at')),
+      fetchAll(() => sb.from('tb_daily_items').select('*').order('position')),
+      fetchAll(() => sb.from('tb_daily_values').select('item_id,day,value').gte('day', fromK).order('day')),
+      fetchAll(() => sb.from('tb_items').select('id,content,done,done_at,created_at,due,category_id,column_id').order('created_at')),
+      fetchAll(() => sb.from('tb_memos').select('id,content,created_at').gte('created_at', from).order('created_at', { ascending: false })),
+    ])
+    return { actions, logs, dailyItems, dailyValues, items, memos }
+  }
+  async health(fromDate) {
+    return fetchAll(() => sb.from('health_metrics_daily').select('day,metric,value,unit,source').gte('day', dayKey(fromDate)).order('day'))
+  }
+  async upsertHealth(rows) {
+    const { error } = await sb.from('health_metrics_daily').upsert(rows.map(r => ({ ...r, user_id: this.userId, updated_at: nowIso() })), { onConflict: 'user_id,day,metric' }); if (error) throw error
+  }
+  async listTokens() { const { data, error } = await sb.from('health_ingest_tokens').select('token_hash,label,created_at,last_used_at').order('created_at'); if (error) throw error; return data }
+  async addToken(token_hash, label) { const { error } = await sb.from('health_ingest_tokens').insert({ token_hash, label, user_id: this.userId }); if (error) throw error }
+  async removeToken(token_hash) { const { error } = await sb.from('health_ingest_tokens').delete().eq('token_hash', token_hash); if (error) throw error }
+}
+
+/* ---------------- デモ（この端末の localStorage だけに保存） ---------------- */
+const DEMO_KEY = 'ld_demo_v1'
+class Local {
+  constructor() { this.demo = true; this.userId = 'demo' }
+  async db() {
+    let raw = localStorage.getItem(DEMO_KEY)
+    if (!raw) { const { buildDemo } = await import('./demo.js'); raw = JSON.stringify(buildDemo()); localStorage.setItem(DEMO_KEY, raw) }
+    return JSON.parse(raw)
+  }
+  async write(f) { const d = await this.db(); f(d); localStorage.setItem(DEMO_KEY, JSON.stringify(d)) }
+  async loadAll() { const d = await this.db(); const out = { profile: d.profile }; for (const t of TABLES) out[t] = d[t] || []; return out }
+  async saveProfile(row) { await this.write(d => { d.profile = { ...d.profile, ...row } }) }
+  async insert(t, rows) { await this.write(d => { (d[t] ||= []).push(...rows.map(r => ({ created_at: nowIso(), ...r }))) }) }
+  async update(t, id, patch) { await this.write(d => { d[t] = (d[t] || []).map(r => (r.id === id ? { ...r, ...patch } : r)) }) }
+  async remove(t, id) {
+    await this.write(d => {
+      d[t] = (d[t] || []).filter(r => r.id !== id)
+      if (t === 'ld_accounts') d.ld_balances = d.ld_balances.filter(b => b.account_id !== id)
+      if (t === 'ld_people') d.ld_events = d.ld_events.map(e => (e.person_id === id ? { ...e, person_id: null } : e))
+    })
+  }
+  async upsertBalances(rows) {
+    await this.write(d => { for (const r of rows) { const i = d.ld_balances.findIndex(b => b.account_id === r.account_id && b.as_of === r.as_of); if (i >= 0) d.ld_balances[i] = { ...d.ld_balances[i], ...r }; else d.ld_balances.push({ id: uuid(), ...r }) } })
+  }
+  async lifelog(fromDate) { const d = await this.db(); const f = fromDate.toISOString(); const l = d.lifelog; return { ...l, logs: l.logs.filter(x => x.started_at >= f), memos: l.memos.filter(x => x.created_at >= f) } }
+  async health(fromDate) { const d = await this.db(); const k = dayKey(fromDate); return d.health.filter(h => h.day >= k) }
+  async upsertHealth(rows) { await this.write(d => { for (const r of rows) { const i = d.health.findIndex(h => h.day === r.day && h.metric === r.metric); if (i >= 0) d.health[i] = r; else d.health.push(r) } }) }
+  async listTokens() { const d = await this.db(); return d.tokens || [] }
+  async addToken(token_hash, label) { await this.write(d => { (d.tokens ||= []).push({ token_hash, label, created_at: nowIso(), last_used_at: null }) }) }
+  async removeToken(h) { await this.write(d => { d.tokens = (d.tokens || []).filter(t => t.token_hash !== h) }) }
+}
+export const resetDemo = () => localStorage.removeItem(DEMO_KEY)
+
+/* ---------------- ストア（画面全体で共有） ---------------- */
+const listeners = new Set()
+export const S = {
+  backend: null, ready: false, error: null, profile: emptyProfile(),
+  lifelog: null, lifelogLoading: false, health: null, toast: null,
+}
+for (const t of TABLES) S[t] = []
+let ver = 0
+function emit() { ver++; listeners.forEach(f => f(ver)) }
+export function useStore() {
+  const [, set] = useState(0)
+  useEffect(() => { listeners.add(set); return () => listeners.delete(set) }, [])
+  return S
+}
+
+let toastTimer
+export function toast(msg, kind = 'info') { S.toast = { msg, kind, id: Math.random() }; emit(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.toast = null; emit() }, kind === 'error' ? 6000 : 2600) }
+const fail = e => { console.error(e); toast('保存に失敗しました: ' + (e?.message || e), 'error') }
+
+export async function start(backend) {
+  S.backend = backend; S.ready = false; S.error = null; S.lifelog = null; S.health = null; emit()
+  try {
+    const d = await backend.loadAll()
+    S.profile = { ...emptyProfile(), ...(d.profile || {}) }
+    S.hasProfile = !!d.profile
+    for (const t of TABLES) S[t] = d[t]
+    S.ready = true
+  } catch (e) { console.error(e); S.error = e.message || String(e) }
+  emit()
+}
+export const startRemote = userId => start(new Remote(userId))
+export const startDemo = () => start(new Local())
+
+const sortRows = (t, rows) => { const k = ORDER[t]; return [...rows].sort((a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0)) }
+
+export const api = {
+  async add(t, row) {
+    const r = { id: uuid(), created_at: nowIso(), ...row }
+    if (ORDER[t] === 'position' && r.position == null) r.position = (S[t].reduce((m, x) => Math.max(m, x.position || 0), 0) || 0) + 1
+    S[t] = sortRows(t, [...S[t], r]); emit()
+    try { const { created_at, ...send } = r; await S.backend.insert(t, [send]) } catch (e) { fail(e); S[t] = S[t].filter(x => x.id !== r.id); emit() }
+    return r
+  },
+  async addMany(t, rows) {
+    const rs = rows.map((row, i) => ({ id: uuid(), created_at: nowIso(), ...(ORDER[t] === 'position' ? { position: Date.now() + i } : {}), ...row }))
+    S[t] = sortRows(t, [...S[t], ...rs]); emit()
+    try { await S.backend.insert(t, rs.map(({ created_at, ...x }) => x)) } catch (e) { fail(e); const ids = new Set(rs.map(r => r.id)); S[t] = S[t].filter(x => !ids.has(x.id)); emit() }
+  },
+  async update(t, id, patch) {
+    const prev = S[t].find(x => x.id === id)
+    S[t] = sortRows(t, S[t].map(x => (x.id === id ? { ...x, ...patch } : x))); emit()
+    try { await S.backend.update(t, id, patch) } catch (e) { fail(e); if (prev) { S[t] = sortRows(t, S[t].map(x => (x.id === id ? prev : x))); emit() } }
+  },
+  async remove(t, id) {
+    const prev = S[t]
+    S[t] = S[t].filter(x => x.id !== id)
+    if (t === 'ld_accounts') S.ld_balances = S.ld_balances.filter(b => b.account_id !== id)
+    if (t === 'ld_people') S.ld_events = S.ld_events.map(e => (e.person_id === id ? { ...e, person_id: null } : e))
+    emit()
+    try { await S.backend.remove(t, id) } catch (e) { fail(e); S[t] = prev; emit() }
+  },
+  async saveProfile(patch) {
+    const prev = S.profile
+    S.profile = { ...S.profile, ...patch }; S.hasProfile = true; emit()
+    try { const { user_id, ...row } = S.profile; await S.backend.saveProfile(row) } catch (e) { fail(e); S.profile = prev; emit() }
+  },
+  async setting(key, value) { await api.saveProfile({ settings: { ...(S.profile.settings || {}), [key]: value } }) },
+  async upsertBalances(rows) {
+    const before = S.ld_balances
+    let next = [...S.ld_balances]
+    for (const r of rows) { const i = next.findIndex(b => b.account_id === r.account_id && b.as_of === r.as_of); if (i >= 0) next[i] = { ...next[i], ...r }; else next.push({ id: uuid(), ...r }) }
+    S.ld_balances = sortRows('ld_balances', next); emit()
+    try { await S.backend.upsertBalances(rows) } catch (e) { fail(e); S.ld_balances = before; emit() }
+  },
+  async upsertHealth(rows) { try { await S.backend.upsertHealth(rows); S.health = null; emit(); toast(`${rows.length}件を取り込みました`) } catch (e) { fail(e) } },
+}
+
+// LifeLog とヘルスケアは必要になったときに 1年分を読み込む
+export function useLifelog() {
+  const s = useStore()
+  useEffect(() => {
+    if (!s.ready || s.lifelog || s.lifelogLoading) return
+    S.lifelogLoading = true
+    const from = addDays(new Date(), -400); from.setHours(0, 0, 0, 0)
+    Promise.all([S.backend.lifelog(from).catch(e => ({ error: e.message || String(e) })), S.backend.health(from).catch(() => [])])
+      .then(([ll, h]) => { S.lifelog = ll; S.health = h; S.lifelogLoading = false; emit() })
+  }, [s.ready, s.lifelog])
+  return s.lifelog
+}
+export function reloadLifelog() { S.lifelog = null; S.health = null; emit() }
+export function useHealth() { useLifelog(); return S.health }

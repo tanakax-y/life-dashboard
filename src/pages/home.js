@@ -1,0 +1,226 @@
+// ホーム：今日の言葉・人生の現在地・ツインの所見・カウントダウン・今週の自分
+import { html, useState, useMemo, ageAt, daysBetween, keyToDate, todayKey, fmtDateW, untilText, round, man, pct, avg, dayKey, addDays, WD, hours } from '../lib.js'
+import { useStore, useLifelog, useHealth, api } from '../store.js'
+import { Card, Stat, Empty, go, Pill } from '../ui.js'
+import { Icon } from '../icons.js'
+import { Radar, Meter, Spark, Donut } from '../charts.js'
+import { QUOTES, quoteOfDay, QUOTE_CATS } from '../quotes.js'
+import { autoMilestones, EVENT_CATS } from '../sim.js'
+import { twinScores, ddFindings, SEV, dimHoursPerWeek, avgSleep, weekList, DIMS, dimOf, overallRating } from '../analysis.js'
+import { useSim, useLogSummary } from '../derived.js'
+
+export function Home() {
+  const s = useStore()
+  useLifelog()
+  const health = useHealth()
+  const sum = useLogSummary(s)
+  const sim = useSim(s)
+  const p = s.profile
+  const age = ageAt(p.birthday)
+  const needSetup = !p.birthday
+  const twin = useMemo(() => twinScores({ S: s, sum, health, sim }), [s, sum, health, sim])
+  const findings = useMemo(() => ddFindings({ S: s, sum, health, sim }), [s, sum, health, sim])
+
+  return html`<div class="page">
+    <${Hero} s=${s} age=${age} />
+    ${needSetup && html`<div class="card setup"><div><b>はじめに：プロフィールと家族を登録しましょう</b><p class="sub">誕生日・家族・退職予定を入れると、未来年表・人生の残り時間・キャッシュフローが自動で組み上がります。</p></div><button class="btn" onClick=${() => go('settings')}>設定を開く</button></div>`}
+    <div class="grid g-home">
+      <${QuoteCard} s=${s} />
+      <${PrincipleCard} s=${s} />
+      <${TwinCard} twin=${twin} findings=${findings} />
+      <${Countdown} s=${s} />
+      <${WeekCard} s=${s} sum=${sum} health=${health} />
+      <${MoneyCard} s=${s} sim=${sim} />
+      <${FindingsCard} findings=${findings} />
+      <${GoalsCard} s=${s} />
+      <${DreamCard} s=${s} />
+    </div>
+  </div>`
+}
+
+function Hero({ s, age }) {
+  const p = s.profile
+  const h = new Date().getHours()
+  const hello = h < 5 ? 'こんばんは' : h < 11 ? 'おはようございます' : h < 18 ? 'こんにちは' : 'こんばんは'
+  const life = p.life_expectancy || 90
+  const lived = p.birthday ? daysBetween(keyToDate(p.birthday), new Date()) : null
+  const total = life * 365.25
+  const leftWeeks = lived != null ? Math.max(0, Math.round((total - lived) / 7)) : null
+  const ratio = lived != null ? lived / total : null
+  const toRetire = p.birthday ? Math.max(0, (p.retire_age || 65) - age) : null
+  const yearPct = (daysBetween(new Date(new Date().getFullYear(), 0, 1), new Date()) + 1) / (new Date().getFullYear() % 4 === 0 ? 366 : 365)
+  return html`<section class="hero">
+    <div class="hero-l">
+      <div class="hero-d">${fmtDateW(todayKey())}</div>
+      <h1>${hello}${p.display_name ? `、${p.display_name}さん` : ''}</h1>
+      ${p.annual_theme && html`<div class="theme"><span>今年のテーマ</span>${p.annual_theme}</div>`}
+      ${p.vision && html`<p class="vision">${p.vision}</p>`}
+    </div>
+    <div class="hero-r">
+      ${lived != null ? html`
+        <div class="hero-n"><b>${age}</b><span>歳</span><small>人生 ${lived.toLocaleString()}日目</small></div>
+        <div class="life-bar" title=${`${life}歳までの ${pct(ratio, 1)}`}><i style=${{ width: pct(ratio, 2) }}></i></div>
+        <div class="hero-m"><span>${life}歳までの <b>${pct(ratio, 1)}</b> 地点</span><span>残り約 <b>${leftWeeks.toLocaleString()}</b> 週</span>${toRetire > 0 && html`<span>リタイアまで <b>${toRetire}</b> 年</span>`}</div>
+        <div class="hero-m"><span>${new Date().getFullYear()}年の <b>${pct(yearPct)}</b> が経過</span></div>`
+      : html`<button class="btn ghost" onClick=${() => go('settings')}>誕生日を入れると人生の現在地が出ます</button>`}
+    </div>
+  </section>`
+}
+
+function QuoteCard({ s }) {
+  const [off, setOff] = useState(0)
+  const mine = s.ld_quotes.filter(q => q.kind === 'quote')
+  const pool = useMemo(() => [...QUOTES, ...mine.filter(m => !QUOTES.some(q => q.text === m.text))], [mine])
+  const q = quoteOfDay(new Date(), pool, off)
+  const saved = mine.some(m => m.text === q.text)
+  const save = () => { if (!saved) api.add('ld_quotes', { kind: 'quote', text: q.text, author: q.author, source: q.source || '', category: QUOTE_CATS[q.category] || '', pinned: false, note: '' }) }
+  return html`<${Card} class="quote-card span2" title="今日の言葉" right=${html`
+    <button class="icon-btn" onClick=${() => setOff(off - 1)} aria-label="前の言葉"><${Icon} name="chevl" /></button>
+    <button class="icon-btn" onClick=${() => setOff(0)} disabled=${off === 0} title="今日の言葉に戻る"><${Icon} name="refresh" /></button>
+    <button class="icon-btn" onClick=${() => setOff(off + 1)} aria-label="次の言葉"><${Icon} name="chev" /></button>`}>
+    <blockquote class="quote">
+      <p>${q.text}</p>
+      <footer>— ${q.author}${q.source && html`<span class="muted">　${q.source}</span>`}</footer>
+    </blockquote>
+    <div class="row-end">
+      ${q.category && QUOTE_CATS[q.category] && html`<${Pill}>${QUOTE_CATS[q.category]}<//>`}
+      <span style="flex:1"></span>
+      <button class=${'btn small ' + (saved ? 'ghost' : 'soft')} onClick=${save} disabled=${saved}><${Icon} name="heart" size="14" /> ${saved ? '名言集に保存済み' : '名言集に保存'}</button>
+    </div>
+  <//>`
+}
+
+function PrincipleCard({ s }) {
+  const ps = s.ld_quotes.filter(q => q.kind === 'principle')
+  if (!ps.length) return html`<${Card} title="今日の心得"><${Empty} icon="🧭" text="自分の心得（大切にしているルール・教訓）を書き留めておくと、ここに毎日ひとつ表示されます。" action=${html`<button class="btn soft" onClick=${() => go('library', 'principle')}>心得を書く</button>`} /><//>`
+  const pinned = ps.filter(x => x.pinned)
+  const pool = pinned.length ? [...pinned, ...ps] : ps
+  const d = Math.floor(Date.now() / 864e5)
+  const x = pool[d % pool.length]
+  return html`<${Card} title="今日の心得" right=${html`<button class="link" onClick=${() => go('library', 'principle')}>すべて（${ps.length}）</button>`}>
+    <div class="principle"><span class="p-mark">“</span><p>${x.text}</p>${x.note && html`<small class="muted">${x.note}</small>`}${x.category && html`<div><${Pill}>${x.category}<//></div>`}</div>
+  <//>`
+}
+
+function TwinCard({ twin, findings }) {
+  const has = twin.filter(t => t.score != null)
+  const rating = overallRating(findings)
+  const best = [...has].sort((a, b) => b.score - a.score)[0], worst = [...has].sort((a, b) => a.score - b.score)[0]
+  return html`<${Card} class="span2 twin" title="デジタルツイン" sub="LifeLog・ヘルスケア・お金・自己評価から、いまの自分を6つの面で見たもの（0〜100）" right=${html`<button class="link" onClick=${() => go('risk')}>ライフDDを見る</button>`}>
+    ${has.length < 2 ? html`<${Empty} icon="🪞" text="データが集まるとツインが育ちます。LifeLog での記録・バランスシート・ライフバランスの自己評価を入れてみましょう。" />` : html`
+    <div class="twin-in">
+      <${Radar} axes=${twin.map(t => ({ key: t.key, label: t.label }))} series=${[{ name: 'いま', color: 'var(--s1)', values: Object.fromEntries(twin.map(t => [t.key, t.score ?? 0])) }]} max=${100} size=${260} />
+      <div class="twin-list">
+        <div class="rating"><span class=${'grade g-' + rating.grade.replace('+', 'p').replace('-', 'm')}>${rating.grade}</span><div><b>総合：${rating.label}</b><small class="muted">重要 ${findings.filter(f => f.sev === 'high').length}・注意 ${findings.filter(f => f.sev === 'mid').length}・強み ${findings.filter(f => f.sev === 'good').length}</small></div></div>
+        ${twin.map(t => html`<div class="twin-row">
+          <span class="tl">${t.label}</span>
+          ${t.score != null ? html`<${Meter} value=${t.score} thin color=${t.score >= 70 ? 'var(--good)' : t.score >= 45 ? 'var(--s1)' : 'var(--serious)'} /><b>${t.score}</b>` : html`<span class="muted small">データ不足</span>`}
+          <small class="muted">${t.parts.join('・')}</small>
+        </div>`)}
+        ${best && worst && best !== worst && html`<p class="twin-say">いちばん伸びているのは「${best.label}」、手当てしたいのは「${worst.label}」です。</p>`}
+      </div>
+    </div>`}
+  <//>`
+}
+
+function Countdown({ s }) {
+  const today = todayKey()
+  const list = useMemo(() => {
+    const auto = autoMilestones(s.profile, s.ld_people)
+    return [...s.ld_events, ...auto].filter(e => e.date >= today).sort((a, b) => (a.date > b.date ? 1 : -1)).slice(0, 6)
+  }, [s.ld_events, s.profile, s.ld_people])
+  return html`<${Card} title="カウントダウン" right=${html`<button class="link" onClick=${() => go('future', 'countdown')}>未来年表へ</button>`}>
+    ${!list.length ? html`<${Empty} icon="⏳" text="未来の予定・夢の時期を登録すると、ここに「あと何日」が出ます。" />` : html`<ul class="cd">
+      ${list.map(e => { const d = daysBetween(new Date(), keyToDate(e.date)); const person = s.ld_people.find(x => x.id === e.person_id); return html`<li>
+        <span class="cd-dot" style=${{ background: person?.color || EVENT_CATS[e.category]?.color || 'var(--s1)' }}></span>
+        <div class="cd-t"><b>${e.title}</b><small class="muted">${fmtDateW(e.date)}${e.auto ? '・自動' : ''}</small></div>
+        <div class="cd-n"><b>${d.toLocaleString()}</b><small>日</small><span class="muted">${untilText(e.date)}</span></div>
+      </li>` })}
+    </ul>`}
+  <//>`
+}
+
+function WeekCard({ s, sum, health }) {
+  if (s.lifelog?.error) return html`<${Card} class="span2" title="今週の自分（LifeLog）"><p class="muted">LifeLog のデータを読めませんでした：${s.lifelog.error}</p><//>`
+  if (!sum) return html`<${Card} class="span2" title="今週の自分（LifeLog）"><div class="loading small">LifeLog を読み込み中…</div><//>`
+  const map = s.profile.settings?.actionMap || {}
+  const weeks = weekList(8)
+  const wk = w => sum.weeks[w]?.dims || {}
+  const thisW = weeks[weeks.length - 1]
+  const dayOfWeek = ((new Date().getDay() + 6) % 7) + 1
+  const series = k => weeks.map(w => (wk(w)[k] || 0) / 60)
+  const last4 = dimHoursPerWeek(sum, map, 28).perWeek
+  const sl = avgSleep(sum, health, 7)
+  const hr = weeks.map(w => sum.habitRate(w))
+  const done = weeks.map(w => sum.tasksDoneByWeek[w] || 0)
+  const tile = (k, label) => html`<${Stat} label=${label} value=${hours(wk(thisW)[k] || 0)} sub=${`4週平均 ${round(last4[k] || 0, 1)}h/週`} spark=${html`<${Spark} values=${series(k)} color=${DIMS[k].color} />`} onClick=${() => go('log')} />`
+  return html`<${Card} class="span2" title="今週の自分（LifeLog から）" sub=${`今週 ${dayOfWeek}日目までの記録・線は過去8週`} right=${html`<button class="link" onClick=${() => go('log')}>ログ分析へ</button>`}>
+    <div class="stats">
+      ${tile('work', '仕事')}
+      ${tile('growth', '自己投資')}
+      ${tile('family', '家族')}
+      ${tile('health', '運動・健康')}
+      <${Stat} label="平均睡眠（7日）" value=${sl ? `${round(sl.h, 1)}h` : '—'} sub=${sl ? sl.src : 'データなし'} onClick=${() => go('log')} />
+      <${Stat} label="習慣の達成率" value=${hr[hr.length - 1] != null ? pct(hr[hr.length - 1]) : '—'} sub=${`先週 ${hr[hr.length - 2] != null ? pct(hr[hr.length - 2]) : '—'}`} spark=${html`<${Spark} values=${hr.map(v => (v == null ? null : v * 100))} color="var(--s3)" />`} onClick=${() => go('log', 'habit')} />
+      <${Stat} label="完了したタスク" value=${`${done[done.length - 1]}件`} sub=${`未完了 ${sum.open.length}件${sum.overdue.length ? `・期限切れ ${sum.overdue.length}` : ''}`} spark=${html`<${Spark} values=${done} color="var(--s2)" />`} onClick=${() => go('log', 'task')} />
+      <${Stat} label="今週のメモ" value=${`${sum.memos.filter(m => m.created_at >= addDays(new Date(), -7).toISOString()).length}件`} sub=${sum.memos[0] ? `最新：${sum.memos[0].content.slice(0, 18)}${sum.memos[0].content.length > 18 ? '…' : ''}` : ''} onClick=${() => go('log', 'memo')} />
+    </div>
+  <//>`
+}
+
+function MoneyCard({ s, sim }) {
+  const { fa, mc, det, plan } = sim
+  const hasBS = s.ld_balances.length > 0
+  const ra = s.profile.retire_age || 65
+  const atR = mc?.bands.find(b => b.age === ra)
+  return html`<${Card} title="お金の見通し" right=${html`<button class="link" onClick=${() => go('money')}>お金へ</button>`}>
+    ${!hasBS && html`<p class="hint">バランスシートを登録すると、いまの資産から計算します。${plan.sample ? '前提はサンプル値です。' : ''}</p>`}
+    <div class="money-mini">
+      <${Donut} parts=${[{ label: '尽きない', value: Math.round((mc?.success || 0) * 100), color: 'var(--s1)' }, { label: '尽きる', value: 100 - Math.round((mc?.success || 0) * 100), color: 'var(--grid)' }]} center=${pct(mc?.success)} sub="資産が尽きない確率" size=${130} fmt=${v => v + '%'} />
+      <div class="kv">
+        <div><span>純資産</span><b>${hasBS ? man(fa.net) : '—'}</b></div>
+        <div><span>金融資産</span><b>${hasBS ? man(fa.fin) : '—'}</b></div>
+        <div><span>${ra}歳時点の資産（中央値）</span><b>${atR ? man(atR.p50) : '—'}</b></div>
+        <div><span>資産がいちばん減る年齢</span><b>${det.minAge != null ? `${det.minAge}歳` : '—'}</b></div>
+      </div>
+    </div>
+  <//>`
+}
+
+function FindingsCard({ findings }) {
+  const top = findings.filter(f => f.sev !== 'good').slice(0, 4)
+  return html`<${Card} title="気をつけたいこと" sub="ライフ・デューデリジェンスの自動所見" right=${html`<button class="link" onClick=${() => go('risk')}>すべて（${findings.length}）</button>`}>
+    ${!top.length ? html`<${Empty} icon="🛡️" text="いま目立つリスクはありません。" />` : html`<ul class="findings compact">
+      ${top.map(f => html`<li class=${'sev-' + f.sev}><span class="sev">${SEV[f.sev].icon} ${SEV[f.sev].label}</span><div><b>${f.title}</b><small class="muted">${f.evidence}</small></div></li>`)}
+    </ul>`}
+  <//>`
+}
+
+function GoalsCard({ s }) {
+  const gs = s.ld_goals.filter(g => g.status === 'active').sort((a, b) => ['q', '1y', '3y', '10y', 'life'].indexOf(a.horizon) - ['q', '1y', '3y', '10y', 'life'].indexOf(b.horizon)).slice(0, 5)
+  const H = { life: '人生', '10y': '10年', '3y': '3年', '1y': '今年', q: '今期' }
+  return html`<${Card} title="目標の進み具合" right=${html`<button class="link" onClick=${() => go('vision', 'goals')}>夢・目標へ</button>`}>
+    ${!gs.length ? html`<${Empty} icon="🎯" text="人生・10年・3年・今年の目標を立てると、ここに進捗が出ます。" />` : html`<ul class="goal-mini">
+      ${gs.map(g => html`<li><div><${Pill}>${H[g.horizon]}<//><span>${g.title}</span></div><div class="gm-r"><${Meter} value=${g.progress} thin /><b>${g.progress}%</b></div></li>`)}
+    </ul>`}
+  <//>`
+}
+
+function DreamCard({ s }) {
+  const b = s.ld_list_items.filter(i => i.list === 'bucket')
+  const bd = b.filter(i => i.status === 'done').length
+  const y = String(new Date().getFullYear())
+  const books = s.ld_list_items.filter(i => i.list === 'book')
+  const read = books.filter(i => i.status === 'done' && (i.done_at || '').startsWith(y)).length
+  const goal = Number(s.profile.settings?.bookGoal) || 24
+  const reading = books.filter(i => i.status === 'doing')
+  const next = b.filter(i => i.status !== 'done' && i.status !== 'dropped').sort((a, c) => (a.priority - c.priority) || ((a.target_date || '9') > (c.target_date || '9') ? 1 : -1)).slice(0, 3)
+  return html`<${Card} title="やりたいこと・読書">
+    <div class="kv2">
+      <div onClick=${() => go('vision', 'bucket')} class="click"><span>やりたいこと</span><b>${bd}<small> / ${b.length}</small></b><${Meter} value=${bd} max=${Math.max(1, b.length)} thin /></div>
+      <div onClick=${() => go('library')} class="click"><span>今年の読了</span><b>${read}<small> / ${goal}冊</small></b><${Meter} value=${read} max=${goal} thin /></div>
+    </div>
+    ${reading.length > 0 && html`<p class="small"><span class="muted">読書中：</span>${reading.map(r => r.title).join('、')}</p>`}
+    ${next.length > 0 && html`<ul class="mini-list">${next.map(i => html`<li>☐ ${i.title}${i.target_date && html`<small class="muted">　${untilText(i.target_date)}</small>`}</li>`)}</ul>`}
+  <//>`
+}

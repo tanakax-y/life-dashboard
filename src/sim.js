@@ -1,0 +1,332 @@
+// ライフ計算エンジン：年齢・学年・未来年表の自動マイルストーン・キャッシュフロー・モンテカルロ・ストレステスト
+import { keyToDate, ageAt, uuid, rng, gauss, clamp, todayKey } from './lib.js'
+
+export const RELATIONS = { partner: 'パートナー', child: '子ども', parent: '親', sibling: 'きょうだい', other: 'その他' }
+
+/* ================= 学年（4/2〜翌4/1 生まれが同学年） ================= */
+export function schoolBirthYear(birthday) {
+  const d = keyToDate(birthday), y = d.getFullYear(), m = d.getMonth() + 1, day = d.getDate()
+  return (m > 4 || (m === 4 && day >= 2)) ? y : y - 1
+}
+// 年度 Y（4月はじまり）での段階。s=0 が小1
+export function schoolStage(birthday, fiscalYear) {
+  const s = fiscalYear - schoolBirthYear(birthday) - 7
+  if (s < -3) return { key: 'pre', label: '未就園', grade: null }
+  if (s < 0) return { key: 'kinder', label: `幼稚園 ${['年少', '年中', '年長'][s + 3]}`, grade: s + 3 }
+  if (s < 6) return { key: 'elem', label: `小${s + 1}`, grade: s + 1 }
+  if (s < 9) return { key: 'jh', label: `中${s - 5}`, grade: s - 5 }
+  if (s < 12) return { key: 'hs', label: `高${s - 8}`, grade: s - 8 }
+  if (s < 16) return { key: 'univ', label: `大${s - 11}`, grade: s - 11 }
+  return { key: 'adult', label: '社会人', grade: null }
+}
+
+/* ================= 自動マイルストーン（未来年表・振り返り年表に出る） ================= */
+export function autoMilestones(profile, people) {
+  const out = []
+  const push = (date, title, category, person_id = null, auto = 'auto') => out.push({ id: `auto:${person_id || 'me'}:${title}:${date}`, date, title, category, person_id, auto, note: '', prep: [] })
+  if (profile?.birthday) {
+    const b = keyToDate(profile.birthday), y = b.getFullYear(), md = profile.birthday.slice(4)
+    push(profile.birthday, '誕生', 'life')
+    for (const [a, t] of [[20, '二十歳'], [30, '30歳'], [40, '40歳（不惑）'], [50, '50歳（知命）'], [60, '還暦'], [70, '古希'], [77, '喜寿'], [80, '傘寿'], [88, '米寿'], [100, '百寿']]) push(`${y + a}${md}`, t, 'life')
+    const ra = profile.retire_age || 65
+    push(`${y + ra}${md}`, `定年・リタイア（${ra}歳）`, 'career')
+    push(`${y + 65}${md}`, '公的年金の受給開始（65歳・目安）', 'money')
+  }
+  for (const p of people || []) {
+    if (!p.birthday) continue
+    const b = keyToDate(p.birthday), y = b.getFullYear(), md = p.birthday.slice(4)
+    push(p.birthday, `${p.name} 誕生`, 'family', p.id)
+    if (p.relation === 'child') {
+      const sby = schoolBirthYear(p.birthday)
+      push(`${sby + 4}-04-01`, `${p.name} 幼稚園入園（3年保育）`, 'family', p.id)
+      push(`${sby + 7}-04-01`, `${p.name} 小学校入学`, 'family', p.id)
+      push(`${sby + 13}-04-01`, `${p.name} 中学校入学`, 'family', p.id)
+      push(`${sby + 16}-04-01`, `${p.name} 高校入学`, 'family', p.id)
+      push(`${y + 18}${md}`, `${p.name} 18歳・成人`, 'family', p.id)
+      push(`${sby + 19}-04-01`, `${p.name} 大学入学（現役）`, 'family', p.id)
+      push(`${sby + 23}-04-01`, `${p.name} 社会人（大卒）`, 'family', p.id)
+    } else if (p.relation === 'parent') {
+      for (const [a, t] of [[70, '古希'], [77, '喜寿'], [80, '傘寿'], [88, '米寿']]) push(`${y + a}${md}`, `${p.name} ${t}`, 'family', p.id)
+    } else if (p.relation === 'partner') {
+      for (const [a, t] of [[40, '40歳'], [50, '50歳'], [60, '還暦']]) push(`${y + a}${md}`, `${p.name} ${t}`, 'family', p.id)
+    }
+  }
+  return out
+}
+
+export const EVENT_CATS = {
+  life: { label: '人生', color: 'var(--s1)' },
+  family: { label: '家族', color: 'var(--s5)' },
+  career: { label: 'キャリア', color: 'var(--s2)' },
+  money: { label: 'お金', color: 'var(--s4)' },
+  learning: { label: '学び', color: 'var(--s3)' },
+  health: { label: '健康', color: 'var(--s6)' },
+  travel: { label: '旅・体験', color: 'var(--s7)' },
+  home: { label: '住まい', color: 'var(--s8)' },
+}
+
+/* ================= 残り時間 ================= */
+export function remainingTimes(profile, people) {
+  const me = ageAt(profile?.birthday)
+  const life = profile?.life_expectancy || 90
+  const out = []
+  for (const p of people || []) {
+    const a = ageAt(p.birthday)
+    if (a == null) continue
+    const perYear = Number(p.data?.visits_per_year) || null
+    if (p.relation === 'child') {
+      const left = Math.max(0, 18 - a)
+      out.push({ person: p, kind: 'child', age: a, lines: [
+        { n: left, unit: '回', text: `${p.name}が18歳になるまでの夏休み` },
+        { n: left * 52, unit: '回', text: '一緒に過ごせる週末（18歳まで）' },
+        { n: Math.max(0, 12 - a), unit: '年', text: '小学校卒業まで（親と過ごす時間が特に多い時期）' },
+      ] })
+    } else if (p.relation === 'parent') {
+      const pl = Number(p.data?.life_expectancy) || 88
+      const yrs = Math.max(0, pl - a)
+      const v = perYear || 4
+      out.push({ person: p, kind: 'parent', age: a, lines: [
+        { n: yrs * v, unit: '回', text: `${p.name}に会える回数（年${v}回 × ${pl}歳まで）` },
+        { n: yrs, unit: '回', text: '一緒に迎えられるお正月' },
+      ] })
+    } else if (p.relation === 'partner' && me != null) {
+      const yrs = Math.max(0, life - me)
+      out.push({ person: p, kind: 'partner', age: a, lines: [
+        { n: yrs, unit: '回', text: `${p.name}と迎える結婚記念日・誕生日` },
+        { n: yrs * 52, unit: '回', text: '一緒に過ごせる週末' },
+      ] })
+    } else if (perYear) {
+      const yrs = Math.max(0, life - (me ?? 40))
+      out.push({ person: p, kind: 'other', age: a, lines: [{ n: yrs * perYear, unit: '回', text: `${p.name}に会える回数（年${perYear}回）` }] })
+    }
+  }
+  return out
+}
+
+/* ================= 教育費（万円/年・目安） =================
+   文部科学省「子供の学習費調査」(令和3年度) や大学の標準的な学費をもとにした概算。家庭により大きく違うので編集前提。 */
+export const EDU_COST = {
+  kinder: { public: 17, private: 31 },
+  elem: { public: 35, private: 167 },
+  jh: { public: 54, private: 144 },
+  hs: { public: 51, private: 105 },
+  univ: { public: 60, private: 110 },
+  univEntry: { public: 28, private: 25 },
+  away: 100, // 大学で自宅外（仕送りの目安）
+}
+export const EDU_COURSES = {
+  public: { label: 'すべて公立 → 国公立大', k: 'public', e: 'public', j: 'public', h: 'public', u: 'public' },
+  public_priv_univ: { label: '公立 → 私立大', k: 'private', e: 'public', j: 'public', h: 'public', u: 'private' },
+  private_hs: { label: '公立小中 → 私立高・大', k: 'private', e: 'public', j: 'public', h: 'private', u: 'private' },
+  private_jh: { label: '中学から私立', k: 'private', e: 'public', j: 'private', h: 'private', u: 'private' },
+  all_private: { label: 'すべて私立', k: 'private', e: 'private', j: 'private', h: 'private', u: 'private' },
+  no_univ: { label: '公立（大学に行かない）', k: 'public', e: 'public', j: 'public', h: 'public', u: null },
+}
+export function eduCostForYear(child, year, courseKey, away) {
+  if (!child.birthday) return 0
+  const c = EDU_COURSES[courseKey] || EDU_COURSES.public
+  const st = schoolStage(child.birthday, year)
+  switch (st.key) {
+    case 'kinder': return EDU_COST.kinder[c.k]
+    case 'elem': return EDU_COST.elem[c.e]
+    case 'jh': return EDU_COST.jh[c.j]
+    case 'hs': return EDU_COST.hs[c.h]
+    case 'univ': if (!c.u) return 0; return EDU_COST.univ[c.u] + (st.grade === 1 ? EDU_COST.univEntry[c.u] : 0) + (away ? EDU_COST.away : 0)
+    default: return 0
+  }
+}
+
+/* ================= キャッシュフロー計画（前提） =================
+   金額は「万円／年」。年齢は本人の年齢。 */
+export function defaultPlan(profile, people) {
+  const age = ageAt(profile?.birthday) ?? 40
+  const ra = profile?.retire_age || 65
+  const courses = {}
+  for (const p of people || []) if (p.relation === 'child') courses[p.id] = 'public'
+  return {
+    version: 1,
+    sample: true,
+    endAge: Math.max(95, profile?.life_expectancy || 90),
+    inflation: 1.0,
+    returnMean: 3.0,
+    returnVol: 10.0,
+    initialAssets: null,
+    incomes: [
+      { id: uuid(), name: '本人の給与（手取り）', who: 'self', type: 'work', amount: 600, from: age, to: ra - 1, growth: 1.0 },
+      { id: uuid(), name: 'パートナーの収入（手取り）', who: 'partner', type: 'work', amount: 150, from: age, to: ra - 1, growth: 0.5 },
+      { id: uuid(), name: '公的年金（世帯・目安）', who: 'self', type: 'pension', amount: 260, from: 65, to: 120, growth: 0 },
+    ],
+    expenses: [
+      { id: uuid(), name: '基本生活費', type: 'living', amount: 320, from: age, to: 120, inflate: true },
+      { id: uuid(), name: '住居費（住宅ローン・家賃）', type: 'housing', amount: 150, from: age, to: Math.max(age + 1, 70), inflate: false },
+      { id: uuid(), name: '保険料', type: 'insurance', amount: 30, from: age, to: 65, inflate: false },
+      { id: uuid(), name: '車関連', type: 'car', amount: 40, from: age, to: 75, inflate: true },
+      { id: uuid(), name: 'ゆとり費（旅行・趣味）', type: 'leisure', amount: 60, from: age, to: 85, inflate: true },
+    ],
+    oneoffs: [
+      { id: uuid(), name: '退職金（目安）', age: ra, amount: 1500 },
+    ],
+    education: { enabled: true, courses, away: {} },
+    includeEvents: true,
+  }
+}
+export const EXPENSE_TYPES = { living: '生活費', housing: '住居', insurance: '保険', car: '車', leisure: 'ゆとり', care: '介護', other: 'その他' }
+
+// バランスシートから「運用に回る金融資産」を計算（不動産は除く・住宅ローンは住居費で計上するため差し引かない）
+export function financialAssets(accounts, balances) {
+  const latest = latestBalances(accounts, balances)
+  let fin = 0, total = 0, debt = 0, re = 0, cash = 0
+  for (const a of accounts) {
+    const v = latest[a.id]?.amount
+    if (v == null || a.archived) continue
+    if (a.kind === 'loan' || a.kind === 'debt') { debt += Number(v); continue }
+    total += Number(v)
+    if (a.kind === 'realestate') re += Number(v)
+    else fin += Number(v)
+    if (a.kind === 'cash') cash += Number(v)
+  }
+  return { fin, total, debt, re, cash, net: total - debt }
+}
+export function latestBalances(accounts, balances) {
+  const m = {}
+  for (const b of balances) if (!m[b.account_id] || m[b.account_id].as_of < b.as_of) m[b.account_id] = b
+  return m
+}
+
+/* ---- 年ごとの収支を組み立てる（運用益を除く） ---- */
+export function buildFlows(plan, ctx, mod = {}) {
+  const { profile, people = [], events = [] } = ctx
+  const y0 = new Date().getFullYear()
+  const by = profile?.birthday ? keyToDate(profile.birthday).getFullYear() : y0 - 40
+  const age0 = y0 - by
+  const endAge = mod.endAge ?? plan.endAge ?? 95
+  const infl = ((plan.inflation ?? 1) + (mod.inflationAdd || 0)) / 100
+  const today = todayKey()
+  const kids = people.filter(p => p.relation === 'child' && p.birthday)
+  const rows = []
+  for (let age = age0; age <= endAge; age++) {
+    const year = by + age, t = year - y0, inf = (1 + infl) ** t
+    let income = 0, expense = 0, edu = 0, ev = 0, oneoff = 0
+    const items = []
+    for (const s of plan.incomes || []) {
+      if (age < s.from || age > s.to) continue
+      let v = Number(s.amount || 0) * (1 + (Number(s.growth) || 0) / 100) ** Math.max(0, age - Math.max(s.from, age0))
+      if (mod.income) v = mod.income(s, age, t, v)
+      income += v; if (v) items.push({ k: 'in', name: s.name, v })
+    }
+    for (const s of plan.expenses || []) {
+      if (age < s.from || age > s.to) continue
+      let v = Number(s.amount || 0) * (s.inflate ? inf : 1)
+      if (mod.expense) v = mod.expense(s, age, t, v)
+      expense += v; if (v) items.push({ k: 'out', name: s.name, v })
+    }
+    if (mod.extraExpense) { const x = mod.extraExpense(age, t) * inf; if (x) { expense += x; items.push({ k: 'out', name: mod.extraLabel || '追加支出', v: x }) } }
+    if (plan.education?.enabled) {
+      for (const c of kids) {
+        const course = mod.eduCourse || plan.education.courses?.[c.id] || 'public'
+        const v = eduCostForYear(c, year, course, plan.education.away?.[c.id]) * inf
+        if (v) { edu += v; items.push({ k: 'edu', name: `${c.name}の教育費（${schoolStage(c.birthday, year).label}）`, v }) }
+      }
+    }
+    if (plan.includeEvents) {
+      for (const e of events) {
+        if (!e.cost || e.date < today || keyToDate(e.date).getFullYear() !== year) continue
+        const v = Number(e.cost); ev += v; items.push({ k: 'ev', name: e.title, v })
+      }
+    }
+    for (const o of plan.oneoffs || []) {
+      if (Number(o.age) !== age) continue
+      let v = Number(o.amount || 0)
+      if (mod.oneoff) v = mod.oneoff(o, v)
+      oneoff += v; items.push({ k: v >= 0 ? 'in' : 'out', name: o.name, v: Math.abs(v), oneoff: true })
+    }
+    const out = expense + edu + ev
+    rows.push({ year, age, t, income, expense, edu, ev, oneoff, out, net: income + oneoff - out, infl: inf, items })
+  }
+  return rows
+}
+
+/* ---- 決定論（期待リターン一定）での資産推移 ---- */
+export function runDeterministic(flows, initial, meanPct, shocks = {}) {
+  let a = initial
+  const r = meanPct / 100
+  return flows.map((f, i) => {
+    if (i > 0) a = a > 0 ? a * (1 + r) : a
+    if (shocks[f.t]) a = a > 0 ? a * shocks[f.t] : a
+    a += f.net
+    return { ...f, assets: a }
+  })
+}
+
+/* ---- モンテカルロ（年リターン ~ 正規分布） ---- */
+export function runMonteCarlo(flows, initial, meanPct, volPct, n = 1000, seed = 42, shocks = {}) {
+  const rand = rng(seed)
+  const T = flows.length
+  const paths = Array.from({ length: T }, () => new Float64Array(n))
+  let ok = 0
+  const failAges = []
+  for (let p = 0; p < n; p++) {
+    let a = initial, failed = false
+    for (let i = 0; i < T; i++) {
+      if (i > 0) { const r = clamp(meanPct / 100 + (volPct / 100) * gauss(rand), -0.9, 2); a = a > 0 ? a * (1 + r) : a }
+      if (shocks[flows[i].t]) a = a > 0 ? a * shocks[flows[i].t] : a
+      a += flows[i].net
+      paths[i][p] = a
+      if (a < 0 && !failed) { failed = true; failAges.push(flows[i].age) }
+    }
+    if (!failed) ok++
+  }
+  const q = (arr, p) => arr[Math.min(arr.length - 1, Math.max(0, Math.floor(p * (arr.length - 1))))]
+  const bands = paths.map((col, i) => {
+    const s = Array.from(col).sort((x, y) => x - y)
+    return { year: flows[i].year, age: flows[i].age, t: flows[i].t, p10: q(s, .1), p25: q(s, .25), p50: q(s, .5), p75: q(s, .75), p90: q(s, .9) }
+  })
+  failAges.sort((x, y) => x - y)
+  return { bands, success: ok / n, n, failMedianAge: failAges.length ? failAges[Math.floor(failAges.length / 2)] : null, failP10Age: failAges.length ? failAges[Math.floor(failAges.length * .1)] : null }
+}
+
+export function summarize(rows, retireAge) {
+  let min = Infinity, minAge = null, dep = null, peak = -Infinity, peakAge = null
+  for (const r of rows) {
+    if (r.assets < min) { min = r.assets; minAge = r.age }
+    if (r.assets > peak) { peak = r.assets; peakAge = r.age }
+    if (dep == null && r.assets < 0) dep = r.age
+  }
+  const atRetire = rows.find(r => r.age === retireAge)?.assets ?? null
+  const end = rows[rows.length - 1]
+  const negYears = rows.filter(r => r.net < 0 && r.age < retireAge).map(r => r.year)
+  return { min, minAge, dep, peak, peakAge, atRetire, endAssets: end?.assets, endAge: end?.age, negYears }
+}
+
+/* ================= ストレステスト（財務DDのダウンサイド・シナリオ） ================= */
+export const SCENARIOS = [
+  { id: 'base', name: '基本シナリオ', desc: '今の前提のまま' },
+  { id: 'income_cut', name: '減収', desc: '来年から5年間、本人の勤労収入が30%減る',
+    mod: () => ({ income: (s, age, t, v) => (s.who === 'self' && s.type === 'work' && t >= 1 && t <= 5 ? v * 0.7 : v) }) },
+  { id: 'job_loss', name: '失業（1年）', desc: '来年の1年間、本人の勤労収入がゼロ',
+    mod: () => ({ income: (s, age, t, v) => (s.who === 'self' && s.type === 'work' && t === 1 ? 0 : v) }) },
+  { id: 'disability', name: '病気で働けなくなる', desc: '来年以降、本人の勤労収入がゼロ・退職金は半分（公的保障は含めず）',
+    mod: () => ({ income: (s, age, t, v) => (s.who === 'self' && s.type === 'work' && t >= 1 ? 0 : v), oneoff: (o, v) => (/退職/.test(o.name) ? v * 0.5 : v) }) },
+  { id: 'crash', name: '市場の暴落', desc: '来年、金融資産が35%下落する', shocks: { 1: 0.65 } },
+  { id: 'inflation', name: '高インフレ', desc: 'インフレ率が想定より +2%（生活費などが速く増える）', mod: () => ({ inflationAdd: 2 }) },
+  { id: 'longevity', name: '長生き', desc: '100歳まで生きる（生活費は続く）', mod: p => ({ endAge: Math.max(100, p.endAge || 95) }) },
+  { id: 'care', name: '親の介護', desc: '5年後から5年間、年100万円の介護費がかかる',
+    mod: () => ({ extraExpense: (age, t) => (t >= 5 && t < 10 ? 100 : 0), extraLabel: '介護費' }) },
+  { id: 'edu_private', name: '教育費の上振れ', desc: '子どもが全員、中学から私立に進む', mod: () => ({ eduCourse: 'private_jh' }) },
+  { id: 'combo', name: '複合ダウンサイド', desc: '減収＋暴落＋高インフレが同時に起きる', shocks: { 1: 0.65 },
+    mod: () => ({ inflationAdd: 2, income: (s, age, t, v) => (s.who === 'self' && s.type === 'work' && t >= 1 && t <= 5 ? v * 0.7 : v) }) },
+]
+export function runScenario(sc, plan, ctx, initial) {
+  const mod = sc.mod ? sc.mod(plan) : {}
+  const flows = buildFlows(plan, ctx, mod)
+  const rows = runDeterministic(flows, initial, plan.returnMean ?? 3, sc.shocks || {})
+  return { rows, flows, ...summarize(rows, ctx.profile?.retire_age || 65) }
+}
+
+/* ================= 人生のステージ ================= */
+export function lifeStages(life = 90, retire = 65) {
+  return [
+    { from: 0, to: 6, label: '幼少期' }, { from: 6, to: 22, label: '学生' },
+    { from: 22, to: retire, label: '働く' }, { from: retire, to: life, label: 'セカンドライフ' },
+  ]
+}

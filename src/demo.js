@@ -1,0 +1,200 @@
+// デモモード用のサンプルデータ（架空の人物・家族）。ログインせずに全画面を試せる
+import { uuid, dayKey, addDays, rng, startOfDay } from './lib.js'
+import { defaultPlan } from './sim.js'
+
+export function buildDemo() {
+  const R = rng(7)
+  const now = new Date(), Y = now.getFullYear()
+  const id = () => uuid()
+  const profile = {
+    display_name: 'デモ', birthday: `${Y - 41}-06-15`, life_expectancy: 90, retire_age: 65,
+    vision: '家族が笑って過ごせる毎日をつくりながら、学び続け、誰かの役に立つ仕事を60代まで楽しむ',
+    mission: '自分の経験と知恵で、関わる人の挑戦を後押しする', annual_theme: '整える、そして挑む',
+    core_values: ['家族', '誠実', '好奇心', '健康', '貢献'], settings: { bookGoal: 24 },
+  }
+  const P = {
+    partner: { id: id(), name: 'パートナー', relation: 'partner', birthday: `${Y - 39}-02-03`, color: '#e87ba4', position: 1, data: {} },
+    c1: { id: id(), name: '長女', relation: 'child', birthday: `${Y - 6}-05-10`, color: '#eb6834', position: 2, data: {} },
+    c2: { id: id(), name: '長男', relation: 'child', birthday: `${Y - 3}-01-20`, color: '#1baf7a', position: 3, data: {} },
+    f: { id: id(), name: '父', relation: 'parent', birthday: `${Y - 72}-09-01`, color: '#52514e', position: 4, data: { visits_per_year: 3 } },
+    m: { id: id(), name: '母', relation: 'parent', birthday: `${Y - 69}-12-12`, color: '#6250d6', position: 5, data: { visits_per_year: 3 } },
+  }
+  const ago = y => Y - 41 + y
+  const ev = (date, title, category, score, extra = {}) => ({ id: id(), date, title, category, score, cost: null, note: '', prep: [], person_id: null, ...extra })
+  const events = [
+    ev(`${ago(6)}-04-01`, '小学校入学。サッカーを始める', 'life', 2),
+    ev(`${ago(12)}-03-20`, '県大会で準優勝', 'life', 4),
+    ev(`${ago(15)}-04-01`, '高校入学', 'learning', 1),
+    ev(`${ago(17)}-09-01`, '部活で挫折・退部', 'life', -3),
+    ev(`${ago(18)}-04-01`, '大学入学・一人暮らし開始', 'learning', 3),
+    ev(`${ago(20)}-08-01`, '初めての海外（バックパック）', 'travel', 4),
+    ev(`${ago(22)}-04-01`, '新卒で入社', 'career', 2),
+    ev(`${ago(25)}-10-01`, '大きな失注。仕事の進め方を見直す', 'career', -2),
+    ev(`${ago(28)}-06-01`, '結婚', 'family', 5),
+    ev(`${ago(30)}-04-01`, '転職（コンサルティング会社へ）', 'career', 3),
+    ev(`${ago(32)}-11-01`, '激務で体調を崩す', 'health', -4),
+    ev(`${ago(34)}-02-01`, '住宅購入', 'home', 2),
+    ev(`${Y - 6}-05-10`, '長女誕生', 'family', 5, { person_id: P.c1.id }),
+    ev(`${ago(37)}-04-01`, 'マネージャーに昇格', 'career', 3),
+    ev(`${Y - 3}-01-20`, '長男誕生', 'family', 5, { person_id: P.c2.id }),
+    ev(`${Y - 1}-07-01`, 'AI の勉強を本格的に開始', 'learning', 3),
+    // 未来
+    ev(`${Y + 1}-08-10`, '家族でハワイ旅行', 'travel', null, { cost: 120, prep: [{ text: 'パスポート更新（子ども2人）', done: false }, { text: '航空券を半年前に予約', done: false }, { text: '旅行用の積立 月10万', done: true }] }),
+    ev(`${Y + 2}-03-31`, 'AI 関連の資格・実績で社内異動を実現', 'career', null, { prep: [{ text: '資格の勉強（週5h）', done: false }, { text: '社内プロジェクトに手を挙げる', done: false }] }),
+    ev(`${Y + 3}-04-01`, '車の買い替え', 'money', null, { cost: 300 }),
+    ev(`${Y + 9}-06-01`, '自宅の外壁・水回りリフォーム', 'home', null, { cost: 400 }),
+    ev(`${ago(50)}-06-15`, '50歳で独立・起業を検討', 'career', null, { prep: [{ text: '人脈づくり', done: false }, { text: '生活費2年分の現預金', done: false }] }),
+    ev(`${ago(60)}-10-01`, '夫婦で世界一周', 'travel', null, { cost: 600 }),
+  ]
+  const career = [
+    { id: id(), start_date: `${ago(22)}-04-01`, end_date: `${ago(30)}-03-31`, org: '大手メーカー', role: '営業 → 企画', summary: '法人営業として大手顧客を担当。後半は新規事業の企画。', achievements: '担当エリア売上 前年比120%を3年連続／新規事業の立ち上げ（社内表彰）', learnings: '顧客の課題から逆算する。数字で語る。', skills: ['法人営業', '事業企画', '交渉'], satisfaction: 6 },
+    { id: id(), start_date: `${ago(30)}-04-01`, end_date: `${ago(37)}-03-31`, org: 'コンサルティング会社', role: 'コンサルタント', summary: '業務改革・M&A後の統合（PMI）プロジェクト。', achievements: 'PMI プロジェクトを5件リード／財務デューデリジェンスの支援', learnings: '構造化して考える。最悪のシナリオから備える。', skills: ['財務分析', 'PMI', 'プロジェクト管理', '資料作成'], satisfaction: 7 },
+    { id: id(), start_date: `${ago(37)}-04-01`, end_date: null, org: '事業会社（現職）', role: '経営企画マネージャー', summary: '中期経営計画・新規事業投資の評価。', achievements: '中計の策定／新規事業3件の投資判断', learnings: 'チームで成果を出す。任せる勇気。', skills: ['経営企画', 'マネジメント', 'AI活用'], satisfaction: 7 },
+  ]
+  const skills = [
+    ['財務分析', '専門', 4, 5], ['事業企画', '専門', 4, 5], ['プロジェクト管理', '専門', 4, 4], ['マネジメント', 'ヒューマン', 3, 4],
+    ['英語', '語学', 2, 4], ['AI・データ活用', 'テクノロジー', 2, 4], ['プログラミング', 'テクノロジー', 1, 3], ['プレゼン', 'ヒューマン', 4, 4],
+  ].map(([name, category, level, target_level], i) => ({ id: id(), name, category, level, target_level, note: '', position: i }))
+  const li = (list, title, extra = {}) => ({ id: id(), list, title, subtitle: '', category: '', status: 'todo', priority: 2, target_date: null, done_at: null, rating: null, note: '', url: '', data: {}, position: R() * 1000, ...extra })
+  const lists = [
+    li('bucket', 'オーロラを見る', { category: '旅・体験', target_date: `${Y + 4}-12-31` }),
+    li('bucket', '子どもとフルマラソンを走る（子が20歳のとき）', { category: '家族', target_date: `${Y + 14}-12-31` }),
+    li('bucket', '本を1冊書く', { category: '仕事', target_date: `${Y + 8}-12-31`, priority: 1 }),
+    li('bucket', '英語で仕事ができるようになる', { category: '学び', target_date: `${Y + 2}-12-31`, priority: 1, status: 'doing' }),
+    li('bucket', '富士山に登る', { category: '旅・体験', status: 'done', done_at: `${Y - 2}-08-05` }),
+    li('bucket', '両親を温泉旅行に連れていく', { category: '家族', target_date: `${Y}-03-31`, priority: 1 }),
+    li('bucket', '自分の会社をつくる', { category: '仕事', target_date: `${ago(52)}-12-31` }),
+    li('bucket', 'ピアノを1曲弾けるようになる', { category: '趣味' }),
+    li('bucket', '47都道府県を家族で巡る', { category: '旅・体験', status: 'doing', data: { progress: 19 } }),
+    li('bucket', '週末に子どもと料理をする習慣', { category: '家族', status: 'done', done_at: `${Y}-05-01` }),
+    li('book', '7つの習慣', { subtitle: 'スティーブン・R・コヴィー', category: '自己啓発', status: 'done', done_at: `${Y}-02-11`, rating: 5, note: '第2領域（緊急ではないが重要）に時間を使う' }),
+    li('book', 'DIE WITH ZERO', { subtitle: 'ビル・パーキンス', category: 'お金', status: 'done', done_at: `${Y}-04-20`, rating: 4, note: '経験に投資するタイミング。お金は使ってこそ' }),
+    li('book', 'LIFE SHIFT', { subtitle: 'リンダ・グラットン', category: 'キャリア', status: 'done', done_at: `${Y}-06-08`, rating: 4 }),
+    li('book', 'イシューからはじめよ', { subtitle: '安宅和人', category: '仕事', status: 'done', done_at: `${Y}-09-02`, rating: 5 }),
+    li('book', 'サピエンス全史', { subtitle: 'ユヴァル・ノア・ハラリ', category: '教養', status: 'doing' }),
+    li('book', 'エッセンシャル思考', { subtitle: 'グレッグ・マキューン', category: '仕事', priority: 1 }),
+    li('book', '夜と霧', { subtitle: 'V・E・フランクル', category: '教養' }),
+    li('book', 'ファクトフルネス', { subtitle: 'ハンス・ロスリング', category: '教養' }),
+    li('book', '論語と算盤', { subtitle: '渋沢栄一', category: '教養', priority: 1 }),
+  ]
+  const quotes = [
+    { id: id(), kind: 'principle', text: '迷ったら、10年後の自分が誇れるほうを選ぶ', author: '', source: '', category: '生き方', pinned: true, note: '' },
+    { id: id(), kind: 'principle', text: '家族との約束は、仕事の約束と同じ重さで守る', author: '', source: '', category: '家族', pinned: true, note: '' },
+    { id: id(), kind: 'principle', text: '最悪のシナリオを先に考え、備えたら、あとは楽観的に動く', author: '', source: '', category: 'お金', pinned: false, note: 'コンサル時代の教訓' },
+    { id: id(), kind: 'principle', text: '睡眠を削って得た成果は長続きしない', author: '', source: '', category: '健康', pinned: false, note: '32歳で体調を崩した経験から' },
+    { id: id(), kind: 'principle', text: '朝の1時間は自分のために使う', author: '', source: '', category: '習慣', pinned: false, note: '' },
+    { id: id(), kind: 'principle', text: '任せたら、口を出さずに待つ', author: '', source: '', category: '仕事', pinned: false, note: '' },
+    { id: id(), kind: 'quote', text: '終わりを思い描くことから始める', author: 'スティーブン・R・コヴィー', source: '『7つの習慣』', category: '夢・目標', pinned: false, note: '' },
+  ]
+  const risks = [
+    { title: '本人が病気・ケガで長期間働けなくなる', category: 'health', likelihood: 2, impact: 5, status: 'mitigating', mitigation: '就業不能保険を検討中。健康診断の再検査は必ず受ける', indicator: '睡眠6h未満が2週間続く／健康診断の判定' },
+    { title: '親の介護が必要になる', category: 'family', likelihood: 3, impact: 4, status: 'open', mitigation: 'きょうだいと役割分担を話す。地域包括支援センターを調べておく', indicator: '親の通院回数・ひとりでの外出頻度' },
+    { title: 'AI の進化で今のスキルの価値が下がる', category: 'career', likelihood: 4, impact: 3, status: 'mitigating', mitigation: '毎日AIの勉強。社内のAIプロジェクトに参加', indicator: '社内の業務自動化の進み具合' },
+    { title: '大地震（首都直下）', category: 'disaster', likelihood: 3, impact: 4, status: 'mitigating', mitigation: '地震保険・備蓄3日分・家族の集合場所を決める', indicator: '' },
+    { title: '住宅ローン金利の上昇', category: 'money', likelihood: 3, impact: 3, status: 'open', mitigation: '繰上げ返済の資金を確保。固定への借り換えを試算', indicator: '長期金利・変動金利の基準金利' },
+    { title: '燃え尽き（バーンアウト）', category: 'health', likelihood: 3, impact: 4, status: 'open', mitigation: '週1日は完全オフ。仕事を任せる', indicator: '仕事が週55時間超／習慣の達成率の低下' },
+  ].map(r => ({ id: id(), note: '', review_date: null, ...r }))
+  const goals = [
+    { title: '家族が健康で、毎年1回は家族旅行に行ける暮らし', area: 'family', horizon: 'life', progress: 40, why: 'いちばん大事にしたいことだから' },
+    { title: '50代で、好きな仕事を自分の裁量でできる状態に', area: 'work', horizon: '10y', progress: 20, why: '人生の後半は自分で舵を取りたい' },
+    { title: '金融資産 5,000万円', area: 'money', horizon: '10y', progress: 32, why: '選択肢を持つため', next_action: '新NISAの積立を満額に' },
+    { title: '英語で会議を回せるようになる', area: 'growth', horizon: '3y', progress: 30, next_action: '朝のオーバーラッピングを毎日' },
+    { title: '体重を68kgに・フルマラソン完走', area: 'health', horizon: '1y', progress: 55, next_action: '週3回のウォーキングを継続' },
+    { title: '本を24冊読む', area: 'growth', horizon: '1y', progress: 50 },
+    { title: '子どもと過ごす時間を週14時間以上', area: 'family', horizon: 'q', progress: 70 },
+  ].map((g, i) => ({ id: id(), target_date: null, status: 'active', why: '', next_action: '', position: i, ...g }))
+  const wheel = [
+    { id: id(), day: dayKey(addDays(now, -300)), scores: { health: 4, work: 6, money: 5, family: 7, people: 5, growth: 5, fun: 4, purpose: 5 }, note: '' },
+    { id: id(), day: dayKey(addDays(now, -160)), scores: { health: 5, work: 6, money: 6, family: 8, people: 5, growth: 6, fun: 4, purpose: 6 }, note: '' },
+    { id: id(), day: dayKey(addDays(now, -20)), scores: { health: 6, work: 7, money: 6, family: 8, people: 4, growth: 7, fun: 3, purpose: 7 }, note: '友人と会う時間が減っている' },
+  ]
+  const acc = (name, kind, i) => ({ id: id(), name, kind, position: i, archived: false })
+  const accounts = [acc('普通預金', 'cash', 1), acc('定期預金', 'cash', 2), acc('新NISA（つみたて・成長）', 'invest', 3), acc('特定口座（株式）', 'invest', 4), acc('iDeCo', 'pension', 5), acc('自宅（時価の目安）', 'realestate', 6), acc('住宅ローン', 'loan', 7)]
+  const base = [420, 300, 380, 260, 180, 4200, 2900], drift = [4, 0, 12, 6, 3, -5, -9]
+  const balances = []
+  for (let m = 11; m >= 0; m--) {
+    const d = new Date(Y, now.getMonth() - m, 1); const k = dayKey(d)
+    accounts.forEach((a, i) => { const t = 11 - m; const noise = a.kind === 'invest' ? (R() - 0.45) * 30 : (R() - 0.5) * 8; balances.push({ id: id(), account_id: a.id, as_of: k, amount: Math.round(base[i] + drift[i] * t + noise) }) })
+  }
+  const people = Object.values(P)
+  const plan = defaultPlan(profile, people)
+  plan.sample = false
+  plan.education.courses[P.c1.id] = 'public_priv_univ'
+  // デモの世帯：本人の手取り720万・パートナー240万、年金は夫婦で年300万の想定
+  plan.incomes[0].amount = 720; plan.incomes[1].amount = 240; plan.incomes[2].amount = 300
+  plan.expenses[0].amount = 300; plan.oneoffs[0].amount = 1800
+  plan.returnMean = 4
+
+  return {
+    profile, ld_people: people, ld_events: events, ld_career: career, ld_skills: skills, ld_list_items: lists, ld_quotes: quotes,
+    ld_risks: risks, ld_goals: goals, ld_wheel: wheel, ld_accounts: accounts, ld_balances: balances,
+    ld_cf_plans: [{ id: id(), name: '基本プラン', params: plan, is_default: true }],
+    lifelog: demoLifelog(R), health: demoHealth(R), tokens: [],
+  }
+}
+
+function demoLifelog(R) {
+  const A = (name, icon, color) => ({ id: uuid(), name, icon, color, archived: false })
+  const a = { sleep: A('睡眠', '😴', '#34495e'), work: A('仕事', '💼', '#2ecc71'), study: A('勉強', '📚', '#3498db'), kids: A('子どもと遊ぶ', '👶', '#e84393'), meal: A('食事', '🍴', '#e67e22'), move: A('移動', '🚃', '#9b59b6'), walk: A('ウォーキング', '🚶', '#27ae60'), chores: A('準備・家事', '🏠', '#f1c40f'), hobby: A('趣味', '🎮', '#e84393'), retro: A('レトロ・振り返り', '🌀', '#2ecc71') }
+  const actions = Object.values(a).map((x, i) => ({ ...x, position: i }))
+  const logs = []
+  const today = startOfDay(new Date())
+  const add = (act, s, mins) => { const st = new Date(s); const en = new Date(st.getTime() + mins * 6e4); logs.push({ id: uuid(), action_id: act.id, started_at: st.toISOString(), ended_at: en.toISOString() }); return en }
+  for (let d = 120; d >= 1; d--) {
+    const day = addDays(today, -d), wd = day.getDay(), weekend = wd === 0 || wd === 6
+    const fatigue = d < 21 ? 1 : 0 // 直近3週間は少し忙しい設定
+    let t = new Date(day); t.setHours(weekend ? 7 : 6, Math.floor(R() * 40), 0, 0)
+    t = add(a.retro, t, 10 + R() * 10)
+    if (!weekend && R() > 0.3) t = add(a.walk, t, 25 + R() * 15)
+    t = add(a.study, t, weekend ? 60 + R() * 60 : 30 + R() * 30)
+    t = add(a.chores, t, 30 + R() * 20)
+    t = add(a.meal, t, 20)
+    if (!weekend) {
+      t = add(a.move, t, 50 + R() * 10)
+      t = add(a.work, t, 540 + R() * 120 + fatigue * 90)
+      t = add(a.move, t, 50 + R() * 15)
+    } else {
+      t = add(a.kids, t, 180 + R() * 120)
+      t = add(a.meal, t, 60)
+      t = add(a.kids, t, 120 + R() * 90)
+      if (R() > 0.4) t = add(a.hobby, t, 60 + R() * 60)
+    }
+    t = add(a.meal, t, 40)
+    t = add(a.kids, t, 40 + R() * 40)
+    if (R() > 0.5) t = add(a.study, t, 30 + R() * 30)
+    t = add(a.sleep, t, (weekend ? 450 : 380) + R() * 60 - fatigue * 50)
+  }
+  const D = (name, icon, kind, is_habit, target) => ({ id: uuid(), name, icon, kind, is_habit, target, unit: '', hidden: false })
+  const dailyItems = [D('朝ウォーキング', '🚶', 'check', true, 5), D('英語リスニング', '🎧', 'check', true, 7), D('筋トレ', '💪', 'check', true, 3), D('日記', '📓', 'check', true, 7), D('読書', '📖', 'check', true, 7), D('起床', '⏰', 'time', false, 0)].map((x, i) => ({ ...x, position: i }))
+  const dailyValues = []
+  for (let d = 120; d >= 0; d--) {
+    const day = dayKey(addDays(today, -d)), recent = d < 10
+    dailyItems.forEach((it, i) => {
+      if (it.kind === 'time') { dailyValues.push({ item_id: it.id, day, value: `0${6 + (R() > 0.7 ? 1 : 0)}:${String(Math.floor(R() * 60)).padStart(2, '0')}` }); return }
+      const p = [0.7, 0.85, 0.45, 0.8, 0.6][i] - (recent ? 0.25 : 0)
+      const r = R()
+      dailyValues.push({ item_id: it.id, day, value: r < 0.05 ? '-' : r < p ? '1' : '0' })
+    })
+  }
+  const items = []
+  for (let i = 0; i < 90; i++) {
+    const c = addDays(today, -Math.floor(R() * 110)), done = R() > 0.3
+    items.push({ id: uuid(), content: `タスク ${i + 1}`, done, done_at: done ? addDays(c, Math.floor(R() * 6)).toISOString() : null, created_at: c.toISOString(), due: R() > 0.6 ? dayKey(addDays(c, 7)) : null })
+  }
+  const memoTexts = ['朝の散歩で頭がすっきり。企画のアイデアが浮かんだ', '長女が自転車に乗れた！', '会議を15分短くするだけで午後が楽になる', '英語のシャドーイング、少しずつ口が回るように', '父と電話。元気そうでよかった', '疲れているときほど早く寝る', '振り返り：今週は家族との時間が少なかった', 'AIで議事録を自動化したら30分浮いた', '長男が初めて「ありがとう」と言った', '読書メモ：第2領域の時間を先に確保する']
+  const memos = memoTexts.map((content, i) => ({ id: uuid(), content, created_at: addDays(today, -i * 4 - 1).toISOString() }))
+  return { actions, logs, dailyItems, dailyValues, items, memos }
+}
+function demoHealth(R) {
+  const out = []; const today = startOfDay(new Date())
+  let w = 72.5
+  for (let d = 120; d >= 1; d--) {
+    const day = dayKey(addDays(today, -d)); w += (R() - 0.53) * 0.25
+    out.push({ day, metric: 'steps', value: Math.round(5500 + R() * 6000), unit: '歩', source: 'demo' })
+    out.push({ day, metric: 'sleep_hours', value: Math.round((5.6 + R() * 1.8 - (d < 21 ? 0.6 : 0)) * 10) / 10, unit: 'h', source: 'demo' })
+    out.push({ day, metric: 'resting_hr', value: Math.round(58 + R() * 8), unit: 'bpm', source: 'demo' })
+    if (d % 2 === 0) out.push({ day, metric: 'weight_kg', value: Math.round(w * 10) / 10, unit: 'kg', source: 'demo' })
+    out.push({ day, metric: 'active_kcal', value: Math.round(250 + R() * 350), unit: 'kcal', source: 'demo' })
+  }
+  return out
+}

@@ -1,0 +1,153 @@
+// リスク・DD：ライフ・デューデリジェンス（自動所見）・リスク台帳（ヒートマップ）・ストレステスト
+import { html, useState, useMemo, todayKey, fmtDate, man, cls, round } from '../lib.js'
+import { useStore, api, useLifelog, useHealth } from '../store.js'
+import { Card, Tabs, PageHead, Empty, Pill, FormModal, useLocal, go } from '../ui.js'
+import { Icon } from '../icons.js'
+import { LineChart, manTick } from '../charts.js'
+import { SCENARIOS, runScenario } from '../sim.js'
+import { ddFindings, SEV, overallRating } from '../analysis.js'
+import { useSim, useLogSummary } from '../derived.js'
+import { quotesByCat } from '../quotes.js'
+
+export const RISK_CATS = { health: '健康', career: '仕事・収入', money: 'お金', family: '家族', disaster: '災害・事故', home: '住まい', mind: '心', other: 'その他' }
+const STATUS = { open: '未対応', mitigating: '対策中', done: '対応済み', accepted: '受け入れる' }
+const TEMPLATES = [
+  ['本人が病気・ケガで長期間働けなくなる', 'health', 2, 5, '就業不能・医療保障の確認、生活防衛資金', '健康診断の判定・睡眠時間'],
+  ['本人が亡くなる（家族の生活費・教育費）', 'family', 1, 5, '遺族年金の目安と死亡保障の過不足を確認', ''],
+  ['失業・大幅な減収', 'career', 2, 4, 'スキルの棚卸と社外ネットワーク、生活費の半年分', '業績・組織の変化'],
+  ['スキルの陳腐化（AI・技術の変化）', 'career', 3, 3, '学び直しの時間を毎週確保', '自分の仕事のうち自動化された割合'],
+  ['燃え尽き・メンタル不調', 'mind', 3, 4, '休む日を先に決める・相談先を持つ', '仕事時間・睡眠・習慣の達成率'],
+  ['親の介護', 'family', 3, 4, '家族で役割と費用を話す。地域包括支援センターを調べる', '親の通院・外出頻度'],
+  ['大地震などの自然災害', 'disaster', 3, 4, '地震保険・備蓄・家族の連絡方法と集合場所', ''],
+  ['自動車事故・賠償', 'disaster', 1, 4, '個人賠償責任保険・自動車保険の補償額', ''],
+  ['住宅ローン金利の上昇', 'money', 3, 3, '金利が1%上がったときの返済額を試算', '長期金利・基準金利'],
+  ['インフレで生活費が増える', 'money', 3, 3, '収入・資産の一部をインフレに強い形で持つ', '物価上昇率'],
+  ['株式市場の大きな下落', 'money', 3, 3, '数年分の生活費は値動きの小さい資産で', ''],
+  ['教育費が想定より多くかかる', 'family', 3, 3, '進路ごとの費用を早めに試算・積立', '子どもの希望進路'],
+  ['夫婦・家族関係の悪化', 'family', 2, 4, '話す時間を定期的に取る', '一緒に過ごす時間'],
+  ['詐欺・サイバー被害（なりすまし・不正送金）', 'money', 2, 3, '二段階認証・パスワード管理・家族にも周知', ''],
+  ['孤独・人間関係の希薄化', 'mind', 3, 3, '仕事以外のつながりを持つ', '友人と会う回数'],
+  ['自分の健康寿命が短くなる（生活習慣病）', 'health', 3, 4, '運動・睡眠・食事・健診', '体重・血圧・歩数'],
+]
+
+export function Risk({ sub }) {
+  const s = useStore()
+  const [tab, setTab] = useLocal('risk.tab', 'dd')
+  const t = sub || tab
+  return html`<div class="page">
+    <${PageHead} title="リスク・ライフDD" sub="財務デューデリジェンスのように、自分と家族の「いま」と「これから」を点検する" />
+    <${Tabs} tabs=${[['dd', 'ライフDD（自動所見）'], ['register', 'リスク台帳'], ['stress', 'ストレステスト']]} value=${t} onChange=${k => { setTab(k); if (sub) go('risk') }} />
+    ${t === 'dd' && html`<${DD} s=${s} />`}
+    ${t === 'register' && html`<${Register} s=${s} />`}
+    ${t === 'stress' && html`<${Stress} s=${s} />`}
+  </div>`
+}
+
+function DD({ s }) {
+  useLifelog()
+  const health = useHealth()
+  const sum = useLogSummary(s)
+  const sim = useSim(s)
+  const F = useMemo(() => ddFindings({ S: s, sum, health, sim }), [s, sum, health, sim])
+  const r = overallRating(F)
+  const areas = [...new Set(F.map(f => f.area))]
+  const q = quotesByCat('money')[new Date().getDate() % quotesByCat('money').length]
+  return html`
+    <div class="grid g-1-2">
+      <${Card} title="総合評価" class="dd-sum">
+        <div class="rating big"><span class=${'grade g-' + r.grade.replace('+', 'p').replace('-', 'm')}>${r.grade}</span><div><b>${r.label}</b><small class="muted">${new Date().toLocaleDateString('ja-JP')} 時点・${F.length}件の所見</small></div></div>
+        <ul class="sev-sum">${Object.entries(SEV).map(([k, v]) => html`<li class=${'sev-' + k}><span class="sev">${v.icon} ${v.label}</span><b>${F.filter(f => f.sev === k).length}</b></li>`)}</ul>
+        <p class="hint">LifeLog（時間・習慣・タスク）、ヘルスケア、バランスシート、キャッシュフロー、ライフバランスの自己評価、リスク台帳から、ルールに沿って自動で見つけた所見です。データが増えるほど精度が上がります。</p>
+        <blockquote class="quote small"><p>${q.text}</p><footer>— ${q.author}</footer></blockquote>
+      <//>
+      <${Card} title="所見（Findings）" sub="重要度の高い順">
+        ${!F.length ? html`<${Empty} icon="🔍" text="まだ所見がありません。LifeLog の記録・バランスシート・キャッシュフローの前提を入れると、点検できるようになります。" />` : areas.map(a => html`<div class="dd-area"><h4>${a}</h4><ul class="findings">
+          ${F.filter(f => f.area === a).map(f => html`<li class=${'sev-' + f.sev}><span class="sev">${SEV[f.sev].icon} ${SEV[f.sev].label}</span><div><b>${f.title}</b><small>${f.evidence}</small>${f.hint && html`<p class="small muted">→ ${f.hint}</p>`}</div></li>`)}
+        </ul></div>`)}
+      <//>
+    </div>`
+}
+
+function Register({ s }) {
+  const [edit, setEdit] = useState(null)
+  const [tpl, setTpl] = useState(false)
+  const [sel, setSel] = useState(null)
+  const risks = s.ld_risks
+  const shown = risks.filter(r => !sel || (r.likelihood === sel[0] && r.impact === sel[1])).sort((a, b) => b.likelihood * b.impact - a.likelihood * a.impact)
+  const level = n => (n >= 15 ? 'hi' : n >= 8 ? 'mid' : 'lo')
+  const have = new Set(risks.map(r => r.title))
+  return html`
+    <div class="toolbar"><span class="muted small">発生可能性 × 影響度（1〜5）。右上ほど優先して備える</span><span style="flex:1"></span>
+      <button class="btn ghost" onClick=${() => setTpl(true)}>テンプレートから追加</button>
+      <button class="btn" onClick=${() => setEdit({ likelihood: 3, impact: 3, status: 'open', category: 'other' })}><${Icon} name="plus" size="15" /> リスクを追加</button></div>
+    ${!risks.length ? html`<${Empty} icon="🛡️" title="リスク台帳" text="病気・失業・介護・災害・金利・燃え尽きなど、起きたら困ることを書き出し、対策と「兆し（早期警戒指標）」を決めておきます。" action=${html`<button class="btn" onClick=${() => setTpl(true)}>よくあるリスクから選ぶ</button>`} />` : html`
+    <div class="grid g-1-2">
+      <${Card} title="リスクマップ" sub=${sel ? html`<button class="link" onClick=${() => setSel(null)}>絞り込みを解除</button>` : 'マスをクリックで絞り込み'}>
+        <div class="heat">
+          <div class="heat-y">影響度 →</div>
+          <div class="heat-g">${[5, 4, 3, 2, 1].map(im => [1, 2, 3, 4, 5].map(lk => { const xs = risks.filter(r => r.likelihood === lk && r.impact === im && r.status !== 'done'); return html`<button class=${cls('hc', 'lv-' + level(lk * im), sel && sel[0] === lk && sel[1] === im && 'sel')} onClick=${() => setSel(sel && sel[0] === lk && sel[1] === im ? null : [lk, im])} title=${`可能性${lk}×影響${im}`}>${xs.length || ''}</button>` }))}</div>
+          <div class="heat-x">発生可能性 →</div>
+        </div>
+        <div class="legend"><span><i class="lv-hi"></i>高（15以上）</span><span><i class="lv-mid"></i>中（8〜14）</span><span><i class="lv-lo"></i>低</span></div>
+      <//>
+      <div class="stack">${shown.map(r => html`<div class=${cls('card risk', r.status === 'done' && 'dim')} onClick=${() => setEdit(r)}>
+        <div class="risk-h"><span class=${'score-b lv-' + level(r.likelihood * r.impact)}>${r.likelihood * r.impact}</span><b>${r.title}</b><span style="flex:1"></span><${Pill}>${RISK_CATS[r.category] || r.category}<//><${Pill}>${STATUS[r.status]}<//></div>
+        ${r.mitigation && html`<div class="car-k"><span>対策</span><p>${r.mitigation}</p></div>`}
+        ${r.indicator && html`<div class="car-k"><span>兆し</span><p>${r.indicator}</p></div>`}
+        ${r.review_date && html`<small class=${r.review_date < todayKey() ? 'neg' : 'muted'}>見直し日 ${fmtDate(r.review_date)}</small>`}
+      </div>`)}</div>
+    </div>`}
+    ${tpl && html`<${FormModal} title="よくあるリスクから追加" value=${{}} saveLabel="選んだものを追加" onClose=${() => setTpl(false)} wide fields=${[]}
+      extra=${(v, set) => html`<ul class="tpl">${TEMPLATES.map((t, i) => html`<li class=${have.has(t[0]) ? 'dim' : ''}><label class="check"><input type="checkbox" disabled=${have.has(t[0])} checked=${!!v['t' + i]} onChange=${e => set('t' + i, e.target.checked)} /> <b>${t[0]}</b></label><small class="muted">${RISK_CATS[t[1]]}・可能性${t[2]}×影響${t[3]}　${t[4]}</small></li>`)}</ul>`}
+      onSave=${(out, v) => { const rows = TEMPLATES.filter((_, i) => v['t' + i]).map(t => ({ title: t[0], category: t[1], likelihood: t[2], impact: t[3], status: 'open', mitigation: t[4], indicator: t[5], note: '', review_date: null })); if (rows.length) api.addMany('ld_risks', rows) }} />`}
+    ${edit && html`<${FormModal} title=${edit.id ? 'リスクを編集' : 'リスクを追加'} value=${edit} onClose=${() => setEdit(null)}
+      fields=${[{ key: 'title', label: 'リスク（起きたら困ること）', full: true }, { key: 'category', label: '分類', type: 'select', options: Object.entries(RISK_CATS) },
+        { key: 'status', label: '状態', type: 'select', options: Object.entries(STATUS) },
+        { key: 'likelihood', label: '発生可能性', type: 'range', min: 1, max: 5, hint: '1：まず起きない 〜 5：ほぼ確実' }, { key: 'impact', label: '影響度', type: 'range', min: 1, max: 5, hint: '1：小さい 〜 5：人生が大きく変わる' },
+        { key: 'mitigation', label: '対策（減らす・移す・備える）', type: 'textarea', full: true }, { key: 'indicator', label: '兆し（早期警戒指標）', full: true, placeholder: '例：睡眠6h未満が2週間続く' },
+        { key: 'review_date', label: '次に見直す日', type: 'date' }, { key: 'note', label: 'メモ', type: 'textarea', full: true }]}
+      onSave=${row => (edit.id ? api.update('ld_risks', edit.id, row) : api.add('ld_risks', row))}
+      onDelete=${edit.id ? () => api.remove('ld_risks', edit.id) : null} />`}`
+}
+
+function Stress({ s }) {
+  const sim = useSim(s)
+  // 選んだシナリオに色の枠を割り当てて保持する（ほかを外しても色が変わらないように）。基本シナリオはいつも1色目
+  const [pick, setPick] = useLocal('risk.stressPick2', { base: 1, combo: 2, disability: 3 })
+  const ctx = sim.ctx
+  const res = useMemo(() => SCENARIOS.map(sc => ({ sc, ...runScenario(sc, sim.plan, ctx, sim.initial) })), [sim])
+  const base = res[0]
+  const ra = s.profile.retire_age || 65
+  const shown = res.filter(r => pick[r.sc.id])
+  const toggle = id => {
+    const n = { ...pick }
+    if (n[id]) delete n[id]
+    else {
+      if (Object.keys(n).length >= 4) { const drop = Object.keys(n).find(k => k !== 'base'); delete n[drop] }
+      const used = new Set(Object.values(n)); n[id] = id === 'base' ? 1 : [2, 3, 4, 5, 7, 8].find(c => !used.has(c))
+    }
+    setPick(n)
+  }
+  const colorOf = id => `var(--s${pick[id] || 1})`
+  if (!s.profile.birthday) return html`<${Empty} text="誕生日を設定すると、ストレステストができます。" action=${html`<button class="btn soft" onClick=${() => go('settings')}>設定へ</button>`} />`
+  return html`
+    <p class="sub" style="margin:4px 0 12px">「もし◯◯が起きたら」を、いまのキャッシュフローの前提にぶつけて、資産がどこまで耐えられるかを見ます（期待リターン一定・公的保障などは含めない保守的な試算）。</p>
+    <${Card} title="資産残高の推移（シナリオ比較）" sub="表の行をクリックして、グラフに出すシナリオを選ぶ（最大4つ）">
+      <${LineChart} height=${280} xFmt=${v => `${v}歳`} yFmt=${manTick} refX=${[{ x: ra, label: 'リタイア' }]}
+        series=${shown.map(r => ({ name: r.sc.name, color: colorOf(r.sc.id), dash: r.sc.id === 'base' ? '' : '', points: r.rows.map(x => ({ x: x.age, y: x.assets })) }))}
+        tipFmt=${x => html`<b>${x}歳</b>${shown.map(r => { const q = r.rows.find(y => y.age === x); return q ? html`<div><i class="ln" style=${{ background: colorOf(r.sc.id) }}></i>${r.sc.name}: ${man(q.assets)}</div>` : null })}`} />
+    <//>
+    <${Card} pad=${false} title="シナリオ別の結果">
+      <div class="tbl-wrap"><table class="tbl">
+        <thead><tr><th></th><th>シナリオ</th><th class="num">${ra}歳時点の資産</th><th class="num">基本との差</th><th class="num">最も少ないとき</th><th class="num">資産が尽きる年齢</th></tr></thead>
+        <tbody>${res.map(r => { const d = (r.atRetire ?? 0) - (base.atRetire ?? 0); return html`<tr class=${cls('click', pick[r.sc.id] && 'sel')} onClick=${() => toggle(r.sc.id)}>
+          <td>${pick[r.sc.id] ? html`<i class="sw ln" style=${{ background: colorOf(r.sc.id) }}></i>` : html`<i class="sw off"></i>`}</td>
+          <td><b>${r.sc.name}</b><small class="muted d-b">${r.sc.desc}</small></td>
+          <td class=${cls('num', r.atRetire < 0 && 'neg')}>${man(r.atRetire)}</td>
+          <td class=${cls('num', d < 0 && 'neg')}>${r.sc.id === 'base' ? '—' : man(d, { sign: true })}</td>
+          <td class=${cls('num', r.min < 0 && 'neg')}>${man(r.min)}<small class="muted">（${r.minAge}歳）</small></td>
+          <td class=${cls('num', r.dep && 'neg b')}>${r.dep ? `${r.dep}歳` : 'なし'}</td></tr>` })}</tbody>
+      </table></div>
+    <//>
+    <p class="hint">弱いシナリオが見つかったら、「リスク台帳」に対策と兆しを書き、必要なら「お金・CF」の前提（生活防衛資金・保障・働き方）を見直します。</p>`
+}

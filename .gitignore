@@ -1,0 +1,22 @@
+# テスト用の一時ファイル
+_test.html
+_mock-sb.js
+
+# Claude Code の個人設定（launch.json は共有してよい）
+.claude/settings.local.json
+
+# 秘密情報
+.env
+.env.*
+supabase/.temp/
+supabase/.branches/
+
+# Windows / OneDrive
+Thumbs.db
+desktop.ini
+*.lnk
+~$*
+
+# その他
+node_modules/
+.DS_Store
