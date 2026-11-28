@@ -11,6 +11,7 @@ const tsYm = v => { const d = new Date(v); return `${d.getFullYear()}-${String(d
 const n = v => (v == null || v === '' ? 0 : Number(v))
 
 // 月ごとの行：計画（ld_asset_months）と実績（ld_balances）を合わせる
+const SHORT = { invest: '運用', dc: 'DC', espp: '持株会' }
 export function useAssetRows(s, line) {
   return useMemo(() => {
     const set = finSettings(), map = set.bucket_map || {}
@@ -25,6 +26,7 @@ export function useAssetRows(s, line) {
     const buckets = lines.flatMap(l => LINES[l].buckets)
     const byYm = {}; for (const r of am) ((byYm[r.ym.slice(0, 7)] ||= {})[r.bucket] = r)
     let cumPlan = 0, cumAct = 0
+    const cumBy = {} // 線（運用・DC・持株会）ごとの累計拠出
     const rows = months.map((ym, i) => {
       const a = act[i], recs = byYm[ym] || {}
       const L = lines.map(l => recs[l]).filter(Boolean)
@@ -35,11 +37,25 @@ export function useAssetRows(s, line) {
       cumPlan += pc; cumAct += hasAc ? ac : pc
       const value = a.total == null ? null : buckets.reduce((x, b) => x + n(a[b]), 0)
       const anyBucket = a.total != null && buckets.some(b => a[b] != null)
-      const gainRec = L.some(r => r.gain != null) ? L.reduce((x, r) => x + n(r.gain), 0) : null
+      // 計画との差・含み益は線ごとに出して足す（計画や証券会社の含み益がある線だけ、その数字を使う）
+      let planVal = 0, planOk = true, gain = null, gainFromBroker = false, gainCalc = false
+      const planLines = []
+      for (const l of lines) {
+        const r = recs[l], bs = LINES[l].buckets
+        const lv = anyBucket && bs.some(b => a[b] != null) ? bs.reduce((x, b) => x + n(a[b]), 0) : null
+        const hasL = r && (r.contrib != null || r.bonus != null)
+        cumBy[l] = (cumBy[l] || 0) + (hasL ? n(r.contrib) + n(r.bonus) + n(r.incentive) : r ? n(r.plan_contrib) + n(r.plan_bonus) : 0)
+        if (r?.plan_value != null) { planLines.push(l); planVal += n(lv); if (lv == null) planOk = false }
+        const g = r?.gain != null ? n(r.gain) : lv != null ? lv - cumBy[l] : null
+        if (r?.gain != null) gainFromBroker = true; else if (g != null) gainCalc = true
+        if (g != null) gain = n(gain) + g
+      }
       return {
-        ym, by: Object.fromEntries(buckets.map(b => [b, a[b] ?? null])), value: anyBucket ? value : null, plan, diff: anyBucket && plan != null ? value - plan : null,
+        ym, by: Object.fromEntries(buckets.map(b => [b, a[b] ?? null])), value: anyBucket ? value : null, plan, diff: anyBucket && plan != null && planOk ? planVal - plan : null,
+        planScope: planLines.length < lines.length ? planLines.map(l => SHORT[l]).join('・') : '',
         contrib: hasAc ? ac : null, planContrib: pc || null, cumPlan, cumAct,
-        gainPlan: plan != null ? plan - cumPlan : null, gain: gainRec ?? (anyBucket ? value - cumAct : null), gainFromBroker: gainRec != null,
+        gainPlan: plan != null ? plan - cumPlan : null, gain: anyBucket ? gain : null, gainFromBroker,
+        gainNote: gainFromBroker ? (gainCalc ? '証券会社の数字＋残高 − 累計拠出' : '証券会社の数字') : '残高 − 累計拠出',
         dist: L.some(r => r.dist != null) ? L.reduce((x, r) => x + n(r.dist), 0) : null, distNet: L.some(r => r.dist_net != null) ? L.reduce((x, r) => x + n(r.dist_net), 0) : null,
         planDist: L.some(r => r.plan_dist != null) ? L.reduce((x, r) => x + n(r.plan_dist), 0) : null,
         shares: recs.espp?.shares ?? null, incentive: recs.espp?.incentive ?? null, recs,
@@ -82,9 +98,9 @@ export function Assets({ s }) {
       <button class="btn small ghost" onClick=${() => setMapOpen(true)}>科目の対応</button><button class="btn small ghost" onClick=${() => setPlanOpen(true)}>計画を作る</button></div>
     <div class="stats">
       <${Stat} label=${`資産（${lastAct ? ymLabel(lastAct.ym) + '末' : '—'}）`} value=${man1(lastAct?.value)} sub=${line === 'all' ? '運用＋DC＋持株会' : LINES[line].label} />
-      <${Stat} label="計画との差" value=${lastAct?.diff != null ? man1(lastAct.diff, { sign: true }) : '—'} good=${lastAct?.diff != null ? lastAct.diff >= 0 : null} delta=${lastAct?.diff != null ? (lastAct.diff >= 0 ? '計画以上' : '計画未満') : null} sub=${lastAct?.plan != null ? `計画 ${man1(lastAct.plan)}` : '計画が未登録'} />
+      <${Stat} label="計画との差" value=${lastAct?.diff != null ? man1(lastAct.diff, { sign: true }) : '—'} good=${lastAct?.diff != null ? lastAct.diff >= 0 : null} delta=${lastAct?.diff != null ? (lastAct.diff >= 0 ? '計画以上' : '計画未満') : null} sub=${lastAct?.plan != null ? `計画 ${man1(lastAct.plan)}${lastAct.planScope ? `（${lastAct.planScope}だけで比較）` : ''}` : '計画が未登録'} />
       <${Stat} label="累計の拠出" value=${man1(lastAct?.cumAct)} sub="毎月＋賞与＋奨励金" />
-      <${Stat} label="含み益" value=${man1(lastAct?.gain, { sign: true })} sub=${lastAct?.gainFromBroker ? '証券会社の数字' : '残高 − 累計拠出'} />
+      <${Stat} label="含み益" value=${man1(lastAct?.gain, { sign: true })} sub=${lastAct?.gainNote || '残高 − 累計拠出'} />
       <${Stat} label=${`${cur.slice(0, 4)}年の分配金・配当`} value=${man1(ytdDist)} sub="税引後（なければ税引前）" />
     </div>
     <div class="grid g-2-1">
