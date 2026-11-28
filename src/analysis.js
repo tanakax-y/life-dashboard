@@ -109,8 +109,10 @@ export function dimHoursPerWeek(s, actionMap = {}, nDays = 28) {
   for (const [k, m] of Object.entries(tot)) perWeek[k] = covered ? (m / 60) / covered * 7 : 0
   return { perWeek, covered }
 }
+// ショートカットは測っていない日・記録していない日を 0 で送ってくることがあるので、0 は「記録なし」として扱う（エクササイズの0分だけは本当の0）
+export const healthOk = h => Number(h.value) > 0 || (h.metric === 'exercise_min' && h.value !== '' && h.value != null && Number(h.value) === 0)
 export function avgSleep(s, health, nDays = 14) {
-  const hs = (health || []).filter(h => h.metric === 'sleep_hours' && daysBetween(keyToDate(h.day), new Date()) < nDays).map(h => Number(h.value))
+  const hs = (health || []).filter(h => h.metric === 'sleep_hours' && healthOk(h) && daysBetween(keyToDate(h.day), new Date()) < nDays).map(h => Number(h.value))
   if (hs.length >= 3) return { h: avg(hs), n: hs.length, src: 'ヘルスケア' }
   if (!s) return null
   const xs = []
@@ -118,7 +120,7 @@ export function avgSleep(s, health, nDays = 14) {
   return xs.length >= 3 ? { h: avg(xs), n: xs.length, src: 'LifeLog' } : null
 }
 export function healthAvg(health, metric, nDays = 14) {
-  const xs = (health || []).filter(h => h.metric === metric && daysBetween(keyToDate(h.day), new Date()) < nDays).map(h => Number(h.value))
+  const xs = (health || []).filter(h => h.metric === metric && healthOk(h) && daysBetween(keyToDate(h.day), new Date()) < nDays).map(h => Number(h.value))
   return xs.length ? { v: avg(xs), n: xs.length } : null
 }
 export function weekList(n, end = new Date()) {

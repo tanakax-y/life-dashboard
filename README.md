@@ -54,9 +54,14 @@
    ```
 2. LifeDashboard の 設定 → iPhone ヘルスケア連携 で「キーを発行」（キーは発行時に一度だけ表示）
 3. iPhone の「ショートカット」で毎朝のオートメーションを作り、ヘルスケアの値を
-   `POST https://aowozgaddvxfrmxvhdms.supabase.co/functions/v1/health-ingest`（ヘッダ `x-ingest-token`）に送る
-   本文の例：`{"date":"2026-11-27","metrics":{"steps":8123,"sleep_hours":6.8,"weight_kg":70.2}}`
+   `POST https://aowozgaddvxfrmxvhdms.supabase.co/functions/v1/health-ingest`（ヘッダ `x-ingest-token`）に送る。
+   作り方は [docs/iphone-shortcut.md](docs/iphone-shortcut.md)（実機ではまだ確かめていない）
+   本文の例：`{"date":"2026-11-27","metrics":{"steps":8123,"weight_kg":70.2,"diet_kcal":1850,"protein_g":78}}`
 4. CSV（`日付,指標,値`）を設定画面に貼って取り込むこともできます
+5. Google Health（旧 Fitbit）と あすけん は、それぞれのアプリからヘルスケアに書き込めば、同じショートカットで送れる。
+   食事の指標は `diet_kcal`・`protein_g`・`fat_g`・`carbs_g`・`fiber_g`（ログ分析 → ヘルスケア の「食事」に PFC バランスと推移）
+6. 値が 0 の日は「記録なし」として扱う（測っていない日・食事をつけていない日。エクササイズの0分だけは0として数える）。
+   受け口の `UNITS` にない指標は単位が空で保存されるが、画面の単位は `src/pages/log.js` の `METRICS` を使う
 
 ## 家計・資産の取り込み
 

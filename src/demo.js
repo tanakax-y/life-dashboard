@@ -301,6 +301,12 @@ function demoHealth(R) {
     out.push({ day, metric: 'resting_hr', value: Math.round(58 + R() * 8), unit: 'bpm', source: 'demo' })
     if (d % 2 === 0) out.push({ day, metric: 'weight_kg', value: Math.round(w * 10) / 10, unit: 'kg', source: 'demo' })
     out.push({ day, metric: 'active_kcal', value: Math.round(250 + R() * 350), unit: 'kcal', source: 'demo' })
+    // 食事（あすけん がヘルスケアに書き込んだ形）。つけ忘れの日もある
+    if (d <= 90 && R() > 0.15) {
+      const p = 60 + R() * 35, f = 50 + R() * 35, c = 220 + R() * 110
+      const meal = { protein_g: p, fat_g: f, carbs_g: c, fiber_g: 11 + R() * 9, diet_kcal: p * 4 + f * 9 + c * 4 }
+      for (const [metric, v] of Object.entries(meal)) out.push({ day, metric, value: Math.round(v * 10) / 10, unit: metric === 'diet_kcal' ? 'kcal' : 'g', source: 'demo' })
+    }
   }
   return out
 }
