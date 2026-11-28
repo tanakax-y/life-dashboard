@@ -134,10 +134,11 @@ function parseDelimited(text, d) {
   if (cur !== '' || row.length) { row.push(cur); rows.push(row) }
   return rows.map(r => r.map(t => ({ t: t.trim(), fill: '' })))
 }
-// Excel からコピーした範囲（タブ区切り）か CSV
-export function gridFromText(text) {
+// Excel からコピーした範囲（タブ区切り）か CSV。区切りは1行目（見出し）で決める：本文のコメントにタブが入っていても CSV のまま読む
+export function gridFromText(text, delim) {
   const s = String(text || '').replace(/^﻿/, '')
-  return parseDelimited(s, s.includes('\t') ? '\t' : ',')
+  if (!delim) { const first = s.split(/\r?\n/).find(l => l.trim()) || ''; delim = (first.match(/\t/g) || []).length >= (first.match(/,/g) || []).length && first.includes('\t') ? '\t' : ',' }
+  return parseDelimited(s, delim)
 }
 
 // .xlsx は SheetJS（公式 CDN）をそのときだけ読み込む

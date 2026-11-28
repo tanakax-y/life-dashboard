@@ -3,13 +3,18 @@ import { html, useState, useMemo, useEffect, todayKey, cls, uuid, fmtDate, round
 import { api, S, toast } from '../store.js'
 import { Modal, Pill } from '../ui.js'
 import { KINDS, STATUS, gridFromText, readWorkbook, detectLayout, defaultColumns, buildImport, ymText, md, passText } from '../learn.js'
-import { isStudyplusGrid, parseStudyplus, countStored, upsertStudyplus, SP_TYPES } from '../studyplus.js'
+import { sniffStudyplus, parseStudyplus, countStored, upsertStudyplus, SP_TYPES } from '../studyplus.js'
 
 // Excel の CSV は Shift_JIS のことが多い
+// Excel の「Unicode テキスト」は UTF-16
 async function fileText(f) {
-  const buf = await f.arrayBuffer()
+  const buf = await f.arrayBuffer(), b = new Uint8Array(buf.slice(0, 2))
+  if (b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(buf)
+  if (b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(buf)
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buf) } catch { return new TextDecoder('shift_jis').decode(buf) }
 }
+// 読み取れなかったときに、見出しらしい行を見せる（どこが違うか分かるように）
+const headPreview = grid => { const r = (grid || []).slice(0, 3).find(x => x.filter(c => c.t).length >= 2); return r ? r.map(c => c.t).filter(Boolean).slice(0, 12).join(' ｜ ') : '' }
 const pickSheet = names => names.find(n => /月次|月別|ロードマップ|計画|month|plan/i.test(n)) || names[0]
 
 export function ImportModal({ s, onClose }) {
@@ -30,7 +35,7 @@ export function ImportModal({ s, onClose }) {
     if (!f) return
     setErr(null); setBusy(true)
     try {
-      if (/\.(csv|tsv|txt)$/i.test(f.name)) { setWb(null); load(gridFromText(await fileText(f)), f.name) }
+      if (/\.(csv|tsv|txt)$/i.test(f.name)) { setWb(null); load(gridFromText(await fileText(f), /\.csv$/i.test(f.name) ? ',' : /\.tsv$/i.test(f.name) ? '\t' : undefined), f.name) }
       else { const w = await readWorkbook(await f.arrayBuffer()); const n = pickSheet(w.names); setWb(w); setSheet(n); load(w.grid(n), `${f.name}（${n}）`) }
     } catch (x) { console.error(x); setErr(`ファイルを読めませんでした（${x.message || x}）。Excel で範囲をコピーして、下に貼り付けることもできます`) }
     setBusy(false)
@@ -53,7 +58,8 @@ export function ImportModal({ s, onClose }) {
     } finally { setBusy(false) }
   }
 
-  if (grid && isStudyplusGrid(grid)) return html`<${StudyplusImport} grid=${grid} src=${src} onClose=${onClose} reset=${reset} />`
+  const spKind = grid ? sniffStudyplus(grid)?.kind : null
+  if (spKind === 'records') return html`<${StudyplusImport} grid=${grid} src=${src} onClose=${onClose} reset=${reset} />`
   const total = plan ? plan.entries.length + plan.memos.length + plan.subjects.length : 0
   return html`<${Modal} title="ロードマップに取り込む" wide onClose=${onClose} footer=${html`
     ${grid && html`<button class="btn ghost" onClick=${reset}>ファイルを選び直す</button>`}<span style="flex:1"></span>
@@ -68,7 +74,8 @@ export function ImportModal({ s, onClose }) {
       <div class="or"><span>または Excel で範囲をコピーして貼り付け</span></div>
       <textarea class="full-w" rows="6" value=${text} onInput=${e => setText(e.target.value)} placeholder=${'\tLife\t資格\tTOEIC\t語学\n2019\t3\t38歳\t\t3/10 #240:\t究極の英単語\n2019\t4\t\t\t4/14 #241: 645\t'}></textarea>
       <div class="row-end"><span style="flex:1"></span><button class="btn small" disabled=${!text.trim()} onClick=${() => { setErr(null); load(gridFromText(text), '貼り付け') }}>読み取る</button></div>
-      ${(err || layout?.error) && html`<p class="msg err">${err || layout.error}</p>`}` : html`
+      ${(err || layout?.error) && html`<p class="msg err">${err || (spKind === 'daily' ? 'これは Studyplus の「日別×教材の集計」の CSV です。1回ずつの記録が入った studyplus_records_all.csv（record_id の列があるもの）を選んでください' : layout.error)}</p>
+        ${!err && grid && html`<p class="hint">読み取った見出し（${src}）：<code>${headPreview(grid) || '（空）'}</code><br />Studyplus の CSV なら、見出しに record_id・日付・教材・時間（分）が必要です。</p>`}`}` : html`
       <div class="imp-head">
         <span><b>${src}</b>　${ymText(layout.rows[0].month)}〜${ymText(layout.rows[layout.rows.length - 1].month)}・${layout.rows.length}か月分</span>
         ${wb && wb.names.length > 1 && html`<select class="sel-s" value=${sheet} onChange=${e => onSheet(e.target.value)} aria-label="シート">${wb.names.map(n => html`<option value=${n} selected=${n === sheet}>${n}</option>`)}</select>`}

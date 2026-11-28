@@ -69,30 +69,41 @@ export const reloadStudyplus = () => { if (S.backend) load() }
 
 /* ---------- CSV（studyplus_records_all.csv）の読み取り ---------- */
 // 見出し：record_id, 日付, 開始時刻, 教材, 時間（分）, 量, 単位, 教材の種類, コメント, 教材コード, 記録日時（UTC）
+// 見出しは、空白・BOM・引用符を除き、全角かっこを半角に、小文字にしてから比べる（Excel やスプレッドシートで保存し直すと少し変わるため）
+export const normHead = t => String(t || '').replace(/[﻿​"'\s　]/g, '').replace(/（/g, '(').replace(/）/g, ')').replace(/＿/g, '_').toLowerCase()
 const COLS = {
-  record_id: /^record_?id$|^記録ID$/i, date: /^日付$|^date$/i, start_time: /^開始時刻$|^start_?time$/i, material_title: /^教材(名)?$|^material_?title$/i,
-  minutes: /^時間（分）$|^時間\(分\)$|^minutes$/i, amount: /^量$|^amount$/i, unit: /^単位$|^unit$/i, material_type: /^教材の種類$|^material_?type$/i,
-  comment: /^コメント$|^comment$/i, material_code: /^教材コード$|^material_?code$/i, recorded_at: /^記録日時|^recorded_?at$/i,
+  record_id: /^(record_?id|記録id|記録番号|id)$/, date: /^(日付|日にち|学習日|date)$/, start_time: /^(開始時刻|開始時間|開始|start_?time|time)$/,
+  material_title: /^(教材|教材名|material(_?title)?|title)$/, minutes: /^(時間\(分\)|学習時間\(分\)|分|minutes?|時間)$/, duration_sec: /^(duration_?sec|秒|時間\(秒\))$/,
+  amount: /^(量|学習量|amount)$/, unit: /^(単位|unit)$/, material_type: /^(教材の種類|種類|material_?type|type)$/,
+  comment: /^(コメント|メモ|comment)$/, material_code: /^(教材コード|material_?code|code)$/, recorded_at: /^(記録日時.*|recorded_?at.*)$/,
 }
-export function isStudyplusGrid(grid) {
-  const h = (grid?.[0] || []).map(c => c.t)
-  return h.some(t => COLS.record_id.test(t)) && h.some(t => COLS.date.test(t)) && h.some(t => COLS.material_title.test(t))
+const colIndex = row => { const h = row.map(c => normHead(c.t)); const idx = {}; for (const [k, re] of Object.entries(COLS)) idx[k] = h.findIndex(t => re.test(t)); return idx }
+// どんな CSV か：{ kind: 'records', hdr }（1回ずつの記録）／{ kind: 'daily' }（日別×教材の集計）／null
+export function sniffStudyplus(grid) {
+  for (let i = 0; i < Math.min(10, grid?.length || 0); i++) {
+    const x = colIndex(grid[i])
+    if (x.date < 0 || x.material_title < 0) continue
+    if (x.record_id >= 0 && (x.minutes >= 0 || x.duration_sec >= 0)) return { kind: 'records', hdr: i }
+    if (x.minutes >= 0 || x.duration_sec >= 0) return { kind: 'daily', hdr: i }
+  }
+  return null
 }
-const normDate = t => { const x = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(t || ''); return x ? `${x[1]}-${pad(+x[2])}-${pad(+x[3])}` : null }
+export const isStudyplusGrid = grid => sniffStudyplus(grid)?.kind === 'records'
+const normDate = t => { const x = /^(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})/.exec(t || ''); return x ? `${x[1]}-${pad(+x[2])}-${pad(+x[3])}` : null }
 const normTime = t => { const x = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(t || ''); return x ? `${pad(+x[1])}:${x[2]}:${x[3] || '00'}` : null }
 const normUtc = t => { const x = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(t || ''); return x ? `${x[1]}-${pad(+x[2])}-${pad(+x[3])}T${pad(+x[4])}:${x[5]}:${x[6] || '00'}Z` : null }
 // 記録の行（ld_studyplus_records の形）と、読めなかった行の数
 export function parseStudyplus(grid) {
-  const head = grid[0].map(c => c.t)
-  const idx = {}
-  for (const [k, re] of Object.entries(COLS)) idx[k] = head.findIndex(t => re.test(t))
+  const hdr = sniffStudyplus(grid)?.hdr ?? 0
+  const idx = colIndex(grid[hdr])
   const g = (row, k) => (idx[k] >= 0 ? (row[idx[k]]?.t ?? '').trim() : '')
   const rows = [], bad = []
   const seen = new Map()
-  for (let i = 1; i < grid.length; i++) {
+  for (let i = hdr + 1; i < grid.length; i++) {
     const row = grid[i]
     if (!row.some(c => c.t)) continue
-    const id = g(row, 'record_id'), date = normDate(g(row, 'date')), min = Number(g(row, 'minutes') || 0)
+    const id = g(row, 'record_id').replace(/[,\s]/g, ''), date = normDate(g(row, 'date'))
+    const min = idx.minutes >= 0 ? Number(g(row, 'minutes').replace(/,/g, '') || 0) : Number(g(row, 'duration_sec').replace(/,/g, '') || 0) / 60
     if (!/^\d+$/.test(id) || !date || isNaN(min)) { bad.push(i + 1); continue }
     const amt = g(row, 'amount')
     seen.set(id, {
