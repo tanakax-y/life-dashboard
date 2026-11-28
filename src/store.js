@@ -8,7 +8,14 @@ export const sb = createClient(SUPABASE_URL, SUPABASE_KEY)
 
 export const TABLES = ['ld_people', 'ld_events', 'ld_trips', 'ld_career', 'ld_skills', 'ld_list_items', 'ld_quotes', 'ld_risks', 'ld_goals', 'ld_wheel', 'ld_accounts', 'ld_balances', 'ld_cf_plans']
 const ORDER = { ld_people: 'position', ld_events: 'date', ld_trips: 'start_date', ld_career: 'start_date', ld_skills: 'position', ld_list_items: 'position', ld_quotes: 'created_at', ld_risks: 'created_at', ld_goals: 'position', ld_wheel: 'day', ld_accounts: 'position', ld_balances: 'as_of', ld_cf_plans: 'created_at' }
-const HAS_UPDATED = new Set(['ld_events', 'ld_trips', 'ld_list_items', 'ld_risks', 'ld_goals', 'ld_cf_plans'])
+const HAS_UPDATED = new Set(['ld_events', 'ld_trips', 'ld_list_items', 'ld_risks', 'ld_goals', 'ld_cf_plans', 'ld_fin_transactions', 'ld_fin_settings', 'ld_asset_months'])
+// 家計・資産の月次（行が多いので、お金の画面を開いたときに読む）
+export const FIN_TABLES = ['ld_fin_categories', 'ld_fin_transactions', 'ld_fin_settings', 'ld_asset_months']
+Object.assign(ORDER, { ld_fin_categories: 'position', ld_fin_transactions: 'date', ld_fin_settings: 'created_at', ld_asset_months: 'ym' })
+const TOKEN_KEY = { health_ingest_tokens: 'tokens', ld_fin_ingest_tokens: 'finTokens' }
+// 同じ形の行だけをまとめて送る（upsert で列がそろっていないと、無い列が null で上書きされるため）
+const byShape = rows => { const m = new Map(); for (const r of rows) { const k = Object.keys(r).sort().join(','); if (!m.has(k)) m.set(k, []); m.get(k).push(r) } return [...m.values()] }
+const chunks = (a, n = 500) => { const out = []; for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n)); return out }
 export const emptyProfile = () => ({ display_name: '', birthday: null, life_expectancy: 90, retire_age: 65, vision: '', mission: '', annual_theme: '', core_values: [], settings: {} })
 
 // Supabase は1回で最大1000行なので、ページを分けて全部取る
@@ -67,9 +74,19 @@ class Remote {
   async upsertHealth(rows) {
     const { error } = await sb.from('health_metrics_daily').upsert(rows.map(r => ({ ...r, user_id: this.userId, updated_at: nowIso() })), { onConflict: 'user_id,day,metric' }); if (error) throw error
   }
-  async listTokens() { const { data, error } = await sb.from('health_ingest_tokens').select('token_hash,label,created_at,last_used_at').order('created_at'); if (error) throw error; return data }
-  async addToken(token_hash, label) { const { error } = await sb.from('health_ingest_tokens').insert({ token_hash, label, user_id: this.userId }); if (error) throw error }
-  async removeToken(token_hash) { const { error } = await sb.from('health_ingest_tokens').delete().eq('token_hash', token_hash); if (error) throw error }
+  async listTokens(t = 'health_ingest_tokens') { const { data, error } = await sb.from(t).select('token_hash,label,created_at,last_used_at').order('created_at'); if (error) throw error; return data }
+  async addToken(token_hash, label, t = 'health_ingest_tokens') { const { error } = await sb.from(t).insert({ token_hash, label, user_id: this.userId }); if (error) throw error }
+  async removeToken(token_hash, t = 'health_ingest_tokens') { const { error } = await sb.from(t).delete().eq('token_hash', token_hash); if (error) throw error }
+  async loadFin() {
+    const lists = await Promise.all(FIN_TABLES.map(t => fetchAll(() => sb.from(t).select('*').order(ORDER[t]).order('id'))))
+    return Object.fromEntries(FIN_TABLES.map((t, i) => [t, lists[i]]))
+  }
+  async upsert(t, rows, onConflict, ignoreDuplicates = false) {
+    const stamp = HAS_UPDATED.has(t) ? { updated_at: nowIso() } : {}
+    for (const group of byShape(rows.map(({ created_at, ...r }) => ({ ...r, ...stamp, user_id: this.userId }))))
+      for (const part of chunks(group)) { const { error } = await sb.from(t).upsert(part, { onConflict, ignoreDuplicates }); if (error) throw error }
+  }
+  async removeMany(t, ids) { for (const part of chunks(ids, 200)) { const { error } = await sb.from(t).delete().in('id', part); if (error) throw error } }
 }
 
 /* ---------------- デモ（この端末の localStorage だけに保存） ---------------- */
@@ -91,6 +108,7 @@ class Local {
       d[t] = (d[t] || []).filter(r => r.id !== id)
       if (t === 'ld_accounts') d.ld_balances = d.ld_balances.filter(b => b.account_id !== id)
       if (t === 'ld_people') d.ld_events = d.ld_events.map(e => (e.person_id === id ? { ...e, person_id: null } : e))
+      if (t === 'ld_fin_categories') d.ld_fin_transactions = (d.ld_fin_transactions || []).map(x => (x.category_id === id ? { ...x, category_id: null } : x))
     })
   }
   async upsertBalances(rows) {
@@ -99,9 +117,20 @@ class Local {
   async lifelog(fromDate) { const d = await this.db(); const f = fromDate.toISOString(); const l = d.lifelog; return { ...l, logs: l.logs.filter(x => x.started_at >= f), memos: l.memos.filter(x => x.created_at >= f) } }
   async health(fromDate) { const d = await this.db(); const k = dayKey(fromDate); return d.health.filter(h => h.day >= k) }
   async upsertHealth(rows) { await this.write(d => { for (const r of rows) { const i = d.health.findIndex(h => h.day === r.day && h.metric === r.metric); if (i >= 0) d.health[i] = r; else d.health.push(r) } }) }
-  async listTokens() { const d = await this.db(); return d.tokens || [] }
-  async addToken(token_hash, label) { await this.write(d => { (d.tokens ||= []).push({ token_hash, label, created_at: nowIso(), last_used_at: null }) }) }
-  async removeToken(h) { await this.write(d => { d.tokens = (d.tokens || []).filter(t => t.token_hash !== h) }) }
+  async listTokens(t = 'health_ingest_tokens') { const d = await this.db(); return d[TOKEN_KEY[t]] || [] }
+  async addToken(token_hash, label, t = 'health_ingest_tokens') { await this.write(d => { (d[TOKEN_KEY[t]] ||= []).push({ token_hash, label, created_at: nowIso(), last_used_at: null }) }) }
+  async removeToken(h, t = 'health_ingest_tokens') { await this.write(d => { d[TOKEN_KEY[t]] = (d[TOKEN_KEY[t]] || []).filter(x => x.token_hash !== h) }) }
+  async loadFin() {
+    let d = await this.db()
+    // 家計の機能より前に作ったデモには家計のサンプルがないので、そこだけ足す
+    if (!d.ld_fin_categories) { const { buildFinDemo } = await import('./demo.js'); await this.write(x => Object.assign(x, buildFinDemo(x))); d = await this.db() }
+    return Object.fromEntries(FIN_TABLES.map(t => [t, d[t] || []]))
+  }
+  async upsert(t, rows, onConflict, ignoreDuplicates = false) {
+    const keys = onConflict.split(',').filter(k => k !== 'user_id')
+    await this.write(d => { const list = (d[t] ||= []); for (const r of rows) { const i = list.findIndex(x => keys.every(k => x[k] === r[k])); if (i >= 0) { if (!ignoreDuplicates) list[i] = { ...list[i], ...r } } else list.push({ created_at: nowIso(), ...r }) } })
+  }
+  async removeMany(t, ids) { const s = new Set(ids); await this.write(d => { d[t] = (d[t] || []).filter(r => !s.has(r.id)) }) }
 }
 export const resetDemo = () => localStorage.removeItem(DEMO_KEY)
 
@@ -111,7 +140,8 @@ export const S = {
   backend: null, ready: false, error: null, profile: emptyProfile(),
   lifelog: null, lifelogLoading: false, health: null, toast: null,
 }
-for (const t of TABLES) S[t] = []
+for (const t of [...TABLES, ...FIN_TABLES]) S[t] = []
+S.finReady = false; S.finLoading = false
 let ver = 0
 function emit() { ver++; listeners.forEach(f => f(ver)) }
 export function useStore() {
@@ -125,7 +155,9 @@ export function toast(msg, kind = 'info') { S.toast = { msg, kind, id: Math.rand
 const fail = e => { console.error(e); toast('保存に失敗しました: ' + (e?.message || e), 'error') }
 
 export async function start(backend) {
-  S.backend = backend; S.ready = false; S.error = null; S.lifelog = null; S.health = null; emit()
+  S.backend = backend; S.ready = false; S.error = null; S.lifelog = null; S.health = null
+  S.finReady = false; S.finLoading = false; S.finError = null; for (const t of FIN_TABLES) S[t] = []
+  emit()
   try {
     const d = await backend.loadAll()
     S.profile = { ...emptyProfile(), ...(d.profile || {}) }
@@ -162,6 +194,7 @@ export const api = {
     const prev = S[t]
     S[t] = S[t].filter(x => x.id !== id)
     if (t === 'ld_accounts') S.ld_balances = S.ld_balances.filter(b => b.account_id !== id)
+    if (t === 'ld_fin_categories') S.ld_fin_transactions = S.ld_fin_transactions.map(x => (x.category_id === id ? { ...x, category_id: null } : x))
     if (t === 'ld_people') S.ld_events = S.ld_events.map(e => (e.person_id === id ? { ...e, person_id: null } : e))
     emit()
     try { await S.backend.remove(t, id) } catch (e) { fail(e); S[t] = prev; emit() }
@@ -180,6 +213,46 @@ export const api = {
     try { await S.backend.upsertBalances(rows) } catch (e) { fail(e); S.ld_balances = before; emit() }
   },
   async upsertHealth(rows) { try { await S.backend.upsertHealth(rows); S.health = null; emit(); toast(`${rows.length}件を取り込みました`) } catch (e) { fail(e) } },
+  // まとめて追加・更新（onConflict の列が同じ行は上書き。ignore=true なら既存は残す）。成功したら true
+  async upsert(t, rows, onConflict, { ignore = false } = {}) {
+    if (!rows.length) return true
+    const keys = onConflict.split(',').filter(k => k !== 'user_id')
+    // キーが空（external_id のない手入力の行など）は重複とみなさない
+    const keyOf = r => (keys.every(k => r[k] != null && r[k] !== '') ? keys.map(k => r[k]).join('|') : null)
+    const before = S[t], idx = new Map()
+    before.forEach((r, i) => { const k = keyOf(r); if (k) idx.set(k, i) })
+    const next = [...before], send = []
+    for (const row of rows) {
+      const k = keyOf(row), i = k ? idx.get(k) : null
+      if (i != null) { if (ignore) continue; const r = { ...next[i], ...row, id: next[i].id }; next[i] = r; send.push({ ...row, id: r.id }) }
+      else { const r = { id: uuid(), created_at: nowIso(), ...row }; if (k) idx.set(k, next.length); next.push(r); send.push({ ...row, id: r.id }) }
+    }
+    S[t] = sortRows(t, next); emit()
+    try { await S.backend.upsert(t, send, onConflict, ignore); return true } catch (e) { fail(e); S[t] = before; emit(); return false }
+  },
+  async removeMany(t, ids) {
+    if (!ids.length) return
+    const prev = S[t], s = new Set(ids)
+    S[t] = S[t].filter(x => !s.has(x.id)); emit()
+    try { await S.backend.removeMany(t, ids) } catch (e) { fail(e); S[t] = prev; emit() }
+  },
+}
+
+// 家計・資産の月次は、お金の画面を開いたときに読み込む
+export async function ensureFin() {
+  if (S.finReady || !S.backend) return
+  if (S.finLoading) return S.finLoading
+  S.finLoading = (async () => {
+    try { const d = await S.backend.loadFin(); for (const t of FIN_TABLES) S[t] = d[t] || []; S.finReady = true; S.finError = null }
+    catch (e) { console.error(e); S.finError = e.message || String(e) }
+    S.finLoading = false; emit()
+  })()
+  return S.finLoading
+}
+export function useFin() {
+  const s = useStore()
+  useEffect(() => { if (s.ready && !s.finReady && !s.finLoading && !s.finError) ensureFin() }, [s.ready, s.finReady])
+  return s.finReady
 }
 
 // LifeLog とヘルスケアは必要になったときに 1年分を読み込む
