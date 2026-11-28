@@ -11,6 +11,7 @@ import { Library } from './pages/library.js'
 import { Money } from './pages/money.js'
 import { Risk } from './pages/risk.js'
 import { LogPage } from './pages/log.js'
+import { Learn } from './pages/learn.js'
 import { Settings } from './pages/settings.js'
 
 export const PAGES = [
@@ -19,6 +20,7 @@ export const PAGES = [
   { id: 'past', label: '振り返り・棚卸', icon: 'past', C: Past, group: '時間' },
   { id: 'vision', label: '夢・目標', icon: 'star', C: Vision, group: '自分' },
   { id: 'library', label: '本・心得・名言', icon: 'book', C: Library, group: '自分' },
+  { id: 'learn', label: '学び', icon: 'cap', C: Learn, group: '自分' },
   { id: 'money', label: 'お金・CF', icon: 'money', C: Money, group: 'ツイン' },
   { id: 'risk', label: 'リスク・DD', icon: 'shield', C: Risk, group: 'ツイン' },
   { id: 'log', label: 'ログ分析', icon: 'pulse', C: LogPage, group: 'ツイン' },

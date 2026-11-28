@@ -8,6 +8,7 @@ import { DIMS, guessDim } from '../analysis.js'
 import { PersonModal } from './common.js'
 import { toast } from '../store.js'
 import { METRICS } from './log.js'
+import { TABLES } from '../store.js'
 
 export function Settings({ sub }) {
   const s = useStore()
@@ -135,7 +136,7 @@ function DataSec({ s }) {
   const exportAll = async () => {
     await ensureFin() // 家計・資産の月次は、お金の画面を開くまで読んでいないことがある
     const out = { exported_at: new Date().toISOString(), profile: S.profile }
-    for (const t of ['ld_people', 'ld_events', 'ld_trips', 'ld_career', 'ld_skills', 'ld_list_items', 'ld_quotes', 'ld_risks', 'ld_goals', 'ld_wheel', 'ld_accounts', 'ld_balances', 'ld_cf_plans', ...FIN_TABLES]) out[t] = S[t]
+    for (const t of [...TABLES, ...FIN_TABLES]) out[t] = S[t]
     const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `lifedashboard-${todayKey()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }
