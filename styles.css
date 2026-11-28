@@ -710,5 +710,5 @@ textarea.full-w { width: 100%; }
 @media (max-width: 900px) {
 
   .form.f3 { grid-template-columns: 1fr; }
-  .mtx td.sticky-c { max-width: 120px; }
+  .mtx td.sticky-c { max-width: 150px; }
 }

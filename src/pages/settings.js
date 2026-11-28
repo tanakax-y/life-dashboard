@@ -1,6 +1,6 @@
 // 設定：プロフィール・家族・LifeLog 連携・ヘルスケア連携・データ
 import { html, useState, useEffect, useRef, ageAt, todayKey, fmtDate, cls, keyToDate, birthdayIssue, isExpected, BIRTHDAY_MIN, birthdayMax } from '../lib.js'
-import { useStore, api, S, useLifelog, SUPABASE_URL, reloadLifelog } from '../store.js'
+import { useStore, api, S, useLifelog, SUPABASE_URL, reloadLifelog, ensureFin, FIN_TABLES } from '../store.js'
 import { Card, PageHead, Empty, Pill, go } from '../ui.js'
 import { Icon } from '../icons.js'
 import { RELATIONS, schoolStage } from '../sim.js'
@@ -132,9 +132,10 @@ function HealthLink({ s }) {
 }
 
 function DataSec({ s }) {
-  const exportAll = () => {
+  const exportAll = async () => {
+    await ensureFin() // 家計・資産の月次は、お金の画面を開くまで読んでいないことがある
     const out = { exported_at: new Date().toISOString(), profile: S.profile }
-    for (const t of ['ld_people', 'ld_events', 'ld_trips', 'ld_career', 'ld_skills', 'ld_list_items', 'ld_quotes', 'ld_risks', 'ld_goals', 'ld_wheel', 'ld_accounts', 'ld_balances', 'ld_cf_plans']) out[t] = S[t]
+    for (const t of ['ld_people', 'ld_events', 'ld_trips', 'ld_career', 'ld_skills', 'ld_list_items', 'ld_quotes', 'ld_risks', 'ld_goals', 'ld_wheel', 'ld_accounts', 'ld_balances', 'ld_cf_plans', ...FIN_TABLES]) out[t] = S[t]
     const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `lifedashboard-${todayKey()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }

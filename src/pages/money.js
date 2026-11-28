@@ -89,13 +89,13 @@ function BalanceSheet({ s, sim }) {
       <//>
     </div>
     <${Card} title="科目" pad=${false} right=${html`<button class="btn small ghost" onClick=${() => setAcc({ kind: 'cash' })}><${Icon} name="plus" size="14" /> 科目</button><button class="btn small" onClick=${() => setRec(true)}>残高を記録</button>`}>
-      <table class="tbl">
+      <div class="tbl-wrap"><table class="tbl">
         <thead><tr><th>科目</th><th>種類</th><th class="num">最新残高</th><th>記録日</th><th>推移</th></tr></thead>
         <tbody>${accounts.map(a => { const hist = s.ld_balances.filter(b => b.account_id === a.id).map(b => Number(b.amount)); const neg = a.kind === 'loan' || a.kind === 'debt'; return html`<tr class="click" onClick=${() => setAcc(a)}>
           <td><i class="sw" style=${{ background: KIND_COLOR[a.kind] }}></i>${a.name}</td><td class="muted">${KIND_LABEL[a.kind]}</td>
           <td class=${cls('num', neg && 'neg')}>${lb[a.id] ? (neg ? '−' : '') + man(lb[a.id].amount) : '—'}</td><td class="muted">${lb[a.id] ? fmtDate(lb[a.id].as_of) : ''}</td>
           <td><${Spark} values=${hist.slice(-12)} color=${KIND_COLOR[a.kind]} width=${90} height=${24} /></td></tr>` })}</tbody>
-      </table>
+      </table></div>
     <//>
     <p class="hint">住宅ローンは「前提」の住居費として毎年の支出に入るため、シミュレーションの初期資産からは差し引いていません。</p>
     ${rec && html`<${RecordModal} s=${s} onClose=${() => setRec(false)} />`}

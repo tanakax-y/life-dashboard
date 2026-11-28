@@ -23,7 +23,7 @@
 | 振り返り・棚卸 | 振り返り年表（出来事・職歴・旅・LifeLog の月次）／旅の記録（世界地図・都道府県マップ・一覧。時期・誰と・感想・コメント・写真リンク）／人生曲線／キャリア棚卸（Will・Can・Must、棚卸の問い）／スキル |
 | 夢・目標 | ビジョン・価値観／ライフバランス（人生の輪）／目標（人生〜今期）／やりたいことリスト |
 | 本・心得・名言 | 読書記録（Google Books 検索）／自分の心得／名言集 |
-| お金・CF | バランスシート／キャッシュフロー（教育費・出来事の費用込み）／モンテカルロ（1,000通り）＋what-if／前提の編集 |
+| お金・CF | バランスシート／キャッシュフロー（教育費・出来事の費用込み）／モンテカルロ（1,000通り）＋what-if／前提の編集／家計（分類 × 年・月）／毎日の支出（1日の目標・日残・月残）／資産の計画と実績（NISA・一般・現金・DC・持株会）／取り込み（Excel・MoneyForward ME・SBI証券・Gmail） |
 | リスク・DD | ライフDD（自動所見と総合評価）／リスク台帳（ヒートマップ）／ストレステスト |
 | ログ分析 | LifeLog の時間・習慣・タスク・メモ、ヘルスケアの推移 |
 | 設定 | プロフィール・家族・LifeLog 連携（アクションの分類）・ヘルスケア連携・JSON 書き出し |
@@ -37,6 +37,9 @@
 - ヘルスケア：`health_metrics_daily`（1日×指標で1行）、`health_ingest_tokens`（取り込みキーのハッシュ）
 - どのテーブルも RLS で「自分の行だけ」。スキーマは [supabase/migrations](supabase/migrations) に写しあり
 - 金額の単位は**万円**
+- 家計：`ld_fin_categories`（分類。番号 0001 など）、`ld_fin_transactions`（明細。**円**で支出はマイナス。`external_id` で取り込みの重複を防ぐ。`item` は毎日の支出の項目）、`ld_fin_settings`（1日の目標・項目・自動分類ルール・科目の対応など。1人1行）
+- 資産の月次：`ld_asset_months`（計画・拠出・分配金など。**万円**。月末の残高は `ld_balances` に記録し、`ld_fin_settings.bucket_map` で科目を NISA・一般・現金・DC・持株会に対応づける）
+- Gmail 取り込み：`ld_fin_ingest_tokens`（キーのハッシュ）
 - 誕生日が1900年より前・1年より先（2121年のような打ち間違い）のときは画面に⚠を出し、その人を年齢・学年・教育費の計算から外す。出産予定日は1年先まで入れられる
 
 ## iPhone ヘルスケア連携
@@ -52,6 +55,27 @@
    本文の例：`{"date":"2026-11-27","metrics":{"steps":8123,"sleep_hours":6.8,"weight_kg":70.2}}`
 4. CSV（`日付,指標,値`）を設定画面に貼って取り込むこともできます
 
+## 家計・資産の取り込み
+
+- どれも**ブラウザの中で**ファイルを読み、確認してから「取り込む」を押したときだけ Supabase に書く（ファイルはどこにも送らない）
+- **Excel**（.xlsx。SheetJS を取り込みを開いたときだけ CDN から読む）：シートの形を推定する
+  - 支出（分類 × 月の横長の表）：年・月の見出し行と「1〜12」と並ぶ列から読む。月合計を各月1日の明細として入れる
+  - 毎日の支出（1行1日。DATE・Target・項目の列）：日残・月残・支出累計は計算し直すので読まない。初期設定では家計の集計に入れない（支出の表と二重にならないように）
+  - 資産（1行1か月。年・月・計画・積立・NISA/一般/現金・分配金…）：計画と拠出は `ld_asset_months`、月末残高は `ld_balances` に
+- **MoneyForward ME**：Web の「入出金 → CSV」。大項目／中項目を分類に対応づけ（覚えておく）、ID で重複を防ぐ。計算対象外・振替は集計に入れない
+- **SBI証券**：「ポートフォリオ」の CSV。預り区分（NISA・特定）ごとに評価額を合計し、その日の残高として記録。損益はその月の含み益（実績）に
+- いずれも個人向けの API がないため CSV。ID・パスワードは保存しない
+
+## Gmail のカード利用通知から自動で取り込む
+
+1. Edge Function `fin-ingest`（コードは `supabase/functions/fin-ingest`）。JWT 検証はオフで、キーは `x-ingest-token`（`ldf_` で始まる）。デプロイ：
+   ```
+   supabase functions deploy fin-ingest --no-verify-jwt
+   ```
+2. お金 → 取り込み → Gmail で「キーを発行」
+3. [tools/gmail-capture.gs](tools/gmail-capture.gs) を自分の Google アカウントの Apps Script に貼り、スクリプト プロパティに `INGEST_URL`・`INGEST_TOKEN` を入れる。`dryRun` で読み取りを確認 → `backfill`（過去60日）→ `install`（30分ごと）
+4. 送るのは日付・金額・店名・カード名だけ。同じメールは `external_id`（メールの ID）で二重にならない。分類は「毎日の支出 → 目標・項目・自動分類」の店名ルールでつく
+
 ## ファイル構成
 
 ```
@@ -65,6 +89,8 @@ src/
   charts.js      依存なしの SVG チャート
   ui.js / icons.js / quotes.js / demo.js
   pages/         各画面
+  fin.js         家計・資産の集計と取り込み（MoneyForward・SBI証券・Excel の読み取り）
+tools/gmail-capture.gs  Gmail のカード利用通知を読む Apps Script（自分の Google アカウントで動かす）
 supabase/        マイグレーションの写し・Edge Function
 docs/IDEAS.md    コンテンツのアイデア集
 ```
