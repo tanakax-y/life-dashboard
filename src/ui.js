@@ -56,24 +56,36 @@ export function Modal({ title, onClose, children, footer, wide }) {
 }
 
 /* ---------- 汎用フォーム ----------
-   fields: [{ key, label, type, options, placeholder, hint, min, max, step, unit, full, show(v) }] */
+   fields: [{ key, label, type, options, placeholder, hint, min, max, step, unit, full, show(v), check(value, all) → エラー文 }]
+   type: 'custom' は render(value, set, all) で自前の入力欄を描く */
 export function FormModal({ title, fields, value = {}, onSave, onDelete, onClose, wide, extra, saveLabel = '保存' }) {
   const [v, setV] = useState(() => ({ ...value }))
   const set = (k, x) => setV(o => ({ ...o, [k]: x }))
-  const submit = e => { e?.preventDefault(); const out = {}; for (const f of fields) if (f.key && f.type !== 'info') out[f.key] = normalize(f, v[f.key]); onSave(out, v); onClose() }
+  const visible = fields.filter(f => !f.show || f.show(v))
+  const errs = {}
+  for (const f of visible) { const m = f.check?.(v[f.key], v); if (m) errs[f.key] = m }
+  const blocked = Object.keys(errs).length > 0
+  const submit = e => {
+    e?.preventDefault()
+    if (blocked) return
+    const out = {}; for (const f of fields) if (f.key && f.type !== 'info') out[f.key] = normalize(f, v[f.key]); onSave(out, v); onClose()
+  }
   return html`<${Modal} title=${title} onClose=${onClose} wide=${wide} footer=${html`
     ${onDelete && html`<button class="btn danger ghost" onClick=${() => { if (confirm('削除しますか？')) { onDelete(); onClose() } }}>削除</button>`}
     <span style="flex:1"></span>
+    ${blocked && html`<span class="err small">入力を確認してください</span>`}
     <button class="btn ghost" onClick=${onClose}>キャンセル</button>
-    <button class="btn" onClick=${submit}>${saveLabel}</button>`}>
+    <button class="btn" disabled=${blocked} onClick=${submit}>${saveLabel}</button>`}>
     <form class="form" onSubmit=${submit}>
-      ${fields.filter(f => !f.show || f.show(v)).map(f => html`<${FieldInput} f=${f} v=${v[f.key]} set=${x => set(f.key, x)} all=${v} />`)}
+      ${visible.map(f => html`<${FieldInput} f=${f} v=${v[f.key]} set=${x => set(f.key, x)} all=${v} err=${errs[f.key]} />`)}
       ${extra && extra(v, set)}
       <button type="submit" hidden></button>
     </form>
   <//>`
 }
 function normalize(f, x) {
+  if (f.type === 'custom') return x
+  if (f.type === 'stars') return x == null || x === '' ? null : Number(x)
   if (f.type === 'number' || f.type === 'range') return x === '' || x == null ? (f.nullable === false ? 0 : null) : Number(x)
   if (f.type === 'date') return x || null
   if (f.type === 'tags') return Array.isArray(x) ? x : String(x || '').split(/[,、，\n]/).map(s => s.trim()).filter(Boolean)
@@ -82,10 +94,11 @@ function normalize(f, x) {
   if (f.type === 'select' && f.nullable) return x === '' ? null : x
   return x ?? ''
 }
-export function FieldInput({ f, v, set, all }) {
+export function FieldInput({ f, v, set, all, err }) {
   const id = 'f_' + f.key
   let input
   switch (f.type) {
+    case 'custom': input = f.render(v, set, all); break
     case 'textarea': input = html`<textarea id=${id} rows=${f.rows || 3} value=${v ?? ''} placeholder=${f.placeholder} onInput=${e => set(e.target.value)}></textarea>`; break
     case 'select': input = html`<select id=${id} value=${v ?? ''} onChange=${e => set(e.target.value)}>${(typeof f.options === 'function' ? f.options(all) : f.options).map(([k, l]) => html`<option value=${k ?? ''} selected=${String(v ?? '') === String(k ?? '')}>${l}</option>`)}</select>`; break
     case 'range': input = html`<div class="range"><input id=${id} type="range" min=${f.min ?? 0} max=${f.max ?? 10} step=${f.step || 1} value=${v ?? ((f.min ?? 0) < 0 ? 0 : f.min ?? 0)} onInput=${e => set(Number(e.target.value))} /><b>${v ?? '—'}${f.unit || ''}</b></div>`; break
@@ -96,9 +109,10 @@ export function FieldInput({ f, v, set, all }) {
     case 'info': input = html`<div class="hint">${f.text}</div>`; break
     default: input = html`<div class="inp-u"><input id=${id} type=${f.type || 'text'} value=${v ?? ''} min=${f.min} max=${f.max} step=${f.step} placeholder=${f.placeholder} inputmode=${f.type === 'number' ? 'decimal' : undefined} onInput=${e => set(e.target.value)} />${f.unit && html`<span>${f.unit}</span>`}</div>`
   }
-  return html`<div class=${cls('field', f.full && 'full', f.half && 'half')}>
+  return html`<div class=${cls('field', f.full && 'full', f.half && 'half', err && 'has-err')}>
     ${f.label && html`<label for=${id}>${f.label}</label>`}
     ${input}
+    ${err && html`<div class="hint err" role="alert">⚠ ${err}</div>`}
     ${f.hint && html`<div class="hint">${f.hint}</div>`}
   </div>`
 }

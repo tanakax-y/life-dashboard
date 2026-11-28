@@ -1,5 +1,5 @@
 // LifeLog の集計・「デジタルツイン」スコア・ライフDD（自動で見つかるリスクの所見）
-import { dayKey, keyToDate, addDays, startOfWeek, startOfDay, avg, sum, clamp, round, ageAt, todayKey, daysBetween } from './lib.js'
+import { dayKey, keyToDate, addDays, startOfWeek, startOfDay, avg, sum, clamp, round, ageAt, todayKey, daysBetween, birthdayIssue } from './lib.js'
 import { financialAssets, latestBalances } from './sim.js'
 
 /* ================= LifeLog のアクションを「次元」に分類 ================= */
@@ -273,7 +273,7 @@ export function ddFindings({ S, sum: s, health, sim }) {
   const steps = healthAvg(health, 'steps')
   if (steps && steps.v < 5000) add('mid', '健康', '歩数が少ない', `平均 ${Math.round(steps.v).toLocaleString()}歩/日（${steps.n}日）`, '')
   // ---- 家族・人 ----
-  for (const x of S.ld_people.filter(x => x.relation === 'parent')) {
+  for (const x of S.ld_people.filter(x => x.relation === 'parent' && !birthdayIssue(x.birthday))) {
     const a = ageAt(x.birthday)
     if (a != null && a >= 75) add('mid', '家族', `${x.name}の介護・見守り`, `${x.name}は${a}歳`, '介護が始まったときの役割分担・費用・住まいを家族で話しておく')
   }

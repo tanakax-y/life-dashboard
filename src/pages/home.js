@@ -7,7 +7,8 @@ import { Radar, Meter, Spark, Donut } from '../charts.js'
 import { QUOTES, quoteOfDay, QUOTE_CATS } from '../quotes.js'
 import { autoMilestones, EVENT_CATS } from '../sim.js'
 import { twinScores, ddFindings, SEV, dimHoursPerWeek, avgSleep, weekList, DIMS, dimOf, overallRating } from '../analysis.js'
-import { useSim, useLogSummary } from '../derived.js'
+import { useSim, useLogSummary, tripEvents } from '../derived.js'
+import { PeopleIssues } from './common.js'
 
 export function Home() {
   const s = useStore()
@@ -23,6 +24,7 @@ export function Home() {
 
   return html`<div class="page">
     <${Hero} s=${s} age=${age} />
+    <${PeopleIssues} s=${s} />
     ${needSetup && html`<div class="card setup"><div><b>はじめに：プロフィールと家族を登録しましょう</b><p class="sub">誕生日・家族・退職予定を入れると、未来年表・人生の残り時間・キャッシュフローが自動で組み上がります。</p></div><button class="btn" onClick=${() => go('settings')}>設定を開く</button></div>`}
     <div class="grid g-home">
       <${QuoteCard} s=${s} />
@@ -127,8 +129,9 @@ function Countdown({ s }) {
   const today = todayKey()
   const list = useMemo(() => {
     const auto = autoMilestones(s.profile, s.ld_people)
-    return [...s.ld_events, ...auto].filter(e => e.date >= today).sort((a, b) => (a.date > b.date ? 1 : -1)).slice(0, 6)
-  }, [s.ld_events, s.profile, s.ld_people])
+    const trips = tripEvents(s.ld_trips).filter(e => e.trip.status === 'plan')
+    return [...s.ld_events, ...auto, ...trips].filter(e => e.date >= today).sort((a, b) => (a.date > b.date ? 1 : -1)).slice(0, 6)
+  }, [s.ld_events, s.profile, s.ld_people, s.ld_trips])
   return html`<${Card} title="カウントダウン" right=${html`<button class="link" onClick=${() => go('future', 'countdown')}>未来年表へ</button>`}>
     ${!list.length ? html`<${Empty} icon="⏳" text="未来の予定・夢の時期を登録すると、ここに「あと何日」が出ます。" />` : html`<ul class="cd">
       ${list.map(e => { const d = daysBetween(new Date(), keyToDate(e.date)); const person = s.ld_people.find(x => x.id === e.person_id); return html`<li>

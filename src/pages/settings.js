@@ -1,5 +1,5 @@
 // 設定：プロフィール・家族・LifeLog 連携・ヘルスケア連携・データ
-import { html, useState, useEffect, useRef, ageAt, todayKey, fmtDate, cls, keyToDate } from '../lib.js'
+import { html, useState, useEffect, useRef, ageAt, todayKey, fmtDate, cls, keyToDate, birthdayIssue, isExpected, BIRTHDAY_MIN, birthdayMax } from '../lib.js'
 import { useStore, api, S, useLifelog, SUPABASE_URL, reloadLifelog } from '../store.js'
 import { Card, PageHead, Empty, Pill, go } from '../ui.js'
 import { Icon } from '../icons.js'
@@ -26,16 +26,28 @@ function Profile({ s }) {
   const p = s.profile
   const [v, setV] = useState({ display_name: p.display_name, birthday: p.birthday || '', life_expectancy: p.life_expectancy, retire_age: p.retire_age })
   const dirty = v.display_name !== p.display_name || (v.birthday || null) !== (p.birthday || null) || Number(v.life_expectancy) !== p.life_expectancy || Number(v.retire_age) !== p.retire_age
-  const save = () => api.saveProfile({ display_name: v.display_name, birthday: v.birthday || null, life_expectancy: Number(v.life_expectancy) || 90, retire_age: Number(v.retire_age) || 65 })
+  // 自分の誕生日は「まだ生まれていない」もありえないので、今日より先もエラーにする
+  const bErr = v.birthday ? (birthdayIssue(v.birthday) || (v.birthday > todayKey() ? '今日より先の日付になっています' : null)) : null
+  const save = () => { if (bErr) return; api.saveProfile({ display_name: v.display_name, birthday: v.birthday || null, life_expectancy: Number(v.life_expectancy) || 90, retire_age: Number(v.retire_age) || 65 }) }
   return html`<${Card} title="プロフィール" id="set-profile">
     <div class="form">
       <div class="field"><label>呼び名</label><input value=${v.display_name} onInput=${e => setV({ ...v, display_name: e.target.value })} placeholder="ホームのあいさつに使います" /></div>
-      <div class="field"><label>誕生日</label><input type="date" value=${v.birthday} onInput=${e => setV({ ...v, birthday: e.target.value })} />${v.birthday && html`<div class="hint">いま ${ageAt(v.birthday)}歳</div>`}</div>
+      <div class=${cls('field', bErr && 'has-err')}><label>誕生日</label><input type="date" min=${BIRTHDAY_MIN} max=${todayKey()} value=${v.birthday} onInput=${e => setV({ ...v, birthday: e.target.value })} />${bErr ? html`<div class="hint err" role="alert">⚠ ${bErr}</div>` : v.birthday && html`<div class="hint">いま ${ageAt(v.birthday)}歳</div>`}</div>
       <div class="field"><label>想定寿命（人生カレンダー・残り時間）</label><div class="inp-u"><input type="number" min="50" max="120" value=${v.life_expectancy} onInput=${e => setV({ ...v, life_expectancy: e.target.value })} /><span>歳</span></div></div>
       <div class="field"><label>リタイア予定</label><div class="inp-u"><input type="number" min="40" max="90" value=${v.retire_age} onInput=${e => setV({ ...v, retire_age: e.target.value })} /><span>歳</span></div></div>
     </div>
-    <div class="row-end"><span style="flex:1"></span><button class="btn" disabled=${!dirty} onClick=${save}>保存</button></div>
+    <div class="row-end"><span style="flex:1"></span><button class="btn" disabled=${!dirty || !!bErr} onClick=${save}>保存</button></div>
   <//>`
+}
+
+// 家族の一覧の1行（年齢・学年。誕生日の入力ミスは赤で知らせる）
+function personLine(x) {
+  const rel = RELATIONS[x.relation]
+  if (!x.birthday) return html`${rel}・誕生日未登録`
+  const bad = birthdayIssue(x.birthday)
+  if (bad) return html`${rel}・<span class="err">⚠ 誕生日が${bad}</span>`
+  if (isExpected(x.birthday)) return html`${rel}・${fmtDate(x.birthday)} 誕生予定`
+  return html`${rel}・${fmtDate(x.birthday)}生まれ・${ageAt(x.birthday)}歳${x.relation === 'child' ? `・${schoolStage(x.birthday, new Date().getFullYear()).label}` : ''}`
 }
 
 function People({ s }) {
@@ -43,7 +55,7 @@ function People({ s }) {
   return html`<${Card} title="家族・大切な人" id="set-people" sub="未来年表の年齢・学年、教育費、「あと何回会えるか」に使います" right=${html`<button class="btn small soft" onClick=${() => setEdit({ relation: 'child', color: '#eb6834' })}><${Icon} name="plus" size="14" /> 追加</button>`}>
     ${!s.ld_people.length ? html`<${Empty} icon="👪" text="パートナー・子ども・親などを登録しましょう。" />` : html`<ul class="people">${s.ld_people.map(x => html`<li onClick=${() => setEdit(x)}>
       <span class="dot big" style=${{ background: x.color }}></span>
-      <div><b>${x.name}</b><small class="muted">${RELATIONS[x.relation]}${x.birthday ? `・${fmtDate(x.birthday)}生まれ・${ageAt(x.birthday)}歳` : '・誕生日未登録'}${x.relation === 'child' && x.birthday ? `・${schoolStage(x.birthday, new Date().getFullYear()).label}` : ''}</small></div>
+      <div><b>${x.name}</b><small class="muted">${personLine(x)}</small></div>
       <${Icon} name="edit" size="16" /></li>`)}</ul>`}
     ${edit && html`<${PersonModal} value=${edit} onClose=${() => setEdit(null)} />`}
   <//>`
@@ -122,7 +134,7 @@ function HealthLink({ s }) {
 function DataSec({ s }) {
   const exportAll = () => {
     const out = { exported_at: new Date().toISOString(), profile: S.profile }
-    for (const t of ['ld_people', 'ld_events', 'ld_career', 'ld_skills', 'ld_list_items', 'ld_quotes', 'ld_risks', 'ld_goals', 'ld_wheel', 'ld_accounts', 'ld_balances', 'ld_cf_plans']) out[t] = S[t]
+    for (const t of ['ld_people', 'ld_events', 'ld_trips', 'ld_career', 'ld_skills', 'ld_list_items', 'ld_quotes', 'ld_risks', 'ld_goals', 'ld_wheel', 'ld_accounts', 'ld_balances', 'ld_cf_plans']) out[t] = S[t]
     const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `lifedashboard-${todayKey()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }

@@ -125,8 +125,26 @@ export function buildDemo() {
   plan.expenses[0].amount = 300; plan.oneoffs[0].amount = 1800
   plan.returnMean = 4
 
+  // 旅の記録（架空）
+  const fam = [P.partner.id, P.c1.id, P.c2.id]
+  const pl = (name, country, lat, lng, pref = null) => ({ name, country, pref, lat, lng })
+  const trip = (status, title, start, end, places, extra = {}) => ({ id: id(), status, title, start_date: start, end_date: end, date_precision: 'day', places, people_ids: [], companions: '', kind: 'family', rating: null, impression: '', note: '', cost: null, photo_url: '', ...extra })
+  const trips = [
+    trip('done', 'ヨーロッパ周遊（パリ・ローマ）', `${ago(26)}-09-12`, `${ago(26)}-09-20`, [pl('パリ', 'FR', 48.8566, 2.3522), pl('ローマ', 'IT', 41.9028, 12.4964)], { kind: 'friends', companions: '大学の友人2人', rating: 5, impression: 'ルーブルで一日中歩き回った。ローマのトレビの泉でまた来ると誓った。', note: '次は美術館の予約を先に取る' }),
+    trip('done', '新婚旅行 ハワイ', `${ago(31)}-06-10`, `${ago(31)}-06-16`, [pl('ホノルル', 'US', 21.3069, -157.8583)], { kind: 'partner', people_ids: [P.partner.id], rating: 5, impression: 'ダイヤモンドヘッドの朝日。ふたりで将来の話をたくさんした。', cost: 70 }),
+    trip('done', '台北 弾丸旅行', `${Y - 5}-03-18`, `${Y - 5}-03-20`, [pl('台北', 'TW', 25.033, 121.5654)], { kind: 'partner', people_ids: [P.partner.id], rating: 4, impression: '夜市の小籠包。近いのに異国感がすごい。' }),
+    trip('done', '京都 紅葉めぐり', `${Y - 3}-11-22`, `${Y - 3}-11-24`, [pl('京都市', 'JP', 35.0116, 135.7681, '26')], { people_ids: fam, rating: 4, impression: '東福寺の紅葉。長女がお寺にハマった。', note: '朝7時台に行くと空いている' }),
+    trip('done', '北海道 夏旅', `${Y - 2}-08-05`, `${Y - 2}-08-09`, [pl('札幌市', 'JP', 43.0618, 141.3545, '01'), pl('富良野市', 'JP', 43.342, 142.3832, '01')], { people_ids: fam, rating: 5, impression: 'ラベンダー畑と、牧場のソフトクリーム。家族の写真がいちばん多い旅。', cost: 45 }),
+    trip('done', '箱根 温泉', `${Y - 1}-01-03`, `${Y - 1}-01-04`, [pl('箱根町', 'JP', 35.2324, 139.1069, '14')], { people_ids: [...fam, P.f.id, P.m.id], kind: 'family', rating: 4, impression: '両親と3世代で。父が孫と将棋をしていた。' }),
+    trip('done', '沖縄 那覇・石垣島', `${Y - 1}-07-24`, `${Y - 1}-07-28`, [pl('那覇市', 'JP', 26.2124, 127.6809, '47'), pl('石垣島', 'JP', 24.471, 124.2385, '47')], { people_ids: fam, rating: 5, impression: '長男が初めてシュノーケル。海の色が忘れられない。', note: '日焼け止めは多めに' }),
+    trip('done', '大阪 出張', `${Y - 1}-10-15`, `${Y - 1}-10-16`, [pl('大阪市', 'JP', 34.6937, 135.5023, '27')], { kind: 'work', rating: 3 }),
+    trip('plan', '家族でシンガポール', `${Y + 1}-03-25`, `${Y + 1}-03-30`, [pl('シンガポール', 'SG', 1.3521, 103.8198)], { people_ids: fam, cost: 80, impression: 'マーライオンとナイトサファリ。子どもたちの初めての海外。' }),
+    trip('wish', 'アイスランドでオーロラ', null, null, [pl('レイキャビク', 'IS', 64.1466, -21.9426)], { kind: 'partner', impression: '50歳の記念に。' }),
+    trip('wish', '屋久島 縄文杉', null, null, [pl('屋久島', 'JP', 30.3581, 130.5281, '46')], { kind: 'family', impression: '子どもが中学生になったら一緒に歩きたい。' }),
+  ]
+
   return {
-    profile, ld_people: people, ld_events: events, ld_career: career, ld_skills: skills, ld_list_items: lists, ld_quotes: quotes,
+    profile, ld_people: people, ld_trips: trips, ld_events: events, ld_career: career, ld_skills: skills, ld_list_items: lists, ld_quotes: quotes,
     ld_risks: risks, ld_goals: goals, ld_wheel: wheel, ld_accounts: accounts, ld_balances: balances,
     ld_cf_plans: [{ id: id(), name: '基本プラン', params: plan, is_default: true }],
     lifelog: demoLifelog(R), health: demoHealth(R), tokens: [],

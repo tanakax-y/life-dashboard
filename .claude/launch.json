@@ -6,6 +6,12 @@
       "runtimeExecutable": "powershell",
       "runtimeArgs": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "D:/OneDrive/Project/LifeDashboard/server.ps1"],
       "port": 5177
+    },
+    {
+      "name": "life-dashboard-test",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "D:/OneDrive/Project/LifeDashboard/server.ps1", "-Port", "5179"],
+      "port": 5179
     }
   ]
 }

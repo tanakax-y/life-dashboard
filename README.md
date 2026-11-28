@@ -19,8 +19,8 @@
 | 画面 | 中身 |
 |---|---|
 | ホーム | 今日の言葉・今日の心得・人生の現在地・デジタルツイン（6面）・カウントダウン・今週の自分・お金の見通し・気をつけたいこと・目標・やりたいこと |
-| 未来年表 | 自分と家族の年齢・学年・出来事・年間収支・年末資産を年ごとに／カウントダウンと準備リスト／人生カレンダー・残り時間 |
-| 振り返り・棚卸 | 振り返り年表（出来事・職歴・LifeLog の月次）／人生曲線／キャリア棚卸（Will・Can・Must、棚卸の問い）／スキル |
+| 未来年表 | 自分と家族の年齢・学年・出来事・職歴・旅・年間収支・年末資産を年ごとに（過去の年も：なし〜生まれてから。過去の年末資産は記録した残高）／カウントダウンと準備リスト／人生カレンダー・残り時間 |
+| 振り返り・棚卸 | 振り返り年表（出来事・職歴・旅・LifeLog の月次）／旅の記録（世界地図・都道府県マップ・一覧。時期・誰と・感想・コメント・写真リンク）／人生曲線／キャリア棚卸（Will・Can・Must、棚卸の問い）／スキル |
 | 夢・目標 | ビジョン・価値観／ライフバランス（人生の輪）／目標（人生〜今期）／やりたいことリスト |
 | 本・心得・名言 | 読書記録（Google Books 検索）／自分の心得／名言集 |
 | お金・CF | バランスシート／キャッシュフロー（教育費・出来事の費用込み）／モンテカルロ（1,000通り）＋what-if／前提の編集 |
@@ -32,11 +32,12 @@
 
 ## データ（Supabase）
 
-- LifeDashboard のテーブルは `ld_` プレフィックス（`ld_profile`, `ld_people`, `ld_events`, `ld_career`, `ld_skills`, `ld_list_items`, `ld_quotes`, `ld_risks`, `ld_goals`, `ld_wheel`, `ld_accounts`, `ld_balances`, `ld_cf_plans`）
+- LifeDashboard のテーブルは `ld_` プレフィックス（`ld_profile`, `ld_people`, `ld_events`, `ld_trips`, `ld_career`, `ld_skills`, `ld_list_items`, `ld_quotes`, `ld_risks`, `ld_goals`, `ld_wheel`, `ld_accounts`, `ld_balances`, `ld_cf_plans`）
 - LifeLog のテーブル（`tb_`）は**読むだけ**：`tb_actions`, `tb_logs`, `tb_daily_items`, `tb_daily_values`, `tb_items`, `tb_memos`
 - ヘルスケア：`health_metrics_daily`（1日×指標で1行）、`health_ingest_tokens`（取り込みキーのハッシュ）
 - どのテーブルも RLS で「自分の行だけ」。スキーマは [supabase/migrations](supabase/migrations) に写しあり
 - 金額の単位は**万円**
+- 誕生日が1900年より前・1年より先（2121年のような打ち間違い）のときは画面に⚠を出し、その人を年齢・学年・教育費の計算から外す。出産予定日は1年先まで入れられる
 
 ## iPhone ヘルスケア連携
 
@@ -69,6 +70,8 @@ docs/IDEAS.md    コンテンツのアイデア集
 ```
 
 ## メモ
+
+- 旅の記録の地図データ（world-atlas・jpn-atlas）と d3-geo は、旅の記録を開いたときだけ CDN から読み込む。地名検索は OpenStreetMap の Nominatim（つながらないときは Open-Meteo）に、検索ボタンを押したときだけ問い合わせる
 
 - お金の画面は自分の数字で将来を試算するための道具で、特定の金融商品や投資判断をすすめるものではありません
 - 教育費の目安は文部科学省「子供の学習費調査」などをもとにした概算です。前提の画面で進路を選べます

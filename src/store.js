@@ -6,9 +6,9 @@ export const SUPABASE_URL = 'https://aowozgaddvxfrmxvhdms.supabase.co'
 export const SUPABASE_KEY = 'sb_publishable_UoEj1KjRpaoCH1f__MplAw_Yd6NOY0L'
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY)
 
-export const TABLES = ['ld_people', 'ld_events', 'ld_career', 'ld_skills', 'ld_list_items', 'ld_quotes', 'ld_risks', 'ld_goals', 'ld_wheel', 'ld_accounts', 'ld_balances', 'ld_cf_plans']
-const ORDER = { ld_people: 'position', ld_events: 'date', ld_career: 'start_date', ld_skills: 'position', ld_list_items: 'position', ld_quotes: 'created_at', ld_risks: 'created_at', ld_goals: 'position', ld_wheel: 'day', ld_accounts: 'position', ld_balances: 'as_of', ld_cf_plans: 'created_at' }
-const HAS_UPDATED = new Set(['ld_events', 'ld_list_items', 'ld_risks', 'ld_goals', 'ld_cf_plans'])
+export const TABLES = ['ld_people', 'ld_events', 'ld_trips', 'ld_career', 'ld_skills', 'ld_list_items', 'ld_quotes', 'ld_risks', 'ld_goals', 'ld_wheel', 'ld_accounts', 'ld_balances', 'ld_cf_plans']
+const ORDER = { ld_people: 'position', ld_events: 'date', ld_trips: 'start_date', ld_career: 'start_date', ld_skills: 'position', ld_list_items: 'position', ld_quotes: 'created_at', ld_risks: 'created_at', ld_goals: 'position', ld_wheel: 'day', ld_accounts: 'position', ld_balances: 'as_of', ld_cf_plans: 'created_at' }
+const HAS_UPDATED = new Set(['ld_events', 'ld_trips', 'ld_list_items', 'ld_risks', 'ld_goals', 'ld_cf_plans'])
 export const emptyProfile = () => ({ display_name: '', birthday: null, life_expectancy: 90, retire_age: 65, vision: '', mission: '', annual_theme: '', core_values: [], settings: {} })
 
 // Supabase は1回で最大1000行なので、ページを分けて全部取る

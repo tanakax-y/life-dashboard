@@ -1,5 +1,5 @@
 // お金：個人のバランスシート・将来キャッシュフロー・モンテカルロ（ツインが1,000通りの未来を生きる）・前提の編集
-import { html, useState, useMemo, useEffect, todayKey, fmtDate, keyToDate, man, pct, round, uuid, cls, ageAt, sum } from '../lib.js'
+import { html, useState, useMemo, useEffect, todayKey, fmtDate, keyToDate, man, pct, round, uuid, cls, ageAt, sum, birthdayIssue, isExpected } from '../lib.js'
 import { useStore, api } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, Modal, useLocal, go, Stat } from '../ui.js'
 import { Icon } from '../icons.js'
@@ -7,6 +7,7 @@ import { LineChart, Columns, Donut, Spark, manTick } from '../charts.js'
 import { financialAssets, latestBalances, EDU_COURSES, EDU_COST, EXPENSE_TYPES, schoolStage, defaultPlan } from '../sim.js'
 import { KIND_LABEL } from '../analysis.js'
 import { useSim, computeSim, currentPlan } from '../derived.js'
+import { PeopleIssues } from './common.js'
 
 const KIND_COLOR = { cash: 'var(--s1)', invest: 'var(--s3)', pension: 'var(--s7)', realestate: 'var(--s4)', insurance: 'var(--s5)', other: 'var(--s6)', loan: 'var(--s8)', debt: 'var(--s2)' }
 const ageFmt = v => `${v}歳`
@@ -19,6 +20,7 @@ export function Money({ sub }) {
   const sim = useSim(s)
   return html`<div class="page">
     <${PageHead} title="お金・キャッシュフロー" sub="いまの資産（バランスシート）と、これからの収支を一続きで見る。金額の単位は万円" />
+    <${PeopleIssues} s=${s} />
     <${Tabs} tabs=${[['bs', 'バランスシート'], ['cf', 'キャッシュフロー'], ['mc', 'シミュレーション'], ['plan', '前提']]} value=${t} onChange=${k => { setTab(k); if (sub) go('money') }} />
     ${sim.plan.sample && t !== 'bs' && html`<div class="card setup"><div><b>前提はまだサンプル値です</b><p class="sub">収入・生活費・年金などをご自身の数字に変えると、ツインがあなたの未来に近づきます。</p></div><button class="btn" onClick=${() => { setTab('plan'); if (sub) go('money') }}>前提を編集</button></div>`}
     ${t === 'bs' && html`<${BalanceSheet} s=${s} sim=${sim} />`}
@@ -114,7 +116,7 @@ function Cashflow({ s, sim }) {
   const rows = sim.det.rows
   const adj = r => (real ? 1 / r.infl : 1)
   const d = sim.det
-  const kids = s.ld_people.filter(p => p.relation === 'child' && p.birthday)
+  const kids = s.ld_people.filter(p => p.relation === 'child' && p.birthday && !birthdayIssue(p.birthday))
   if (!s.profile.birthday) return html`<${Empty} text="誕生日を設定すると、年齢ごとのキャッシュフローを計算できます。" action=${html`<button class="btn soft" onClick=${() => go('settings')}>設定へ</button>`} />`
   return html`
     <div class="toolbar"><label class="check"><input type="checkbox" checked=${real} onChange=${e => setReal(e.target.checked)} /> いまのお金の価値に直して表示（インフレ ${sim.plan.inflation}%/年 を割り引く）</label></div>
@@ -163,7 +165,7 @@ function MonteCarlo({ s, sim }) {
     for (const o of p.oneoffs) if (/退職/.test(o.name)) o.age = Number(o.age) + d
     return p
   }, [w, base])
-  const r = useMemo(() => computeSim({ ...s, profile: { ...s.profile, retire_age: w.retire } }, plan), [plan, s.ld_people, s.ld_events, s.ld_accounts, s.ld_balances])
+  const r = useMemo(() => computeSim({ ...s, profile: { ...s.profile, retire_age: w.retire } }, plan), [plan, s.ld_people, s.ld_events, s.ld_trips, s.ld_accounts, s.ld_balances])
   const mc = r.mc, b = mc.bands
   const at = age => b.find(x => x.age === age)
   const atR = at(w.retire), end = b[b.length - 1]
@@ -210,7 +212,7 @@ function PlanEditor({ s, sim }) {
   const reset = () => { if (confirm('前提をサンプルの初期値に戻しますか？（保存するまで反映されません）')) { setP(defaultPlan(s.profile, s.ld_people)); setDirty(true) } }
   const kids = s.ld_people.filter(x => x.relation === 'child')
   const age = ageAt(s.profile.birthday) ?? 40
-  const preview = useMemo(() => computeSim(s, p, { mc: false }), [p, s.ld_people, s.ld_events, s.ld_accounts, s.ld_balances, s.profile])
+  const preview = useMemo(() => computeSim(s, p, { mc: false }), [p, s.ld_people, s.ld_events, s.ld_trips, s.ld_accounts, s.ld_balances, s.profile])
   const N = (o, k, opt = {}) => html`<input class="cell-in num" type="number" step=${opt.step || 1} value=${o[k]} onInput=${e => upd(n => { opt.get(n)[k] = e.target.value === '' ? 0 : Number(e.target.value) })} />`
   const T = (o, k, get) => html`<input class="cell-in" value=${o[k]} onInput=${e => upd(n => { get(n)[k] = e.target.value })} />`
   return html`
@@ -229,7 +231,7 @@ function PlanEditor({ s, sim }) {
       <${Card} class="span2" title="教育費" sub="子どもの学年に合わせて自動で入ります（文部科学省「子供の学習費調査」などをもとにした目安・年額）">
         <label class="check"><input type="checkbox" checked=${p.education?.enabled} onChange=${e => upd(n => { n.education = { ...(n.education || { courses: {}, away: {} }), enabled: e.target.checked } })} /> 教育費を計算に入れる</label>
         ${!kids.length ? html`<p class="muted small" style="margin-top:8px">設定で子どもを登録すると、ここで進路を選べます。</p>` : html`
-        <table class="tbl" style="margin-top:8px"><tbody>${kids.map(k => html`<tr><td>${k.name}${k.birthday ? html`<small class="muted">　${ageAt(k.birthday)}歳・${schoolStage(k.birthday, new Date().getFullYear()).label}</small>` : html`<small class="neg">　誕生日が未登録</small>`}</td>
+        <table class="tbl" style="margin-top:8px"><tbody>${kids.map(k => html`<tr><td>${k.name}${!k.birthday ? html`<small class="neg">　誕生日が未登録</small>` : birthdayIssue(k.birthday) ? html`<small class="neg">　⚠ 誕生日が${birthdayIssue(k.birthday)}（教育費は計算していません）</small>` : isExpected(k.birthday) ? html`<small class="muted">　誕生予定</small>` : html`<small class="muted">　${ageAt(k.birthday)}歳・${schoolStage(k.birthday, new Date().getFullYear()).label}</small>`}</td>
           <td><select value=${p.education?.courses?.[k.id] || 'public'} onChange=${e => upd(n => { n.education.courses = { ...(n.education.courses || {}), [k.id]: e.target.value } })}>${Object.entries(EDU_COURSES).map(([c, v]) => html`<option value=${c} selected=${(p.education?.courses?.[k.id] || 'public') === c}>${v.label}</option>`)}</select></td>
           <td><label class="check"><input type="checkbox" checked=${!!p.education?.away?.[k.id]} onChange=${e => upd(n => { n.education.away = { ...(n.education.away || {}), [k.id]: e.target.checked } })} /> 大学は自宅外（+${EDU_COST.away}万/年）</label></td></tr>`)}</tbody></table>`}
         <details class="small" style="margin-top:8px"><summary class="muted">目安の金額（万円/年）</summary>

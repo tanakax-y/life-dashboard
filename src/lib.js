@@ -35,6 +35,27 @@ export function ageAt(birthday, at = new Date()) {
 // その年の誕生日を迎えたあとの年齢（年表用）
 export const ageInYear = (birthday, year) => (birthday ? year - keyToDate(birthday).getFullYear() : null)
 
+// 誕生日の入力ミス（2121年のような打ち間違い）を見つける。出産予定日は1年先まで許す
+export const BIRTHDAY_MIN = '1900-01-01'
+export const birthdayMax = () => dayKey(addDays(new Date(), 366))
+export function birthdayIssue(k) {
+  if (!k) return null
+  const d = keyToDate(k), y = d.getFullYear()
+  if (isNaN(y)) return '日付が読めません'
+  if (k < BIRTHDAY_MIN) return `${y}年になっています。入力ミスではありませんか？`
+  if (k > birthdayMax()) return `${y}年（${y - new Date().getFullYear()}年後）になっています。入力ミスではありませんか？`
+  return null
+}
+// まだ生まれていない（出産予定日を入れている）
+export const isExpected = k => !!k && !birthdayIssue(k) && k > todayKey()
+// 出来事・旅などの日付の打ち間違い（1900〜2150年の外）
+export function dateIssue(k) {
+  if (!k) return null
+  const y = keyToDate(k).getFullYear()
+  if (isNaN(y)) return '日付が読めません'
+  return y < 1900 || y > 2150 ? `${y}年になっています。入力ミスではありませんか？` : null
+}
+
 // 2つの日付の差を「◯年◯ヶ月」に
 export function ymDiff(from, to) {
   const a = typeof from === 'string' ? keyToDate(from) : from, b = typeof to === 'string' ? keyToDate(to) : to

@@ -6,27 +6,33 @@ import { Icon } from '../icons.js'
 import { LineChart, Meter } from '../charts.js'
 import { autoMilestones, EVENT_CATS } from '../sim.js'
 import { DIMS, dimOf } from '../analysis.js'
-import { useLogSummary } from '../derived.js'
+import { useLogSummary, tripEvents } from '../derived.js'
 import { EventModal } from './common.js'
+import { Travel, TripModal, tripPeriod } from './travel.js'
 
 export function Past({ sub }) {
   const s = useStore()
   const [tab, setTab] = useLocal('past.tab', 'timeline')
   const t = sub || tab
   const [edit, setEdit] = useState(null)
+  const [trip, setTrip] = useState(null)
   return html`<div class="page">
-    <${PageHead} title="振り返り・棚卸" sub="これまでの人生とキャリアを並べて、点と点をつなぐ"
-      right=${html`<button class="btn" onClick=${() => setEdit({ date: `${new Date().getFullYear() - 1}-01-01` })}><${Icon} name="plus" size="16" /> 過去の出来事</button>`} />
-    <${Tabs} tabs=${[['timeline', '振り返り年表'], ['curve', '人生曲線'], ['career', 'キャリア棚卸'], ['skills', 'スキル']]} value=${t} onChange=${k => { setTab(k); if (sub) go('past') }} />
-    ${t === 'timeline' && html`<${History} s=${s} onEdit=${setEdit} />`}
+    <${PageHead} title="振り返り・棚卸" sub="これまでの人生とキャリアと旅を並べて、点と点をつなぐ"
+      right=${t === 'travel'
+        ? html`<button class="btn" onClick=${() => setTrip({ status: 'done' })}><${Icon} name="plus" size="16" /> 旅を追加</button>`
+        : html`<button class="btn" onClick=${() => setEdit({ date: `${new Date().getFullYear() - 1}-01-01` })}><${Icon} name="plus" size="16" /> 過去の出来事</button>`} />
+    <${Tabs} tabs=${[['timeline', '振り返り年表'], ['travel', '旅の記録'], ['curve', '人生曲線'], ['career', 'キャリア棚卸'], ['skills', 'スキル']]} value=${t} onChange=${k => { setTab(k); if (sub) go('past') }} />
+    ${t === 'timeline' && html`<${History} s=${s} onEdit=${setEdit} onTrip=${setTrip} />`}
+    ${t === 'travel' && html`<${Travel} s=${s} onTrip=${setTrip} />`}
     ${t === 'curve' && html`<${Curve} s=${s} onEdit=${setEdit} />`}
     ${t === 'career' && html`<${Career} s=${s} />`}
     ${t === 'skills' && html`<${Skills} s=${s} />`}
     ${edit && html`<${EventModal} value=${edit} onClose=${() => setEdit(null)} />`}
+    ${trip && html`<${TripModal} value=${trip} onClose=${() => setTrip(null)} />`}
   </div>`
 }
 
-function History({ s, onEdit }) {
+function History({ s, onEdit, onTrip }) {
   useLifelog()
   const sum = useLogSummary(s)
   const [cat, setCat] = useLocal('past.cat', 'all')
@@ -41,6 +47,8 @@ function History({ s, onEdit }) {
     for (const c of s.ld_career) {
       out.push({ id: 'c' + c.id, date: c.start_date, title: `${c.org}${c.role ? '・' + c.role : ''}`, category: 'career', note: c.summary, type: 'career', career: c })
     }
+    // 行った旅（旅の記録から）
+    for (const e of tripEvents(s.ld_trips)) if (e.trip.status === 'done' && e.date < today) out.push({ ...e, type: 'trip', title: `✈ ${e.title}` })
     // LifeLog の月ごとのまとめ
     if (sum) {
       const months = {}
@@ -55,7 +63,7 @@ function History({ s, onEdit }) {
       }
     }
     return out
-  }, [s.ld_events, s.ld_career, s.profile, s.ld_people, sum])
+  }, [s.ld_events, s.ld_career, s.ld_trips, s.profile, s.ld_people, sum])
   const shown = items.filter(i => cat === 'all' || i.category === cat || (cat === 'career' && i.type === 'career')).sort((a, b) => (a.date > b.date ? 1 : -1) * (order === 'desc' ? -1 : 1))
   const groups = []
   for (const i of shown) { const y = keyToDate(i.date).getFullYear(); let g = groups[groups.length - 1]; if (!g || g.y !== y) groups.push(g = { y, items: [] }); g.items.push(i) }
@@ -68,9 +76,9 @@ function History({ s, onEdit }) {
       ${groups.map(g => html`<div class="h-year"><div class="h-y"><b>${g.y}</b>${by && html`<small>${g.y - by}歳</small>`}</div>
         <ul>${g.items.map(i => html`<li class=${cls('h-i', 't-' + i.type)} style=${{ '--c': i.type === 'lifelog' ? 'var(--muted2)' : EVENT_CATS[i.category]?.color }}>
           <span class="h-dot"></span>
-          <div class="h-b" onClick=${() => (i.type === 'event' ? onEdit(i) : i.type === 'career' ? go('past', 'career') : i.type === 'lifelog' ? go('log') : null)}>
+          <div class="h-b" onClick=${() => (i.type === 'event' ? onEdit(i) : i.type === 'trip' ? onTrip(i.trip) : i.type === 'career' ? go('past', 'career') : i.type === 'lifelog' ? go('log') : null)}>
             <div class="h-t"><b>${i.title}</b>${i.score != null && html`<span class=${cls('score', i.score > 0 ? 'pos' : i.score < 0 ? 'neg' : '')}>${i.score > 0 ? '+' : ''}${i.score}</span>`}</div>
-            <small class="muted">${i.type === 'lifelog' ? fmtYM(i.date) : fmtDate(i.date)}${i.type === 'career' && i.career.end_date ? ` 〜 ${fmtDate(i.career.end_date)}` : i.type === 'career' ? ' 〜 現在' : ''}</small>
+            <small class="muted">${i.type === 'lifelog' ? fmtYM(i.date) : i.type === 'trip' ? tripPeriod(i.trip) : fmtDate(i.date)}${i.type === 'career' && i.career.end_date ? ` 〜 ${fmtDate(i.career.end_date)}` : i.type === 'career' ? ' 〜 現在' : ''}</small>
             ${i.note && html`<p>${i.note}</p>`}
           </div></li>`)}</ul></div>`)}
     </div>`}`

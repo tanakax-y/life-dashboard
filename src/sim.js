@@ -1,5 +1,5 @@
 // ライフ計算エンジン：年齢・学年・未来年表の自動マイルストーン・キャッシュフロー・モンテカルロ・ストレステスト
-import { keyToDate, ageAt, uuid, rng, gauss, clamp, todayKey } from './lib.js'
+import { keyToDate, ageAt, uuid, rng, gauss, clamp, todayKey, birthdayIssue } from './lib.js'
 
 export const RELATIONS = { partner: 'パートナー', child: '子ども', parent: '親', sibling: 'きょうだい', other: 'その他' }
 
@@ -33,7 +33,7 @@ export function autoMilestones(profile, people) {
     push(`${y + 65}${md}`, '公的年金の受給開始（65歳・目安）', 'money')
   }
   for (const p of people || []) {
-    if (!p.birthday) continue
+    if (!p.birthday || birthdayIssue(p.birthday)) continue
     const b = keyToDate(p.birthday), y = b.getFullYear(), md = p.birthday.slice(4)
     push(p.birthday, `${p.name} 誕生`, 'family', p.id)
     if (p.relation === 'child') {
@@ -71,12 +71,14 @@ export function remainingTimes(profile, people) {
   const life = profile?.life_expectancy || 90
   const out = []
   for (const p of people || []) {
-    const a = ageAt(p.birthday)
-    if (a == null) continue
+    const raw = ageAt(p.birthday)
+    if (raw == null || birthdayIssue(p.birthday)) continue
+    // 出産予定（まだ生まれていない）は0歳として数え、expected で区別する
+    const expected = raw < 0, a = Math.max(0, raw)
     const perYear = Number(p.data?.visits_per_year) || null
     if (p.relation === 'child') {
       const left = Math.max(0, 18 - a)
-      out.push({ person: p, kind: 'child', age: a, lines: [
+      out.push({ person: p, kind: 'child', age: a, expected, lines: [
         { n: left, unit: '回', text: `${p.name}が18歳になるまでの夏休み` },
         { n: left * 52, unit: '回', text: '一緒に過ごせる週末（18歳まで）' },
         { n: Math.max(0, 12 - a), unit: '年', text: '小学校卒業まで（親と過ごす時間が特に多い時期）' },
@@ -85,19 +87,19 @@ export function remainingTimes(profile, people) {
       const pl = Number(p.data?.life_expectancy) || 88
       const yrs = Math.max(0, pl - a)
       const v = perYear || 4
-      out.push({ person: p, kind: 'parent', age: a, lines: [
+      out.push({ person: p, kind: 'parent', age: a, expected, lines: [
         { n: yrs * v, unit: '回', text: `${p.name}に会える回数（年${v}回 × ${pl}歳まで）` },
         { n: yrs, unit: '回', text: '一緒に迎えられるお正月' },
       ] })
     } else if (p.relation === 'partner' && me != null) {
       const yrs = Math.max(0, life - me)
-      out.push({ person: p, kind: 'partner', age: a, lines: [
+      out.push({ person: p, kind: 'partner', age: a, expected, lines: [
         { n: yrs, unit: '回', text: `${p.name}と迎える結婚記念日・誕生日` },
         { n: yrs * 52, unit: '回', text: '一緒に過ごせる週末' },
       ] })
     } else if (perYear) {
       const yrs = Math.max(0, life - (me ?? 40))
-      out.push({ person: p, kind: 'other', age: a, lines: [{ n: yrs * perYear, unit: '回', text: `${p.name}に会える回数（年${perYear}回）` }] })
+      out.push({ person: p, kind: 'other', age: a, expected, lines: [{ n: yrs * perYear, unit: '回', text: `${p.name}に会える回数（年${perYear}回）` }] })
     }
   }
   return out
@@ -192,6 +194,19 @@ export function latestBalances(accounts, balances) {
   for (const b of balances) if (!m[b.account_id] || m[b.account_id].as_of < b.as_of) m[b.account_id] = b
   return m
 }
+// ある日時点の金融資産（financialAssets と同じ数え方。過去の年表の「実績」に使う）。記録がなければ null
+export function financialAssetsAt(accounts, balances, key) {
+  const upto = balances.filter(b => b.as_of <= key)
+  if (!upto.length) return null
+  const latest = latestBalances(accounts, upto)
+  let fin = 0, any = false
+  for (const a of accounts) {
+    const v = latest[a.id]?.amount
+    if (v == null || a.kind === 'loan' || a.kind === 'debt' || a.kind === 'realestate') continue
+    fin += Number(v); any = true
+  }
+  return any ? fin : null
+}
 
 /* ---- 年ごとの収支を組み立てる（運用益を除く） ---- */
 export function buildFlows(plan, ctx, mod = {}) {
@@ -202,7 +217,7 @@ export function buildFlows(plan, ctx, mod = {}) {
   const endAge = mod.endAge ?? plan.endAge ?? 95
   const infl = ((plan.inflation ?? 1) + (mod.inflationAdd || 0)) / 100
   const today = todayKey()
-  const kids = people.filter(p => p.relation === 'child' && p.birthday)
+  const kids = people.filter(p => p.relation === 'child' && p.birthday && !birthdayIssue(p.birthday))
   const rows = []
   for (let age = age0; age <= endAge; age++) {
     const year = by + age, t = year - y0, inf = (1 + infl) ** t
