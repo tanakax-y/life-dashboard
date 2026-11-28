@@ -6,9 +6,11 @@
 
 ## 使い方
 
-- PC：`ライフダッシュボード.cmd` をダブルクリック → http://localhost:5177
-  （または `powershell -ExecutionPolicy Bypass -File server.ps1`）
-- iPhone：同じ Wi-Fi で、起動時に表示される `http://<PCのIP>:5177` を開き、共有 → ホーム画面に追加
+- **どこからでも**：https://tanakax-y.github.io/life-dashboard/ （GitHub Pages。`main` に push すると1〜2分で反映）
+  - iPhone は Safari で開き、共有 → ホーム画面に追加
+- **PC で手元のコードを試す**：`ライフダッシュボード.cmd` をダブルクリック → http://localhost:5177
+  （または `powershell -ExecutionPolicy Bypass -File server.ps1`）。同じ Wi-Fi の iPhone からは `http://<PCのIP>:5177`
+- リポジトリは公開（GitHub Pages の無料プランのため）。データは Supabase にあり、ログインと RLS で守られている。Supabase の新規登録はオフ
 - ログインは LifeLog と同じメールアドレス・パスワード。ログイン画面の「サンプルデータで試す」で、架空のデータのデモも見られます（デモの内容はその端末だけに保存）
 - ビルド不要。Preact + htm と supabase-js を CDN から読み込む ES モジュール構成
 
