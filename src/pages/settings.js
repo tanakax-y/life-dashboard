@@ -55,7 +55,7 @@ function LifeLogLink({ s }) {
   const [url, setUrl] = useState(s.profile.settings?.lifelogUrl || '')
   return html`<${Card} title="LifeLog との連携" id="set-lifelog" sub="LifeLog（タスク・時間・デイリー・メモ）のデータを読み取って集計します。LifeLog 側のデータは変更しません">
     <div class="form">
-      <div class="field full"><label>LifeLog の URL（サイドバーのリンク先）</label><div class="quick"><input value=${url} placeholder="http://localhost:5176" onInput=${e => setUrl(e.target.value)} /><button class="btn soft" onClick=${() => api.setting('lifelogUrl', url.trim())}>保存</button></div></div>
+      <div class="field full"><label>LifeLog の URL（サイドバーのリンク先）</label><div class="quick"><input value=${url} placeholder="https://tanakax-y.github.io/task-board/（PC だけなら http://localhost:5176）" onInput=${e => setUrl(e.target.value)} /><button class="btn soft" onClick=${() => api.setting('lifelogUrl', url.trim())}>保存</button></div></div>
     </div>
     <h4 class="sub-h">アクションの分類</h4>
     <p class="hint">LifeLog の「時間」のアクションを、ダッシュボードの分類（睡眠・仕事・自己投資・家族…）に対応づけます。名前やアイコンから自動で推定しているので、違うものだけ直してください。</p>

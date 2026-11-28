@@ -39,7 +39,7 @@ function Shell({ session, demo }) {
   const [more, setMore] = useState(false)
   useEffect(() => setMore(false), [page, sub])
   const P = PAGES.find(p => p.id === page)
-  const lifelogUrl = s.profile.settings?.lifelogUrl || 'http://localhost:5176'
+  const lifelogUrl = s.profile.settings?.lifelogUrl || 'https://tanakax-y.github.io/task-board/'
   const signOut = () => { if (demo) { localStorage.removeItem('ld:demo'); location.reload() } else sb.auth.signOut() }
   useEffect(() => { document.title = `${P.label}｜LifeDashboard` }, [P])
   let groups = []
