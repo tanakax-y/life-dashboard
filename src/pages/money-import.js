@@ -342,7 +342,8 @@ function GmailSetup({ s }) {
         <ul class="small"><li><a href="https://script.google.com/" target="_blank" rel="noopener">script.google.com</a> で「新しいプロジェクト」→ リポジトリの <code>tools/gmail-capture.gs</code> の中身を貼る</li>
           <li>「プロジェクトの設定 → スクリプト プロパティ」に <code>INGEST_TOKEN</code>（上のキー）と <code>INGEST_URL</code>（下の送信先）を入れる</li>
           <li><code>dryRun</code> を実行して、メールが正しく読めるか（ログに日付・金額・店名が出るか）を確かめる。最初の実行で Gmail を読む許可を求められます</li>
-          <li><code>install</code> を実行すると、30分ごとに自動で動きます（取り込んだメールには「LD/取り込み済み」ラベルがつきます）</li></ul>
+          <li>正しく読めていたら <code>backfill</code> を実行（過去60日分をまとめて送る）</li>
+          <li><code>install</code> を実行すると、30分ごとに直近3日分を自動で送ります（同じメールは何度送っても二重になりません。止めるときは <code>uninstall</code>）</li></ul>
         <div class="code"><div class="muted small">送信先</div><code>${endpoint}</code></div>
       </li>
       <li><b>分類を整える</b><p class="small muted">店名で分類・項目を決めるルールは「毎日の支出 → 目標・項目・自動分類」で。受け口（Edge Function fin-ingest）がこのルールを使って分類します。</p></li>
