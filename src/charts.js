@@ -166,6 +166,48 @@ export function StackedColumns({ keys, rows, height = 220, yFmt = v => `${round(
   </div>`
 }
 
+/* ---------------- 資産（上に積む）・負債（下に積む）の縦棒 ＋ 折れ線 ----------------
+   keys:  [{ key, label, color, neg? }]  neg の系列は 0 より下に積む（値は正の数で渡す）
+   rows:  [{ label, title, values:{ key: v } }]
+   lines: [{ label, color, marker: 'dot'|'x', values: [v...] }]（rows と同じ並び） */
+export function BalanceBars({ keys, rows, lines = [], height = 300, yFmt = compact, every }) {
+  const [ref, w] = useWidth()
+  const [hv, setHv] = useState(null)
+  if (!rows.length) return html`<div ref=${ref} class="empty-chart">データがまだありません</div>`
+  const M = { l: 48, r: 10, t: 10, b: 26 }
+  const pos = keys.filter(k => !k.neg), neg = keys.filter(k => k.neg)
+  const up = rows.map(r => pos.reduce((s, k) => s + Math.max(0, r.values[k.key] || 0), 0))
+  const down = rows.map(r => neg.reduce((s, k) => s + Math.max(0, r.values[k.key] || 0), 0))
+  const lv = lines.flatMap(l => l.values).filter(v => v != null && isFinite(v))
+  const ticks = niceTicks(Math.min(0, ...down.map(v => -v), ...lv), Math.max(1, ...up, ...lv), height < 220 ? 4 : 6)
+  const y0 = ticks[0], y1 = ticks[ticks.length - 1]
+  const iw = Math.max(10, w - M.l - M.r), ih = height - M.t - M.b
+  const bw = iw / rows.length, bar = Math.max(2, Math.min(22, bw * 0.72))
+  const Y = v => M.t + (1 - (v - y0) / (y1 - y0)) * ih
+  const cx = i => M.l + i * bw + bw / 2
+  const step = every || Math.max(1, Math.ceil(rows.length / Math.max(2, Math.floor(iw / 56))))
+  const dim = i => (hv && hv.i !== i ? 0.55 : 1)
+  const stack = (r, i, ks, sign) => {
+    let acc = 0; const x = cx(i) - bar / 2
+    return ks.map(k => { const v = Math.max(0, r.values[k.key] || 0); if (!v) return null; const a = Y(sign * acc), b = Y(sign * (acc + v)); acc += v; const top = Math.min(a, b), h = Math.abs(b - a); return h > 0.3 ? html`<rect x=${x} y=${top} width=${bar} height=${h} fill=${k.color} opacity=${dim(i)} />` : null })
+  }
+  const linePath = l => l.values.map((v, i) => (v == null ? null : `${cx(i).toFixed(1)},${Y(v).toFixed(1)}`)).filter(Boolean).map((p, i) => (i ? 'L' : 'M') + p).join('')
+  const mark = (l, i, v) => (l.marker === 'x'
+    ? html`<path d=${`M${cx(i) - 3.5},${Y(v) - 3.5}L${cx(i) + 3.5},${Y(v) + 3.5}M${cx(i) - 3.5},${Y(v) + 3.5}L${cx(i) + 3.5},${Y(v) - 3.5}`} stroke=${l.color} stroke-width="1.8" />`
+    : html`<circle cx=${cx(i)} cy=${Y(v)} r=${rows.length > 60 ? 2.6 : 3.6} fill=${l.color} stroke="var(--surface)" stroke-width="1.2" />`)
+  return html`<div class="chart" ref=${ref}><div style="position:relative">
+    <svg width=${w} height=${height} onMouseLeave=${() => setHv(null)}>
+      ${ticks.map(t => html`<g><line x1=${M.l} x2=${w - M.r} y1=${Y(t)} y2=${Y(t)} class=${t === 0 ? 'axis0' : 'grid'} /><text x=${M.l - 6} y=${Y(t) + 4} class="tick" text-anchor="end">${yFmt(t)}</text></g>`)}
+      ${rows.map((r, i) => html`<g>${stack(r, i, pos, 1)}${stack(r, i, neg, -1)}${i % step === 0 && html`<text x=${cx(i)} y=${height - 6} class="tick" text-anchor="middle">${r.label}</text>`}</g>`)}
+      ${lines.map(l => html`<g><path d=${linePath(l)} fill="none" stroke=${l.color} stroke-width="1.6" stroke-linejoin="round" />${l.values.map((v, i) => (v == null ? null : mark(l, i, v)))}</g>`)}
+      ${rows.map((r, i) => html`<rect x=${M.l + i * bw} y=${M.t} width=${bw} height=${ih} fill="transparent" onMouseMove=${e => { const b = e.currentTarget.ownerSVGElement.getBoundingClientRect(); setHv({ i, px: cx(i), py: e.clientY - b.top }) }} />`)}
+    </svg>
+    ${hv && html`<${Tip} x=${hv.px} y=${hv.py} w=${w}><b>${rows[hv.i].title || rows[hv.i].label}</b>
+      ${lines.map(l => (l.values[hv.i] == null ? null : html`<div><i class="ln" style=${{ background: l.color }}></i>${l.label}: <b>${yFmt(l.values[hv.i])}</b></div>`))}
+      ${[...pos, ...neg].filter(k => rows[hv.i].values[k.key]).map(k => html`<div><i style=${{ background: k.color }}></i>${k.label}: ${k.neg ? '−' : ''}${yFmt(rows[hv.i].values[k.key])}</div>`)}<//>`}
+  </div></div>`
+}
+
 /* ---------------- レーダー ---------------- */
 export function Radar({ axes, series, max = 10, size = 280, onAxis }) {
   const [hv, setHv] = useState(null)
