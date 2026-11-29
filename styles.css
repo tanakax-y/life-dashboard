@@ -327,7 +327,8 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .evchip em.pos { color: var(--good-ink); } .evchip em.neg { color: var(--critical); }
 .tl tr.retire td { box-shadow: inset 0 -2px 0 color-mix(in oklab, var(--s2) 60%, transparent); }
 .tl tr.decade td.age:nth-child(2) { font-weight: 700; }
-.tl .ev-col { white-space: normal; min-width: 280px; width: 50%; }
+.tl .ev-col { white-space: normal; min-width: 240px; width: 35%; }
+.tl .trip-col { white-space: normal; min-width: 180px; width: 20%; }
 .tl .num, .tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
 .tag { display: inline-block; font-size: 10.5px; font-weight: 700; color: var(--s2); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
