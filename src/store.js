@@ -12,7 +12,7 @@ const HAS_UPDATED = new Set(['ld_events', 'ld_trips', 'ld_list_items', 'ld_risks
 // 家計・資産の月次（行が多いので、お金の画面を開いたときに読む）
 export const FIN_TABLES = ['ld_fin_categories', 'ld_fin_transactions', 'ld_fin_settings', 'ld_asset_months']
 Object.assign(ORDER, { ld_fin_categories: 'position', ld_fin_transactions: 'date', ld_fin_settings: 'created_at', ld_asset_months: 'ym' })
-const TOKEN_KEY = { health_ingest_tokens: 'tokens', ld_fin_ingest_tokens: 'finTokens' }
+const TOKEN_KEY = { health_ingest_tokens: 'tokens', ld_fin_ingest_tokens: 'finTokens', ld_world_ingest_tokens: 'worldTokens' }
 // 同じ形の行だけをまとめて送る（upsert で列がそろっていないと、無い列が null で上書きされるため）
 const byShape = rows => { const m = new Map(); for (const r of rows) { const k = Object.keys(r).sort().join(','); if (!m.has(k)) m.set(k, []); m.get(k).push(r) } return [...m.values()] }
 const chunks = (a, n = 500) => { const out = []; for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n)); return out }
@@ -27,6 +27,11 @@ const learnCascade = (d, id) => {
   d.ld_learn_entries = (d.ld_learn_entries || []).filter(e => e.subject_id !== id)
   d.ld_learn_memos = (d.ld_learn_memos || []).map(m => (m.subject_id === id ? { ...m, subject_id: null } : m))
 }
+
+// 世の中の予定（毎朝4時に自動更新。手入力の友人・親族の予定も）
+TABLES.push('ld_world_events')
+ORDER.ld_world_events = 'start_date'
+HAS_UPDATED.add('ld_world_events')
 
 // Supabase は1回で最大1000行なので、ページを分けて全部取る
 async function fetchAll(make) {
@@ -96,6 +101,7 @@ class Remote {
     for (const group of byShape(rows.map(({ created_at, ...r }) => ({ ...r, ...stamp, user_id: this.userId }))))
       for (const part of chunks(group)) { const { error } = await sb.from(t).upsert(part, { onConflict, ignoreDuplicates }); if (error) throw error }
   }
+  async reload(t) { return fetchAll(() => sb.from(t).select('*').order(ORDER[t])) }
   async removeMany(t, ids) { for (const part of chunks(ids, 200)) { const { error } = await sb.from(t).delete().in('id', part); if (error) throw error } }
 }
 
@@ -144,6 +150,7 @@ class Local {
     const keys = onConflict.split(',').filter(k => k !== 'user_id')
     await this.write(d => { const list = (d[t] ||= []); for (const r of rows) { const i = list.findIndex(x => keys.every(k => x[k] === r[k])); if (i >= 0) { if (!ignoreDuplicates) list[i] = { ...list[i], ...r } } else list.push({ created_at: nowIso(), ...r }) } })
   }
+  async reload(t) { const d = await this.db(); return d[t] || [] }
   async removeMany(t, ids) { const s = new Set(ids); await this.write(d => { d[t] = (d[t] || []).filter(r => !s.has(r.id)) }) }
 }
 export const resetDemo = () => localStorage.removeItem(DEMO_KEY)
@@ -246,6 +253,8 @@ export const api = {
     S[t] = sortRows(t, next); emit()
     try { await S.backend.upsert(t, send, onConflict, ignore); return true } catch (e) { fail(e); S[t] = before; emit(); return false }
   },
+  // 1つのテーブルを読み直す（毎朝の自動更新の結果を、開いたままの画面に出す）
+  async reload(t) { try { S[t] = sortRows(t, await S.backend.reload(t)); emit() } catch (e) { fail(e) } },
   async removeMany(t, ids) {
     if (!ids.length) return
     const prev = S[t], s = new Set(ids)

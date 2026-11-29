@@ -150,6 +150,7 @@ function buildBase() {
     ld_risks: risks, ld_goals: goals, ld_wheel: wheel, ld_accounts: accounts, ld_balances: balances,
     ld_cf_plans: [{ id: id(), name: '基本プラン', params: plan, is_default: true }],
     lifelog: demoLifelog(R), health: demoHealth(R), tokens: [],
+    ld_world_events: demoWorld(), worldTokens: [],
   }
   return Object.assign(out, buildFinDemo(out))
 }
@@ -426,4 +427,22 @@ export function buildStudyplusDemo() {
     }
   }
   return out
+}
+
+// 世の中の予定（架空の例。日付は今日からの相対）
+function demoWorld() {
+  const k = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+  const w = (n, category, title, extra = {}) => ({ id: uuid(), category, title, start_date: k(n), end_date: null, start_time: null, end_time: null, location: '', url: '', org: '', summary: '', importance: 2, certainty: 'confirmed', recur: '', source: 'auto', external_key: `demo:${category}:${n}`, hidden: false, updated_at: new Date().toISOString(), ...extra })
+  return [
+    w(3, 'politics', '（例）中央銀行の金融政策決定会合', { end_date: k(4), org: '中央銀行', summary: '金利の見通しが変わると為替・株価に影響', importance: 3 }),
+    w(12, 'politics', '（例）主要国首脳会議', { end_date: k(14), location: '海外', summary: 'エネルギー・安全保障・AI の規制が議題に上りそう', importance: 3 }),
+    w(40, 'politics', '（例）大統領選挙', { importance: 3, certainty: 'expected' }),
+    w(6, 'ai', '（例）クラウド大手の年次カンファレンス', { end_date: k(9), org: 'クラウド大手', location: 'ラスベガス／オンライン', summary: '生成 AI の新サービス・自社チップの発表が見込まれる', importance: 3 }),
+    w(20, 'ai', '（例）半導体メーカーの決算発表', { start_time: '06:20', org: '半導体メーカー', summary: 'データセンター向けの売上が AI 投資の温度感を示す' }),
+    w(60, 'ai', '（例）検索大手の開発者会議', { end_date: k(61), start_time: '02:00', org: '検索大手', certainty: 'expected', importance: 3 }),
+    w(8, 'learn', '（例）生成 AI 活用セミナー（オンライン）', { start_time: '19:00', end_time: '20:30', location: 'オンライン', importance: 1 }),
+    w(25, 'learn', '（例）宇宙ビジネス展示会', { end_date: k(27), location: '東京ビッグサイト', summary: '衛星データ・ロケットの展示' }),
+    w(18, 'people', '友人Aの誕生日', { start_date: `1985-${k(18).slice(5)}`, recur: 'yearly', source: 'manual', external_key: null }),
+    w(33, 'people', 'いとこの結婚式', { start_time: '11:00', location: '横浜', source: 'manual', external_key: null, importance: 3 }),
+  ]
 }
