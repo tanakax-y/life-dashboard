@@ -178,7 +178,8 @@ export function learnPerWeek(L, nDays = 28, end = new Date()) {
   const t = { ll: 0, sp: 0, total: 0 }
   for (const k of keys) { const d = L.byDay[k]; if (d) { t.ll += d.ll; t.sp += d.sp; t.total += d.total } }
   const w = m => (days ? m / 60 / days * 7 : 0)
-  return { h: w(t.total), ll: w(t.ll), sp: w(t.sp), overlap: Math.max(0, w(t.ll + t.sp - t.total)), days, n: nDays, spOn }
+  const active = keys.filter(k => (L.byDay[k]?.total || 0) >= 1).length // 記録のあった日（1分以上）
+  return { h: w(t.total), ll: w(t.ll), sp: w(t.sp), overlap: Math.max(0, w(t.ll + t.sp - t.total)), days, n: nDays, spOn, active }
 }
 // 週（月曜はじまり 'YYYY-MM-DD'）の時間（h）。学び・運動どちらにも使う
 export const learnWeekHours = (L, w) => Array.from({ length: 7 }, (_, i) => L?.byDay[dayKey(addDays(keyToDate(w), i))]?.total || 0).reduce((a, b) => a + b, 0) / 60
@@ -262,6 +263,14 @@ export function twinScores({ S, sum: s, health, sim, learn, exercise }) {
     if (sk.length) { xs.push(clamp(avg(sk.map(k => k.level / k.target_level)), 0, 1)); parts.push(`スキル到達度 ${Math.round(avg(sk.map(k => clamp(k.level / k.target_level, 0, 1))) * 100)}%`) }
     const gs = S.ld_goals.filter(g => g.status === 'active')
     if (gs.length) { xs.push(avg(gs.map(g => g.progress)) / 100); parts.push(`目標の進捗 平均${Math.round(avg(gs.map(g => g.progress)))}%`) }
+    // 学び：続けているか（直近4週で学んだ日。週6日で満点）。時間の長さは「時間の使い方」で見ているので、ここでは日数を見る
+    if (learn && learn.days >= 7) { xs.push(clamp(learn.active / (learn.days * 6 / 7), 0, 1)); parts.push(`学んだ日 ${learn.active}/${learn.days}日（直近4週）`) }
+    // 学びのロードマップ：今年の先月までの予定のうち済んだ割合（見送りは除く）
+    {
+      const cur = `${y}-${String(new Date().getMonth() + 1).padStart(2, '0')}-01`
+      const past = (S.ld_learn_entries || []).filter(e => e.kind !== 'note' && e.month >= `${y}-01-01` && e.month < cur && e.status !== 'skipped')
+      if (past.length >= 3) { const r = past.filter(e => e.status === 'done').length / past.length; xs.push(r); parts.push(`学びの予定の実行 ${Math.round(r * 100)}%（今年）`) }
+    }
     if (wl.growth) { xs.push(wl.growth / 10); parts.push(`自己評価 ${wl.growth}/10`) }
     out.push({ key: 'growth', label: '成長', score: xs.length ? Math.round(avg(xs) * 100) : null, parts })
   }
