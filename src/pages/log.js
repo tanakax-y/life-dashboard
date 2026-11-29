@@ -4,7 +4,7 @@ import { useStore, api, useLifelog, useHealth, reloadLifelog } from '../store.js
 import { Card, Tabs, PageHead, Empty, Pill, useLocal, go, Stat } from '../ui.js'
 import { Icon } from '../icons.js'
 import { StackedColumns, LineChart, Columns, CellGrid, Meter, Donut, compact } from '../charts.js'
-import { DIMS, dimOf, weekList, dimHoursPerWeek } from '../analysis.js'
+import { DIMS, dimOf, weekList, dimHoursPerWeek, healthOk } from '../analysis.js'
 import { useLogSummary } from '../derived.js'
 
 export const METRICS = {
@@ -15,6 +15,12 @@ export const METRICS = {
   active_kcal: { label: '活動エネルギー', unit: 'kcal', fmt: v => Math.round(v), color: 'var(--s2)' },
   hrv_ms: { label: '心拍変動（HRV）', unit: 'ms', fmt: v => Math.round(v), color: 'var(--s5)', noZero: true },
   exercise_min: { label: 'エクササイズ', unit: '分', fmt: v => Math.round(v), color: 'var(--s3)' },
+  // 食事：あすけん などの食事記録アプリがヘルスケアに書き込んだ栄養素（1日の合計）
+  diet_kcal: { label: '摂取エネルギー', unit: 'kcal', fmt: v => Math.round(v).toLocaleString(), color: 'var(--s4)', meal: true },
+  protein_g: { label: 'たんぱく質', unit: 'g', fmt: v => Math.round(v), color: 'var(--s1)', meal: true },
+  fat_g: { label: '脂質', unit: 'g', fmt: v => Math.round(v), color: 'var(--s2)', meal: true },
+  carbs_g: { label: '炭水化物', unit: 'g', fmt: v => Math.round(v), color: 'var(--s3)', meal: true },
+  fiber_g: { label: '食物繊維', unit: 'g', fmt: v => round(v, 1), color: 'var(--s6)', meal: true },
 }
 
 export function LogPage({ sub }) {
@@ -139,11 +145,13 @@ function Tasks({ s, sum, range }) {
 
 function Health({ health, range }) {
   const from = dayKey(addDays(new Date(), -range * 7))
-  const data = (health || []).filter(h => h.day >= from)
-  const metrics = Object.keys(METRICS).filter(k => data.some(h => h.metric === k))
+  const data = (health || []).filter(h => h.day >= from && healthOk(h))
+  const has = k => data.some(h => h.metric === k)
+  const body = Object.keys(METRICS).filter(k => !METRICS[k].meal && has(k))
+  const meal = Object.keys(METRICS).filter(k => METRICS[k].meal && has(k))
   const other = [...new Set(data.map(h => h.metric))].filter(k => !METRICS[k])
-  if (!data.length) return html`<${Empty} icon="❤️" title="iPhone のヘルスケアとつなぐ準備ができています" text="歩数・睡眠・体重・心拍などを毎日取り込むと、ここに推移が出て、ツインやライフDDにも反映されます。設定の「ヘルスケア連携」から始められます。" action=${html`<button class="btn" onClick=${() => go('settings', 'health')}>連携の設定へ</button>`} />`
-  return html`<div class="grid g-2">${[...metrics, ...other].map(k => {
+  if (!data.length) return html`<${Empty} icon="❤️" title="iPhone のヘルスケアとつなぐ準備ができています" text="歩数・睡眠・体重・心拍、あすけん などの食事の記録を毎日取り込むと、ここに推移が出て、ツインやライフDDにも反映されます。設定の「ヘルスケア連携」から始められます。" action=${html`<button class="btn" onClick=${() => go('settings', 'health')}>連携の設定へ</button>`} />`
+  const chart = k => {
     const M = METRICS[k] || { label: k, unit: '', fmt: v => round(v, 1), color: 'var(--s1)' }
     const pts = data.filter(h => h.metric === k).map(h => ({ x: keyToDate(h.day).getTime(), y: Number(h.value), d: h.day }))
     const a = avg(pts.slice(-7).map(p => p.y)), b = avg(pts.slice(-28, -7).map(p => p.y))
@@ -151,5 +159,30 @@ function Health({ health, range }) {
       <${LineChart} height=${170} yZero=${!M.noZero} series=${[{ name: '', color: M.color, points: pts }]} xFmt=${v => { const d = new Date(v); return `${d.getMonth() + 1}/${d.getDate()}` }} yFmt=${v => compact(v)}
         tipFmt=${x => { const p = pts.find(q => q.x === x); return html`<b>${fmtDate(p.d)}</b><div>${M.fmt(p.y)} ${M.unit}</div>` }} />
     <//>`
-  })}</div>`
+  }
+  return html`
+    ${(body.length > 0 || other.length > 0) && html`<div class="grid g-2">${[...body, ...other].map(chart)}</div>`}
+    ${meal.length > 0 && html`<div class="section-h"><h2>食事</h2><span class="muted small">あすけん などがヘルスケアに書き込んだ栄養素。記録のない日は数えません</span></div>
+      <div class="grid g-2"><${MealBalance} data=${data} />${meal.map(chart)}</div>`}`
+}
+
+// PFC バランス（エネルギーに占める割合）。目安は「日本人の食事摂取基準（2025年版）」の 18〜49歳
+const PFC = [['protein_g', 'たんぱく質', 4, [13, 20], 'var(--s1)'], ['fat_g', '脂質', 9, [20, 30], 'var(--s2)'], ['carbs_g', '炭水化物', 4, [50, 65], 'var(--s3)']]
+function MealBalance({ data }) {
+  const days = [...new Set(data.filter(h => PFC.some(p => p[0] === h.metric)).map(h => h.day))].sort().slice(-7)
+  if (!days.length) return null
+  const val = (m, d) => Number(data.find(h => h.metric === m && h.day === d)?.value || 0)
+  const parts = PFC.map(([m, label, perG, range, color]) => { const g = avg(days.map(d => val(m, d))); return { label, g, kcal: g * perG, range, color } })
+  const total = parts.reduce((x, p) => x + p.kcal, 0)
+  const sameDays = m => data.filter(h => h.metric === m && days.includes(h.day)).map(h => Number(h.value))
+  const intake = sameDays('diet_kcal'), act = sameDays('active_kcal')
+  return html`<${Card} title="PFC バランス" sub=${`記録のある直近${days.length}日の平均。目安は日本人の食事摂取基準（18〜49歳）`}>
+    <div style="display:grid;place-items:center"><${Donut} parts=${parts.map(p => ({ label: p.label, value: Math.round(p.kcal), color: p.color }))}
+      center=${Math.round(intake.length ? avg(intake) : total).toLocaleString()} sub="kcal／日" size=${150} fmt=${v => `${v.toLocaleString()}kcal`} /></div>
+    <ul class="legend-list">${parts.map(p => {
+      const r = total ? p.kcal / total * 100 : 0, ok = r >= p.range[0] && r <= p.range[1]
+      return html`<li><i style=${{ background: p.color }}></i><span>${p.label} ${Math.round(p.g)}g<small class="muted">　目安 ${p.range[0]}〜${p.range[1]}%</small></span><b>${Math.round(r)}%</b><small class=${ok ? 'muted' : ''} style=${ok ? '' : 'font-weight:700'}>${ok ? '目安内' : r < p.range[0] ? '少なめ' : '多め'}</small></li>`
+    })}</ul>
+    ${act.length > 0 && html`<p class="small muted" style="margin-top:10px">同じ日の活動エネルギー 平均 ${Math.round(avg(act)).toLocaleString()}kcal</p>`}
+  <//>`
 }

@@ -1,4 +1,4 @@
-# LifeDashboard 用の小さな静的ファイルサーバー（Node/Python 不要。LifeLog の server.ps1 と同じ仕組み）
+﻿# LifeDashboard 用の小さな静的ファイルサーバー（Node/Python 不要。LifeLog の server.ps1 と同じ仕組み）
 # 使い方: powershell -ExecutionPolicy Bypass -File server.ps1 [-Port 5177]
 param([int]$Port = $(if ($env:PORT) { [int]$env:PORT } else { 5177 }))
 

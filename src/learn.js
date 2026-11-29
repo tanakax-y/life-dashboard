@@ -84,9 +84,14 @@ export function dailyDone(item, v) {
   return true
 }
 
-// テーマごと・月ごとの実績：やった日数（デイリー項目・時間の記録のどちらか）と時間（LifeLog の「時間」）
-export function learnRollup(ll, sum, subjects, map) {
-  if (!ll || ll.error || !subjects.length) return null
+// Studyplus の教材（日別×教材の集計の行）→ テーマ。キーは 's:教材コード'（コードがなければ教材名）
+export const spKey = r => r.material_code || r.material_title || '（教材なし）'
+export const spSubject = (r, subjects, map) => subjectOf('s', { id: spKey(r), name: r.material_title }, subjects, map)
+
+// テーマごと・月ごとの実績：やった日数（デイリー項目・時間の記録・Studyplus のどれか）と時間（LifeLog の「時間」＋ Studyplus）
+export function learnRollup(ll, sum, subjects, map, sp) {
+  if (!subjects.length || ((!ll || ll.error) && !sp?.length)) return null
+  if (!ll || ll.error) ll = { dailyItems: [], dailyValues: [], actions: [] }
   const items = ll.dailyItems.filter(i => !i.hidden)
   const itemById = Object.fromEntries(items.map(i => [i.id, i]))
   const itemSub = {}, actSub = {}
@@ -101,9 +106,17 @@ export function learnRollup(ll, sum, subjects, map) {
   for (const [day, acts] of Object.entries(sum?.byDay || {})) {
     for (const [aid, m] of Object.entries(acts)) { const s = actSub[aid]; if (!s || m < 1) continue; const c = cell(day, s); c.mins += m; c.set.add(day) }
   }
+  const spSub = {}
+  for (const r of sp || []) {
+    const k = spKey(r)
+    if (!(k in spSub)) spSub[k] = spSubject(r, subjects, map)
+    const s = spSub[k]
+    if (!s || !(r.duration_sec > 0 || r.records > 0)) continue
+    const c = cell(r.date, s); c.mins += r.duration_sec / 60; c.spMins = (c.spMins || 0) + r.duration_sec / 60; c.set.add(r.date)
+  }
   for (const m of Object.values(byMonth)) for (const c of Object.values(m)) c.days = c.set.size
-  const firsts = [ll.dailyValues[0]?.day, sum?.firstDay].filter(Boolean).sort()
-  return { byMonth, itemSub, actSub, from: firsts[0] ? monthOf(firsts[0]) : null, mapped: new Set([...Object.values(itemSub), ...Object.values(actSub)]) }
+  const firsts = [ll.dailyValues[0]?.day, sum?.firstDay, sp?.[0]?.date].filter(Boolean).sort()
+  return { byMonth, itemSub, actSub, spSub, from: firsts[0] ? monthOf(firsts[0]) : null, mapped: new Set([...Object.values(itemSub), ...Object.values(actSub), ...Object.values(spSub).filter(Boolean)]) }
 }
 
 /* =================== 取り込み（Excel の月次シート / CSV / 貼り付け） =================== */
@@ -121,10 +134,11 @@ function parseDelimited(text, d) {
   if (cur !== '' || row.length) { row.push(cur); rows.push(row) }
   return rows.map(r => r.map(t => ({ t: t.trim(), fill: '' })))
 }
-// Excel からコピーした範囲（タブ区切り）か CSV
-export function gridFromText(text) {
+// Excel からコピーした範囲（タブ区切り）か CSV。区切りは1行目（見出し）で決める：本文のコメントにタブが入っていても CSV のまま読む
+export function gridFromText(text, delim) {
   const s = String(text || '').replace(/^﻿/, '')
-  return parseDelimited(s, s.includes('\t') ? '\t' : ',')
+  if (!delim) { const first = s.split(/\r?\n/).find(l => l.trim()) || ''; delim = (first.match(/\t/g) || []).length >= (first.match(/,/g) || []).length && first.includes('\t') ? '\t' : ',' }
+  return parseDelimited(s, delim)
 }
 
 // .xlsx は SheetJS（公式 CDN）をそのときだけ読み込む

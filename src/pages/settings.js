@@ -104,7 +104,8 @@ function HealthLink({ s }) {
     if (!rows.length) return toast('取り込める行がありませんでした（日付,指標,値 の形式）', 'error')
     api.upsertHealth(rows); setCsv('')
   }
-  const example = JSON.stringify({ date: todayKey(), metrics: { steps: 8123, sleep_hours: 6.8, weight_kg: 70.2, resting_hr: 58, active_kcal: 420 } }, null, 2)
+  const example = JSON.stringify({ date: todayKey(), metrics: { steps: 8123, weight_kg: 70.2, active_kcal: 420, diet_kcal: 1850, protein_g: 78, fat_g: 62, carbs_g: 240 } }, null, 2)
+  const guide = 'https://github.com/tanakax-y/life-dashboard/blob/main/docs/iphone-shortcut.md'
   return html`<${Card} title="iPhone ヘルスケア連携" id="set-health" sub="ヘルスケアの数値を毎日 Supabase に送り、ログ分析・ツイン・ライフDD に反映します（LifeLog からも同じテーブルを使えます）">
     <ol class="steps">
       <li><b>取り込み用のキーを作る</b>
@@ -112,16 +113,18 @@ function HealthLink({ s }) {
         ${fresh && html`<div class="secret"><code>${fresh}</code><button class="btn small soft" onClick=${() => { navigator.clipboard?.writeText(fresh); toast('コピーしました') }}>コピー</button></div>`}
         ${tokens?.length > 0 && html`<ul class="tokens">${tokens.map(t => html`<li><span>${t.label}</span><small class="muted">発行 ${fmtDate(t.created_at.slice(0, 10))}${t.last_used_at ? `・最終受信 ${fmtDate(t.last_used_at.slice(0, 10))}` : '・まだ受信なし'}</small><button class="link" onClick=${async () => { if (confirm('このキーを無効にしますか？')) { await S.backend.removeToken(t.token_hash); load() } }}>無効にする</button></li>`)}</ul>`}
       </li>
-      <li><b>iPhone の「ショートカット」アプリでオートメーションを作る</b>
-        <p class="small">「個人用オートメーション → 時刻（毎朝 7:00 など）」で、次の順にアクションを並べます。</p>
+      <li><b>iPhone の「ショートカット」アプリで、毎朝送るオートメーションを作る</b>
+        <p class="small">作り方は <a href=${guide} target="_blank" rel="noopener">iPhone ショートカットの作り方</a> に1手順ずつまとめています（iPhone で開きながら作れます）。あらまし：</p>
         <ul class="small muted">
-          <li>「ヘルスケアサンプルを検索」で 歩数・睡眠・体重・安静時心拍数 などを「昨日」で取得し、合計／平均を計算</li>
-          <li>「辞書」に <code>date</code> と <code>metrics</code>（下の例の形）を入れる</li>
-          <li>「URLの内容を取得」：方法 POST、URL は下記、ヘッダ <code>x-ingest-token</code> に発行したキー、本文は JSON で辞書を指定</li>
+          <li>「ヘルスケアサンプルを検索」で、昨日の 歩数・体重・摂取エネルギー・たんぱく質 などを取り出し、1日の合計（体重は平均）を計算</li>
+          <li>「URLの内容を取得」：方法 POST、URL は下の送信先、ヘッダ <code>x-ingest-token</code> に発行したキー、本文は JSON で <code>date</code> と <code>metrics</code></li>
+          <li>「個人用オートメーション → 時刻」で毎朝動かす</li>
         </ul>
         <div class="code"><div class="muted small">送信先</div><code>${endpoint}</code></div>
-        <div class="code"><div class="muted small">本文の例（使える指標：${Object.keys(METRICS).join(', ')}）</div><pre>${example}</pre></div>
-        <p class="hint">受け口（Supabase Edge Function「health-ingest」）はデプロイ済みです（コードは <code>supabase/functions/health-ingest</code>）。同じ日・同じ指標を送り直すと上書きされます。「Health Auto Export」などのアプリから同じ形で送ることもできます。</p>
+        <div class="code"><div class="muted small">本文の例</div><pre>${example}</pre></div>
+        <p class="small muted">使える指標：${Object.entries(METRICS).map(([k, M]) => `${k}（${M.label}）`).join('、')}</p>
+        <p class="hint">Google Health（旧 Fitbit）や あすけん のデータは、それぞれのアプリからヘルスケアに書き込むようにしておけば、同じショートカットで送れます（Google Health：プロフィール → パートナーアプリ → Apple Health／あすけん：アプリの設定からヘルスケア連携）。
+          同じ日・同じ指標を送り直すと上書きされます。0 は「記録なし」として扱います（エクササイズを除く）。受け口は Supabase Edge Function「health-ingest」（デプロイ済み）。</p>
       </li>
       <li><b>または CSV で取り込む</b>
         <p class="small muted">1行に「日付,指標,値」。例：<code>2026-11-27,steps,8123</code></p>

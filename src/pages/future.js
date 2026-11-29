@@ -92,14 +92,15 @@ function Timeline({ s, onEdit, onTrip }) {
         <thead><tr>
           <th class="sticky">年</th><th>あなた</th>
           ${people.map(x => { const bad = birthdayIssue(x.birthday); return html`<th class="click" onClick=${() => setPersonEdit(x)} title=${bad ? `誕生日が${bad}` : '編集'}><span class="dot" style=${{ background: x.color }}></span>${x.name}${bad && html` <span class="err" aria-label="誕生日を確認">⚠</span>`}</th>` })}
-          <th class="ev-col">出来事</th>
+          <th class="ev-col">出来事</th><th class="trip-col">旅行</th>
           ${showMoney && html`<th class="num">年間収支</th><th class="num" title="過去の年は記録した残高（実績）、今年からは試算">年末資産</th>`}
         </tr></thead>
         <tbody>
           ${years.map(y => {
             const me = by ? y - by : null
             const r = y >= y0 ? simBy[y] : null
-            const evsY = (byYear[y] || []).sort((a, b) => (a.date > b.date ? 1 : -1))
+            const allY = (byYear[y] || []).sort((a, b) => (a.date > b.date ? 1 : -1))
+            const evsY = allY.filter(e => e.kind !== 'trip'), tripsY = allY.filter(e => e.kind === 'trip')
             const isPast = y < y0
             return html`<tr ref=${y === y0 ? nowRef : null} class=${cls(isPast && 'past', y === y0 && 'now', me === ra && 'retire', me != null && me % 10 === 0 && 'decade')}>
               <td class="sticky"><b>${y}</b><small class="muted">${wareki(y)}</small></td>
@@ -113,6 +114,10 @@ function Timeline({ s, onEdit, onTrip }) {
               <td class="ev-col">
                 <div class="chips">${evsY.map(chip)}
                 <button class="evadd" onClick=${() => onEdit({ date: `${y}-01-01` })} aria-label=${`${y}年に出来事を追加`}>＋</button></div>
+              </td>
+              <td class="trip-col">
+                <div class="chips">${tripsY.map(chip)}
+                <button class="evadd" onClick=${() => onTrip({ status: y < y0 ? 'done' : 'plan', start_date: `${y}-01-01`, date_precision: 'year' })} aria-label=${`${y}年に旅行を追加`}>＋</button></div>
               </td>
               ${showMoney && (isPast
                 ? html`<td class="num"></td><td class="num actual">${actual[y] != null ? man(actual[y]) : ''}</td>`

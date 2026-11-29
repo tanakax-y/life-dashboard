@@ -5,10 +5,12 @@ import { Tabs, PageHead, Empty, Pill, FormModal, useLocal, go, Stat, Card } from
 import { Icon } from '../icons.js'
 import { LineChart, Meter } from '../charts.js'
 import { useLogSummary } from '../derived.js'
-import { KINDS, STATUS, SUBJECT_COLORS, PRESET_SUBJECTS, PRESET_KEYWORDS, monthOf, thisMonth, addMonths, monthRange, ymText, parseYm, toYm, sortEntries, md, passText, examGroups, learnRollup, guessSubject, mapKey, dailyDone } from '../learn.js'
+import { KINDS, STATUS, SUBJECT_COLORS, PRESET_SUBJECTS, PRESET_KEYWORDS, monthOf, thisMonth, addMonths, monthRange, ymText, parseYm, toYm, sortEntries, md, passText, examGroups, learnRollup, guessSubject, mapKey, dailyDone, spKey } from '../learn.js'
 import { ImportModal } from './learn-import.js'
+import { StudyplusTab } from './learn-studyplus.js'
+import { useStudyplus } from '../studyplus.js'
 
-const TABS = [['map', 'ロードマップ'], ['daily', '毎日の記録'], ['scores', 'スコア・資格'], ['subjects', 'テーマと連携']]
+const TABS = [['map', 'ロードマップ'], ['daily', '毎日の記録'], ['studyplus', 'Studyplus'], ['scores', 'スコア・資格'], ['subjects', 'テーマと連携']]
 const NOMAP = {}
 
 export function Learn({ sub }) {
@@ -19,16 +21,18 @@ export function Learn({ sub }) {
   const sum = useLogSummary(s)
   const subjects = useMemo(() => s.ld_learn_subjects.filter(x => !x.archived), [s.ld_learn_subjects])
   const map = s.profile.settings?.learnMap || NOMAP
-  const roll = useMemo(() => learnRollup(s.lifelog, sum, subjects, map), [s.lifelog, sum, subjects, map])
+  const sp = useStudyplus()
+  const roll = useMemo(() => learnRollup(s.lifelog, sum, subjects, map, sp.daily), [s.lifelog, sum, subjects, map, sp.daily])
   const [edit, setEdit] = useState(null) // { type: 'entry' | 'memo' | 'subject', value }
   const [imp, setImp] = useState(false)
-  const ctx = { s, subjects, roll, sum, map, setEdit, setImp }
+  const ctx = { s, subjects, roll, sum, map, sp, setEdit, setImp }
   return html`<div class="page">
     <${PageHead} title="学び" sub="資格・語学・読書を月ごとに計画し（ロードマップ）、LifeLog の毎日の記録と並べて振り返る"
       right=${html`<button class="btn ghost small" onClick=${() => setImp(true)}>Excel・CSV から取り込む</button><button class="icon-btn" onClick=${reloadLifelog} title="LifeLog から読み直す"><${Icon} name="refresh" /></button>`} />
     <${Tabs} tabs=${TABS} value=${t} onChange=${k => { setTab(k); if (sub) go('learn') }} />
     ${t === 'map' && html`<${Roadmap} ...${ctx} />`}
     ${t === 'daily' && html`<${Daily} ...${ctx} />`}
+    ${t === 'studyplus' && html`<${StudyplusTab} ...${ctx} />`}
     ${t === 'scores' && html`<${Scores} ...${ctx} />`}
     ${t === 'subjects' && html`<${Subjects} ...${ctx} />`}
     ${edit?.type === 'entry' && html`<${EntryModal} value=${edit.value} s=${s} subjects=${subjects} onClose=${() => setEdit(null)} />`}
@@ -141,7 +145,7 @@ function Summary({ s, subjects, roll, editE }) {
     <${Stat} label="今月の予定" value=${`${now.length}件`} sub=${`済み ${now.filter(e => e.status === 'done').length}・重要 ${now.filter(e => e.important).length}`} />
     <${Stat} label="次の試験" value=${next ? next.title : '—'} sub=${next ? `${fmtDate(next.day || next.month)}・${untilText(next.day || next.month)}` : '予定はまだありません'} onClick=${next ? () => editE(next) : null} />
     <${Stat} label=${`${y}年の受験`} value=${`${yearEx.length}回`} sub=${`合格 ${yearEx.filter(e => e.passed).length}・スコア ${yearEx.filter(e => e.score != null).map(e => e.score).join('→') || '—'}`} />
-    <${Stat} label="今月 LifeLog で学んだ日" value=${roll ? `${days}日` : '—'} sub=${roll ? `時間の記録 ${round(mins / 60, 1)}h` : subjects.length ? 'LifeLog を読み込み中…' : ''} onClick=${() => go('learn', 'daily')} />
+    <${Stat} label="今月 学んだ日（LifeLog・Studyplus）" value=${roll ? `${days}日` : '—'} sub=${roll ? `時間の記録 ${round(mins / 60, 1)}h` : subjects.length ? '読み込み中…' : ''} onClick=${() => go('learn', 'daily')} />
   </div>`
 }
 
@@ -159,14 +163,14 @@ const MemoBox = ({ x, c, onClick }) => html`<button type="button" class=${cls('l
 function Roll({ c, sb }) {
   const d = c?.days || 0, h = (c?.mins || 0) / 60, tg = sb.target_days, th = Number(sb.target_hours) || null
   const v = tg ? d / tg : th ? h / th : null
-  return html`<div class="lr-roll" title=${`LifeLog の記録：${d}日${h ? `・${round(h, 1)}時間` : ''}${tg ? `（月の目標 ${tg}日）` : ''}${th ? `（月の目標 ${th}時間）` : ''}`}>
+  return html`<div class="lr-roll" title=${`LifeLog・Studyplus の記録：${d}日${h ? `・${round(h, 1)}時間` : ''}${c?.spMins ? `（うち Studyplus ${round(c.spMins / 60, 1)}時間）` : ''}${tg ? `（月の目標 ${tg}日）` : ''}${th ? `（月の目標 ${th}時間）` : ''}`}>
     <span>○${d}${tg ? `/${tg}` : ''}日${h || th ? `・${round(h, 1)}${th && !tg ? `/${th}` : ''}h` : ''}</span>
     ${v != null && html`<${Meter} value=${v} max=${1} thin color=${v >= 1 ? 'var(--good)' : sb.color} />`}
   </div>`
 }
 
 /* ================= 毎日の記録（LifeLog のデイリーを読むだけ） ================= */
-function Daily({ s, subjects, roll, sum, setEdit }) {
+function Daily({ s, subjects, roll, sum, sp }) {
   const ll = s.lifelog
   const cur = thisMonth()
   const [m, setM] = useState(cur)
@@ -174,10 +178,17 @@ function Daily({ s, subjects, roll, sum, setEdit }) {
   if (!ll) return html`<div class="loading">LifeLog を読み込み中…</div>`
   if (ll.error) return html`<div class="card errbox"><b>LifeLog のデータを読めませんでした</b><p>${ll.error}</p></div>`
   const items = ll.dailyItems.filter(i => !i.hidden)
+  // Studyplus：この月の テーマ → 日 → 分
+  const spDay = {}
+  for (const r of sp?.daily || []) {
+    if (!r.date.startsWith(m.slice(0, 7))) continue
+    const sid = roll?.spSub[spKey(r)]; if (!sid) continue
+    const x = (spDay[sid] ||= {}); x[r.date] = (x[r.date] || 0) + r.duration_sec / 60
+  }
   const groups = []
   for (const sb of subjects) {
     const its = items.filter(i => roll?.itemSub[i.id] === sb.id), acts = ll.actions.filter(a => roll?.actSub[a.id] === sb.id)
-    if (its.length || acts.length) groups.push({ key: sb.id, name: sb.name, color: sb.color, items: its, acts, sb })
+    if (its.length || acts.length || spDay[sb.id]) groups.push({ key: sb.id, name: sb.name, color: sb.color, items: its, acts, sp: spDay[sb.id], sb })
   }
   const unmapped = items.filter(i => !roll?.itemSub[i.id])
   if ((all || !groups.length) && unmapped.length) groups.push({ key: 'none', name: subjects.length ? 'テーマなし' : 'デイリーの項目', color: 'var(--muted2)', items: unmapped, acts: [] })
@@ -186,6 +197,8 @@ function Daily({ s, subjects, roll, sum, setEdit }) {
   const today = todayKey()
   const vals = sum?.vals || {}
   const minsOf = (g, d) => g.acts.reduce((t, a) => t + (sum?.byDay[d]?.[a.id] || 0), 0)
+  const ncol = g => g.items.length + (g.acts.length ? 1 : 0) + (g.sp ? 1 : 0)
+  const spTot = g => Object.values(g.sp || {}).reduce((a, b) => a + b, 0)
   const mc = roll?.byMonth[m] || {}
   const first = ll.dailyValues[0]?.day
   return html`
@@ -200,17 +213,20 @@ function Daily({ s, subjects, roll, sum, setEdit }) {
       ${!roll?.mapped.size && html`<p class="hint">まだ LifeLog の項目がどのテーマにもつながっていません。<button class="link" onClick=${() => go('learn', 'subjects')}>テーマと連携</button>でキーワードか対応づけを設定してください。</p>`}</div>`}
     ${!items.length ? html`<${Empty} icon="📅" text="LifeLog にデイリーの項目がありません" />` : !groups.length ? html`<${Empty} icon="📅" text="表示する項目がありません" />` : html`
     <div class="tl-wrap card dm-wrap"><table class="tl dm">
-      <thead><tr><th class="sticky dm-d" rowspan="2">日付</th>${groups.map(g => html`<th class="dm-g" colspan=${g.items.length + (g.acts.length ? 1 : 0)} style=${{ '--c': g.color }}>${g.name}</th>`)}</tr>
-        <tr>${groups.map(g => [...g.items.map(i => html`<th class="dm-i" title=${i.name}>${i.icon} ${i.name}</th>`), g.acts.length ? html`<th class="dm-i" title=${'LifeLog の時間：' + g.acts.map(a => a.name).join('・')}>⏱ 時間</th>` : null])}</tr></thead>
+      <thead><tr><th class="sticky dm-d" rowspan="2">日付</th>${groups.map(g => html`<th class="dm-g" colspan=${ncol(g)} style=${{ '--c': g.color }}>${g.name}</th>`)}</tr>
+        <tr>${groups.map(g => [...g.items.map(i => html`<th class="dm-i" title=${i.name}>${i.icon} ${i.name}</th>`), g.acts.length ? html`<th class="dm-i" title=${'LifeLog の時間：' + g.acts.map(a => a.name).join('・')}>⏱ 時間</th>` : null,
+          g.sp ? html`<th class="dm-i" title="Studyplus に記録した時間（分）">📗 Studyplus</th>` : null])}</tr></thead>
       <tbody>${days.map(d => { const wd = keyToDate(d).getDay(); return html`<tr class=${cls(wd === 6 && 'sat', wd === 0 && 'sun', d === today && 'today', d > today && 'fut')}>
         <td class="sticky dm-d">${md(d)}<small>${WD[wd]}</small></td>
         ${groups.map(g => [...g.items.map(i => { const v = vals[i.id]?.[d]; const x = cellView(i, v); return html`<td class=${cls('dm-v', x.c)} title=${v != null && x.c === 'tx' ? v : null}>${x.t}</td>` }),
-          g.acts.length ? (mm => html`<td class="dm-v num">${mm >= 1 ? round(mm / 60, 1) : ''}</td>`)(minsOf(g, d)) : null])}
+          g.acts.length ? (mm => html`<td class="dm-v num">${mm >= 1 ? round(mm / 60, 1) : ''}</td>`)(minsOf(g, d)) : null,
+          g.sp ? html`<td class="dm-v num sp">${g.sp[d] ? `${Math.round(g.sp[d])}分` : ''}</td>` : null])}
       </tr>` })}</tbody>
       <tfoot><tr><td class="sticky dm-d">計</td>${groups.map(g => [...g.items.map(i => html`<td class="dm-v num">${days.filter(d => dailyDone(i, vals[i.id]?.[d])).length || ''}</td>`),
-        g.acts.length ? html`<td class="dm-v num">${round(days.reduce((t, d) => t + minsOf(g, d), 0) / 60, 1) || ''}</td>` : null])}</tr></tfoot>
+        g.acts.length ? html`<td class="dm-v num">${round(days.reduce((t, d) => t + minsOf(g, d), 0) / 60, 1) || ''}</td>` : null,
+        g.sp ? html`<td class="dm-v num">${round(spTot(g) / 60, 1)}h</td>` : null])}</tr></tfoot>
     </table></div>`}
-    <p class="hint">○＝やった・－＝休み・数字や文字は LifeLog に入れた値。下の「計」はその月にやった日数（時間は合計）。${first ? `LifeLog のデイリーは ${fmtDate(first)} から読み込んでいます（約13か月分）。` : ''}</p>`
+    <p class="hint">○＝やった・－＝休み・数字や文字は LifeLog に入れた値。📗 は Studyplus に記録した時間（教材をテーマにつないだもの）。下の「計」はその月にやった日数（時間は合計）。${first ? `LifeLog のデイリーは ${fmtDate(first)} から読み込んでいます（約13か月分）。` : ''}</p>`
 }
 function cellView(i, v) {
   if (v == null || v === '') return { t: '', c: '' }
@@ -299,6 +315,7 @@ function Subjects({ s, subjects, map, setEdit }) {
       <div class="tbl-wrap map-tbl"><table class="tbl small"><tbody>${ll.dailyItems.filter(i => !i.hidden).map(i => html`<tr><td>${i.icon} ${i.name}<small class="muted">　${KIND_JA[i.kind] || i.kind}${i.is_habit ? '・習慣' : ''}</small></td><td style="width:42%">${sel('i', i)}</td></tr>`)}</tbody></table></div>
       <h4 class="sub-h">時間のアクション</h4>
       <div class="tbl-wrap map-tbl"><table class="tbl small"><tbody>${ll.actions.filter(a => !a.archived).map(a => html`<tr><td>${a.icon} ${a.name}</td><td style="width:42%">${sel('a', a)}</td></tr>`)}</tbody></table></div>`}
+      <p class="hint">Studyplus の教材は <button class="link" onClick=${() => go('learn', 'studyplus')}>Studyplus</button> タブの「教材ごと」で、同じようにテーマにつなげます。</p>
     <//>
   </div>`
 }

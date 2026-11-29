@@ -150,6 +150,7 @@ function buildBase() {
     ld_risks: risks, ld_goals: goals, ld_wheel: wheel, ld_accounts: accounts, ld_balances: balances,
     ld_cf_plans: [{ id: id(), name: '基本プラン', params: plan, is_default: true }],
     lifelog: demoLifelog(R), health: demoHealth(R), tokens: [],
+    ld_world_events: demoWorld(), worldTokens: [],
   }
   return Object.assign(out, buildFinDemo(out))
 }
@@ -301,6 +302,12 @@ function demoHealth(R) {
     out.push({ day, metric: 'resting_hr', value: Math.round(58 + R() * 8), unit: 'bpm', source: 'demo' })
     if (d % 2 === 0) out.push({ day, metric: 'weight_kg', value: Math.round(w * 10) / 10, unit: 'kg', source: 'demo' })
     out.push({ day, metric: 'active_kcal', value: Math.round(250 + R() * 350), unit: 'kcal', source: 'demo' })
+    // 食事（あすけん がヘルスケアに書き込んだ形）。つけ忘れの日もある
+    if (d <= 90 && R() > 0.15) {
+      const p = 60 + R() * 35, f = 50 + R() * 35, c = 220 + R() * 110
+      const meal = { protein_g: p, fat_g: f, carbs_g: c, fiber_g: 11 + R() * 9, diet_kcal: p * 4 + f * 9 + c * 4 }
+      for (const [metric, v] of Object.entries(meal)) out.push({ day, metric, value: Math.round(v * 10) / 10, unit: metric === 'diet_kcal' ? 'kcal' : 'g', source: 'demo' })
+    }
   }
   return out
 }
@@ -314,7 +321,7 @@ function demoLearn(base) {
   const thisM = M(Y, now.getMonth() + 1)
   const S = (name, color, extra = {}) => ({ id: uuid(), name, color, keywords: [], target_days: null, target_hours: null, archived: false, note: '', ...extra })
   const sb = {
-    life: S('Life', '#52514e'), cert: S('資格', '#eb6834'), toeic: S('TOEIC', '#2a78d6'),
+    life: S('Life', '#52514e'), cert: S('資格', '#eb6834'), toeic: S('TOEIC', '#2a78d6', { keywords: ['TOEIC'] }),
     eng: S('英語', '#1baf7a', { keywords: ['英語', '単語', 'リスニング', 'シャドーイング'], target_days: 20 }),
     ai: S('AI・データ', '#6250d6', { keywords: ['AI', '勉強', 'Udemy'], target_hours: 15 }),
     fin: S('財務・会計', '#eda100', { keywords: ['簿記', '会計'] }),
@@ -390,4 +397,52 @@ function demoLearn(base) {
     if (R() < 0.8) ll.dailyValues.push({ item_id: words.id, day, value: String(R() < 0.1 ? 0 : 10 + Math.floor(R() * 50)) })
   }
   return { ld_learn_subjects: subjects, ld_learn_entries: entries, ld_learn_memos: memos }
+}
+
+// Studyplus の記録のサンプル（約3年分。ld_studyplus_records と同じ形）。教材名がテーマのキーワードに合うと、ロードマップの実績に入る
+export function buildStudyplusDemo() {
+  const R = rng(31)
+  const today = startOfDay(new Date())
+  const M = (code, title, type, unit, from, to, p, mins, amt) => ({ code, title, type, unit, from, to, p, mins, amt })
+  const mats = [
+    M('demo-app-1', '英単語アプリ（でる1000問）', 'itunes_app', '問', 1100, 0, 0.75, [10, 25], [20, 60]),
+    M('demo-book-1', 'TOEIC 公式問題集 8', 'amazon', 'ページ', 1000, 600, 0.35, [30, 90], [5, 20]),
+    M('demo-book-2', 'TOEIC 公式問題集 10', 'amazon', 'ページ', 420, 0, 0.3, [30, 90], [5, 20]),
+    M('demo-priv-1', 'Udemy：Python で学ぶデータ分析', 'private', 'レクチャー', 500, 200, 0.4, [20, 60], [1, 4]),
+    M('demo-priv-2', 'AI 論文の要約', 'private', '本', 240, 0, 0.25, [15, 45], [1, 2]),
+    M('demo-book-3', '日商簿記2級 テキスト', 'amazon', 'ページ', 1100, 900, 0.6, [40, 120], [10, 30]),
+    M('demo-book-4', 'はじめての統計学', 'amazon', 'ページ', 700, 520, 0.3, [20, 60], [5, 15]),
+    M('demo-priv-3', 'Podcast（英語）', 'private', '本', 800, 0, 0.3, [15, 30], [1, 2]),
+  ]
+  const out = []
+  let id = 900000000
+  for (let d = 1100; d >= 1; d--) {
+    const day = addDays(today, -d), date = dayKey(day), wk = day.getDay() === 0 || day.getDay() === 6
+    for (const m of mats) {
+      if (d > m.from || d < m.to || R() > m.p * (wk ? 1.2 : 1)) continue
+      const min = Math.round(m.mins[0] + R() * (m.mins[1] - m.mins[0]))
+      const hh = wk ? 9 + Math.floor(R() * 10) : R() < 0.5 ? 6 + Math.floor(R() * 2) : 20 + Math.floor(R() * 3)
+      out.push({ record_id: ++id, date, start_time: `${String(hh).padStart(2, '0')}:${String(Math.floor(R() * 60)).padStart(2, '0')}:00`, material_code: m.code, material_title: m.title, material_type: m.type,
+        duration_sec: min * 60, amount: Math.round(m.amt[0] + R() * (m.amt[1] - m.amt[0])), unit: m.unit, comment: R() < 0.15 ? ['集中できた', '眠かった', '通勤中', '復習多め', '新しい章'][Math.floor(R() * 5)] : '', recorded_at: null })
+    }
+  }
+  return out
+}
+
+// 世の中の予定（架空の例。日付は今日からの相対）
+function demoWorld() {
+  const k = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+  const w = (n, category, title, extra = {}) => ({ id: uuid(), category, title, start_date: k(n), end_date: null, start_time: null, end_time: null, location: '', url: '', org: '', summary: '', importance: 2, certainty: 'confirmed', recur: '', source: 'auto', external_key: `demo:${category}:${n}`, hidden: false, updated_at: new Date().toISOString(), ...extra })
+  return [
+    w(3, 'politics', '（例）中央銀行の金融政策決定会合', { end_date: k(4), org: '中央銀行', summary: '金利の見通しが変わると為替・株価に影響', importance: 3 }),
+    w(12, 'politics', '（例）主要国首脳会議', { end_date: k(14), location: '海外', summary: 'エネルギー・安全保障・AI の規制が議題に上りそう', importance: 3 }),
+    w(40, 'politics', '（例）大統領選挙', { importance: 3, certainty: 'expected' }),
+    w(6, 'ai', '（例）クラウド大手の年次カンファレンス', { end_date: k(9), org: 'クラウド大手', location: 'ラスベガス／オンライン', summary: '生成 AI の新サービス・自社チップの発表が見込まれる', importance: 3 }),
+    w(20, 'ai', '（例）半導体メーカーの決算発表', { start_time: '06:20', org: '半導体メーカー', summary: 'データセンター向けの売上が AI 投資の温度感を示す' }),
+    w(60, 'ai', '（例）検索大手の開発者会議', { end_date: k(61), start_time: '02:00', org: '検索大手', certainty: 'expected', importance: 3 }),
+    w(8, 'learn', '（例）生成 AI 活用セミナー（オンライン）', { start_time: '19:00', end_time: '20:30', location: 'オンライン', importance: 1 }),
+    w(25, 'learn', '（例）宇宙ビジネス展示会', { end_date: k(27), location: '東京ビッグサイト', summary: '衛星データ・ロケットの展示' }),
+    w(18, 'people', '友人Aの誕生日', { start_date: `1985-${k(18).slice(5)}`, recur: 'yearly', source: 'manual', external_key: null }),
+    w(33, 'people', 'いとこの結婚式', { start_time: '11:00', location: '横浜', source: 'manual', external_key: null, importance: 3 }),
+  ]
 }

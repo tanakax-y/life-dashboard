@@ -21,9 +21,10 @@
 | ホーム | 今日の言葉・今日の心得・人生の現在地・デジタルツイン（6面）・カウントダウン・今週の自分・お金の見通し・気をつけたいこと・目標・やりたいこと |
 | 未来年表 | 自分と家族の年齢・学年・出来事・職歴・旅・年間収支・年末資産を年ごとに（過去の年も：なし〜生まれてから。過去の年末資産は記録した残高）／カウントダウンと準備リスト／人生カレンダー・残り時間 |
 | 振り返り・棚卸 | 振り返り年表（出来事・職歴・旅・LifeLog の月次）／旅の記録（世界地図・都道府県マップ・一覧。時期・誰と・感想・コメント・写真リンク）／人生曲線／キャリア棚卸（Will・Can・Must、棚卸の問い）／スキル |
+| 世の中の予定 | 政治・地政学／AI 業界の発表（MS・Google・AWS・NVIDIA・中国勢など）／AI・IT・宇宙を学べるイベント／友人・親族（手入力と家族の誕生日）。月ごとの一覧、重要度・見込み、各予定に「Google カレンダーに追加」。毎朝4時に自動更新 |
 | 夢・目標 | ビジョン・価値観／ライフバランス（人生の輪）／目標（人生〜今期）／やりたいことリスト |
 | 本・心得・名言 | 読書記録（Google Books 検索）／自分の心得／名言集 |
-| 学び | 学習ロードマップ（年月 × テーマ：予定・受験・本・結果・メモ、重要の黄色、方針メモ）／LifeLog の毎日の記録（日付 × 項目をテーマごとに、週末の色分け）と月の実績（日数・時間 vs 月の目標）／スコアの推移・資格の一覧／Excel（月次シート）・CSV・貼り付けからの取り込み |
+| 学び | 学習ロードマップ（年月 × テーマ：予定・受験・本・結果・メモ、重要の黄色、方針メモ）／LifeLog の毎日の記録（日付 × 項目をテーマごとに、週末の色分け）と月の実績（日数・時間 vs 月の目標）／Studyplus の勉強時間（年別・月別・教材別、直近の記録。教材をテーマにつないで月の実績に合算）／スコアの推移・資格の一覧／Excel（月次シート）・CSV・貼り付け・Studyplus の CSV からの取り込み |
 | お金・CF | バランスシート／キャッシュフロー（教育費・出来事の費用込み）／モンテカルロ（1,000通り）＋what-if／前提の編集／家計（分類 × 年・月）／毎日の支出（1日の目標・日残・月残）／資産の計画と実績（NISA・一般・現金・DC・持株会）／取り込み（Excel・MoneyForward ME・SBI証券・Gmail） |
 | リスク・DD | ライフDD（自動所見と総合評価）／リスク台帳（ヒートマップ）／ストレステスト |
 | ログ分析 | LifeLog の時間・習慣・タスク・メモ、ヘルスケアの推移 |
@@ -36,12 +37,14 @@
 - LifeDashboard のテーブルは `ld_` プレフィックス（`ld_profile`, `ld_people`, `ld_events`, `ld_trips`, `ld_career`, `ld_skills`, `ld_list_items`, `ld_quotes`, `ld_risks`, `ld_goals`, `ld_wheel`, `ld_accounts`, `ld_balances`, `ld_cf_plans`）
 - LifeLog のテーブル（`tb_`）は**読むだけ**：`tb_actions`, `tb_logs`, `tb_daily_items`, `tb_daily_values`, `tb_items`, `tb_memos`
 - 学び：`ld_learn_subjects`（テーマ＝ロードマップの列。keywords で LifeLog の項目を自動で対応づけ、月の目標日数・時間）、`ld_learn_entries`（年月 × テーマのマス。month は月初、受験は score・passed）、`ld_learn_memos`（期間の方針メモ）。LifeLog の項目との対応づけの上書きは `ld_profile.settings.learnMap`
+- Studyplus：`ld_studyplus_records`（1行＝1回の記録。主キー user_id + record_id、date・start_time は日本時間、duration_sec は秒）と、ビュー `ld_studyplus_daily`（日別 × 教材の集計。security_invoker なので RLS はそのまま）。学び → 取り込み で studyplus_records_all.csv を選ぶと、ログイン中のユーザーで upsert（同じ record_id は上書き）。教材とテーマの対応づけは keywords と `learnMap` の `s:教材コード`。CSV のコメントは個人的な内容を含むので、リポジトリには置かない
 - ヘルスケア：`health_metrics_daily`（1日×指標で1行）、`health_ingest_tokens`（取り込みキーのハッシュ）
 - どのテーブルも RLS で「自分の行だけ」。スキーマは [supabase/migrations](supabase/migrations) に写しあり
 - 金額の単位は**万円**
 - 家計：`ld_fin_categories`（分類。番号 0001 など）、`ld_fin_transactions`（明細。**円**で支出はマイナス。`external_id` で取り込みの重複を防ぐ。`item` は毎日の支出の項目）、`ld_fin_settings`（1日の目標・項目・自動分類ルール・科目の対応など。1人1行）
 - 資産の月次：`ld_asset_months`（計画・拠出・分配金など。**万円**。月末の残高は `ld_balances` に記録し、`ld_fin_settings.bucket_map` で科目を NISA・一般・現金・DC・持株会に対応づける）
 - Gmail 取り込み：`ld_fin_ingest_tokens`（キーのハッシュ）
+- 世の中の予定：`ld_world_events`（category は politics・ai・learn・people。時刻は日本時間。source=auto は自動更新で external_key で重複を防ぐ、manual は手入力・手で直したもの。hidden は非表示。recur=yearly は毎年）、`ld_world_ingest_tokens`（自動更新のキーのハッシュ）。自動更新の仕組みとルーティンの指示は [docs/world-events.md](docs/world-events.md)。Edge Function `world-ingest` は 2026-11-29 にデプロイ済み（JWT 検証はオフ）
 - 誕生日が1900年より前・1年より先（2121年のような打ち間違い）のときは画面に⚠を出し、その人を年齢・学年・教育費の計算から外す。出産予定日は1年先まで入れられる
 
 ## iPhone ヘルスケア連携
@@ -53,9 +56,14 @@
    ```
 2. LifeDashboard の 設定 → iPhone ヘルスケア連携 で「キーを発行」（キーは発行時に一度だけ表示）
 3. iPhone の「ショートカット」で毎朝のオートメーションを作り、ヘルスケアの値を
-   `POST https://aowozgaddvxfrmxvhdms.supabase.co/functions/v1/health-ingest`（ヘッダ `x-ingest-token`）に送る
-   本文の例：`{"date":"2026-11-27","metrics":{"steps":8123,"sleep_hours":6.8,"weight_kg":70.2}}`
+   `POST https://aowozgaddvxfrmxvhdms.supabase.co/functions/v1/health-ingest`（ヘッダ `x-ingest-token`）に送る。
+   作り方は [docs/iphone-shortcut.md](docs/iphone-shortcut.md)（実機ではまだ確かめていない）
+   本文の例：`{"date":"2026-11-27","metrics":{"steps":8123,"weight_kg":70.2,"diet_kcal":1850,"protein_g":78}}`
 4. CSV（`日付,指標,値`）を設定画面に貼って取り込むこともできます
+5. Google Health（旧 Fitbit）と あすけん は、それぞれのアプリからヘルスケアに書き込めば、同じショートカットで送れる。
+   食事の指標は `diet_kcal`・`protein_g`・`fat_g`・`carbs_g`・`fiber_g`（ログ分析 → ヘルスケア の「食事」に PFC バランスと推移）
+6. 値が 0 の日は「記録なし」として扱う（測っていない日・食事をつけていない日。エクササイズの0分だけは0として数える）。
+   受け口の `UNITS` にない指標は単位が空で保存されるが、画面の単位は `src/pages/log.js` の `METRICS` を使う
 
 ## 家計・資産の取り込み
 
