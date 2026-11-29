@@ -20,9 +20,15 @@
  *  PATTERNS にラベルを足してください。
  */
 
+// この日より前の利用は送らない（それより前は LifeDashboard に取り込み済み。backfill で二重にしないため）
+const SINCE = '2026-11-29'
+// 家族カードの利用（「利用者: 家族」）は送らない。家族の分も入れるなら false
+const SKIP_FAMILY = true
+
 const CARDS = [
-  { name: '三井住友カード', query: 'from:(vpass.ne.jp OR smbc-card.com OR contact.vpass.ne.jp) subject:(ご利用 OR 利用通知)' },
-  { name: '楽天カード', query: 'from:(rakuten-card.co.jp) subject:(カード利用のお知らせ OR ご利用)' },
+  { name: '三井住友カード', query: 'from:(vpass.ne.jp OR smbc-card.com OR contact.vpass.ne.jp) subject:(ご利用のお知らせ OR 利用通知)' },
+  // 速報版は店名がなく、後から届く確定版と二重になるので読まない
+  { name: '楽天カード', query: 'from:(rakuten-card.co.jp) subject:(カード利用のお知らせ) -subject:速報版' },
   { name: 'JCB', query: 'from:(jcb.co.jp) subject:(ご利用 OR 利用通知)' },
   { name: 'セゾンカード', query: 'from:(saisoncard.co.jp OR saison.co.jp) subject:(ご利用 OR 利用通知)' },
   { name: 'PayPayカード', query: 'from:(paypay-card.co.jp) subject:(ご利用)' },
@@ -58,6 +64,7 @@ function parseMessage_(subject, body, mailDate) {
   const blocks = starts.length ? starts.map((s, k) => ({ date: s.date, text: text.slice(s.i, k + 1 < starts.length ? starts[k + 1].i : text.length) })) : [{ date: ymd_(mailDate), text: text }]
   const out = []
   for (const b of blocks) {
+    if (SKIP_FAMILY && /利用者\s*[:：]\s*家族/.test(b.text)) continue
     // 金額のラベルが利用日より前にある書式もあるので、見つからなければ全文から
     const a = PATTERNS.amount.exec(b.text) || (blocks.length === 1 ? PATTERNS.amount.exec(text) : null)
     if (!a) continue
@@ -72,6 +79,18 @@ function parseMessage_(subject, body, mailDate) {
   return out
 }
 
+// Amazon の Kindle 注文メール（digital-no-reply@amazon.co.jp）。店名は「Kindle：書名」で送り、
+// LifeDashboard の自動分類ルール（「Kindle：」→ 項目 Kindle）で毎日の支出の Kindle 列に入る
+const KINDLE_QUERY = 'from:digital-no-reply@amazon.co.jp subject:ご注文'
+function parseKindle_(subject, body) {
+  const text = String(body || '').normalize('NFKC')
+  const d = text.match(/注文日\s*[:：]\s*(\d{4})年(\d{1,2})月(\d{1,2})日/)
+  const a = text.match(/総計\s*[:：]\s*[¥￥]?\s*([\d,]+)/)
+  if (!d || !a) return null
+  const title = String(subject || '').normalize('NFKC').replace(/^.*?ご注文\s*[:：]\s*/, '').trim().slice(0, 80)
+  return { date: d[1] + '-' + pad_(d[2]) + '-' + pad_(d[3]), amount: Number(a[1].replace(/,/g, '')), merchant: 'Kindle：' + title }
+}
+
 function collect_(days) {
   const items = [], misses = []
   for (const card of CARDS) {
@@ -79,9 +98,18 @@ function collect_(days) {
     for (const th of threads) for (const msg of th.getMessages()) {
       if ((Date.now() - msg.getDate().getTime()) / 864e5 > days + 1) continue
       const found = parseMessage_(msg.getSubject(), msg.getPlainBody(), msg.getDate())
-      if (!found.length) { misses.push(card.name + '｜' + msg.getSubject() + '｜' + ymd_(msg.getDate())); continue }
-      found.forEach((x, i) => items.push({ date: x.date, amount: x.amount, merchant: x.merchant, account: card.name, external_id: 'gmail:' + msg.getId() + ':' + i }))
+      if (!found.length) { if (!SKIP_FAMILY || !/家族会員ご利用分\)$/.test(msg.getSubject())) misses.push(card.name + '｜' + msg.getSubject() + '｜' + ymd_(msg.getDate())); continue }
+      found.forEach((x, i) => { if (x.date >= SINCE) items.push({ date: x.date, amount: x.amount, merchant: x.merchant, account: card.name, external_id: 'gmail:' + msg.getId() + ':' + i }) })
     }
+  }
+  for (let start = 0; start < 1000; start += 100) {
+    const threads = GmailApp.search(KINDLE_QUERY + ' newer_than:' + days + 'd', start, 100)
+    for (const th of threads) for (const msg of th.getMessages()) {
+      const x = parseKindle_(msg.getSubject(), msg.getPlainBody())
+      if (!x) { misses.push('Kindle｜' + msg.getSubject() + '｜' + ymd_(msg.getDate())); continue }
+      if (x.date >= SINCE && x.amount) items.push({ date: x.date, amount: x.amount, merchant: x.merchant, account: 'Amazon（Kindle）', external_id: 'gmail:' + msg.getId() + ':0' })
+    }
+    if (threads.length < 100) break
   }
   return { items: items, misses: misses }
 }
@@ -136,4 +164,6 @@ function testParser() {
     ['JCBカード／ショッピングご利用のお知らせ', '【ご利用日時(日本時間)】 2026/11/27 08:15\n【ご利用金額】 3,300円\n【ご利用先】 ＪＲ東日本'],
   ]
   samples.forEach(s => console.log(JSON.stringify(parseMessage_(s[0], s[1], new Date()))))
+  console.log(JSON.stringify(parseMessage_('カード利用のお知らせ(本人・家族会員ご利用分)', '■利用日: 2026/11/27\n■利用先: 家族の店\n■利用者: 家族\n■利用金額: 900 円\n\n■利用日: 2026/11/27\n■利用先: 本人の店\n■利用者: 本人\n■利用金額: 1,200 円', new Date())))
+  console.log(JSON.stringify(parseKindle_('Amazon.co.jpでのご注文: 架空の本', '注文日: 2026年11月30日(月曜日)\n商品の小計: ￥ 499\n*総計: ￥ 494')))
 }
