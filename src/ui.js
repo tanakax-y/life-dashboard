@@ -15,7 +15,7 @@ export const Card = ({ title, sub, right, children, class: c, id, pad = true, on
 
 export const Empty = ({ icon = '🌱', title, text, action }) => html`<div class="empty"><div class="empty-i">${icon}</div>${title && html`<b>${title}</b>`}${text && html`<p>${text}</p>`}${action}</div>`
 
-export const Stat = ({ label, value, sub, delta, good, spark, onClick }) => html`<div class=${cls('stat', onClick && 'click')} onClick=${onClick}>
+export const Stat = ({ label, value, sub, delta, good, spark, onClick, title }) => html`<div class=${cls('stat', onClick && 'click')} onClick=${onClick} title=${title || undefined}>
   <span class="stat-l">${label}</span>
   <span class="stat-v">${value}</span>
   ${(sub || delta != null) && html`<span class="stat-s">${delta != null && html`<em class=${good == null ? '' : good ? 'up' : 'down'}>${delta}</em>`} ${sub}</span>`}

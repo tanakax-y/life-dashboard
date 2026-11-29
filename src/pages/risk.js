@@ -6,7 +6,7 @@ import { Icon } from '../icons.js'
 import { LineChart, manTick } from '../charts.js'
 import { SCENARIOS, runScenario } from '../sim.js'
 import { ddFindings, SEV, overallRating } from '../analysis.js'
-import { useSim, useLogSummary } from '../derived.js'
+import { useSim, useLogSummary, useLearnWeek } from '../derived.js'
 import { quotesByCat } from '../quotes.js'
 
 export const RISK_CATS = { health: '健康', career: '仕事・収入', money: 'お金', family: '家族', disaster: '災害・事故', home: '住まい', mind: '心', other: 'その他' }
@@ -48,7 +48,8 @@ function DD({ s }) {
   const health = useHealth()
   const sum = useLogSummary(s)
   const sim = useSim(s)
-  const F = useMemo(() => ddFindings({ S: s, sum, health, sim }), [s, sum, health, sim])
+  const learn = useLearnWeek(s)
+  const F = useMemo(() => ddFindings({ S: s, sum, health, sim, learn }), [s, sum, health, sim, learn])
   const r = overallRating(F)
   const areas = [...new Set(F.map(f => f.area))]
   const q = quotesByCat('money')[new Date().getDate() % quotesByCat('money').length]
@@ -57,7 +58,7 @@ function DD({ s }) {
       <${Card} title="総合評価" class="dd-sum">
         <div class="rating big"><span class=${'grade g-' + r.grade.replace('+', 'p').replace('-', 'm')}>${r.grade}</span><div><b>${r.label}</b><small class="muted">${new Date().toLocaleDateString('ja-JP')} 時点・${F.length}件の所見</small></div></div>
         <ul class="sev-sum">${Object.entries(SEV).map(([k, v]) => html`<li class=${'sev-' + k}><span class="sev">${v.icon} ${v.label}</span><b>${F.filter(f => f.sev === k).length}</b></li>`)}</ul>
-        <p class="hint">LifeLog（時間・習慣・タスク）、ヘルスケア、バランスシート、キャッシュフロー、ライフバランスの自己評価、リスク台帳から、ルールに沿って自動で見つけた所見です。データが増えるほど精度が上がります。</p>
+        <p class="hint">LifeLog（時間・習慣・タスク）、Studyplus（学びの時間）、ヘルスケア、バランスシート、キャッシュフロー、ライフバランスの自己評価、リスク台帳から、ルールに沿って自動で見つけた所見です。データが増えるほど精度が上がります。</p>
         <blockquote class="quote small"><p>${q.text}</p><footer>— ${q.author}</footer></blockquote>
       <//>
       <${Card} title="所見（Findings）" sub="重要度の高い順">

@@ -6,8 +6,8 @@ import { Icon } from '../icons.js'
 import { Radar, Meter, Spark, Donut } from '../charts.js'
 import { QUOTES, quoteOfDay, QUOTE_CATS } from '../quotes.js'
 import { autoMilestones, EVENT_CATS } from '../sim.js'
-import { twinScores, ddFindings, SEV, dimHoursPerWeek, avgSleep, weekList, DIMS, dimOf, overallRating } from '../analysis.js'
-import { useSim, useLogSummary, tripEvents } from '../derived.js'
+import { twinScores, ddFindings, SEV, dimHoursPerWeek, avgSleep, weekList, DIMS, dimOf, overallRating, learnPerWeek, learnWeekHours } from '../analysis.js'
+import { useSim, useLogSummary, tripEvents, useLearnTime } from '../derived.js'
 import { PeopleIssues } from './common.js'
 
 export function Home() {
@@ -19,8 +19,10 @@ export function Home() {
   const p = s.profile
   const age = ageAt(p.birthday)
   const needSetup = !p.birthday
-  const twin = useMemo(() => twinScores({ S: s, sum, health, sim }), [s, sum, health, sim])
-  const findings = useMemo(() => ddFindings({ S: s, sum, health, sim }), [s, sum, health, sim])
+  const L = useLearnTime(s)
+  const learn = useMemo(() => (L ? learnPerWeek(L, 28) : null), [L])
+  const twin = useMemo(() => twinScores({ S: s, sum, health, sim, learn }), [s, sum, health, sim, learn])
+  const findings = useMemo(() => ddFindings({ S: s, sum, health, sim, learn }), [s, sum, health, sim, learn])
 
   return html`<div class="page">
     <${Hero} s=${s} age=${age} />
@@ -31,7 +33,7 @@ export function Home() {
       <${PrincipleCard} s=${s} />
       <${TwinCard} twin=${twin} findings=${findings} />
       <${Countdown} s=${s} />
-      <${WeekCard} s=${s} sum=${sum} health=${health} />
+      <${WeekCard} s=${s} sum=${sum} health=${health} L=${L} learn=${learn} />
       <${MoneyCard} s=${s} sim=${sim} />
       <${FindingsCard} findings=${findings} />
       <${GoalsCard} s=${s} />
@@ -143,7 +145,7 @@ function Countdown({ s }) {
   <//>`
 }
 
-function WeekCard({ s, sum, health }) {
+function WeekCard({ s, sum, health, L, learn }) {
   if (s.lifelog?.error) return html`<${Card} class="span2" title="今週の自分（LifeLog）"><p class="muted">LifeLog のデータを読めませんでした：${s.lifelog.error}</p><//>`
   if (!sum) return html`<${Card} class="span2" title="今週の自分（LifeLog）"><div class="loading small">LifeLog を読み込み中…</div><//>`
   const map = s.profile.settings?.actionMap || {}
@@ -160,7 +162,8 @@ function WeekCard({ s, sum, health }) {
   return html`<${Card} class="span2" title="今週の自分（LifeLog から）" sub=${`今週 ${dayOfWeek}日目までの記録・線は過去8週`} right=${html`<button class="link" onClick=${() => go('log')}>ログ分析へ</button>`}>
     <div class="stats">
       ${tile('work', '仕事')}
-      ${tile('growth', '自己投資')}
+      ${L ? html`<${Stat} label="自己投資（学び）" value=${hours(learnWeekHours(L, thisW) * 60)} sub=${learn?.days ? `4週平均 ${round(learn.h, 1)}h/週${learn.spOn ? '・Studyplus 込み' : ''}` : '記録なし'} spark=${html`<${Spark} values=${weeks.map(w => learnWeekHours(L, w))} color=${DIMS.growth.color} />`} onClick=${() => go('learn')} />`
+        : html`<${Stat} label="自己投資（学び）" value="…" sub="Studyplus を読み込み中" />`}
       ${tile('family', '家族')}
       ${tile('health', '運動・健康')}
       <${Stat} label="平均睡眠（7日）" value=${sl ? `${round(sl.h, 1)}h` : '—'} sub=${sl ? sl.src : 'データなし'} onClick=${() => go('log')} />
