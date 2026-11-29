@@ -1,7 +1,7 @@
 // 世の中の予定：政治・地政学／AI 業界の発表／学べるイベント／友人・親族。毎朝4時の自動更新（Edge Function world-ingest）と手入力
 import { html, useState, useEffect, useMemo, keyToDate, todayKey, dayKey, addDays, daysBetween, fmtDate, WD, pad, cls, birthdayIssue } from '../lib.js'
 import { useStore, api, S, SUPABASE_URL, toast } from '../store.js'
-import { Card, Tabs, PageHead, Empty, Pill, FormModal, useLocal } from '../ui.js'
+import { Card, Tabs, PageHead, Empty, Pill, FormModal, Modal, useLocal } from '../ui.js'
 import { Icon } from '../icons.js'
 
 export const WORLD_CATS = {
@@ -62,59 +62,129 @@ export function worldItems(s, { from = todayKey(), to, showHidden = false } = {}
   return out.filter(e => !to || e.date <= to).sort((a, b) => (a.date + (a.start_time || '') > b.date + (b.start_time || '') ? 1 : -1))
 }
 
+const VIEWS = [['list', '一覧'], ['cal', 'カレンダー'], ['cat', 'カテゴリー'], ['auto', '自動更新']]
 export function World({ sub }) {
   const s = useStore()
   const [tab, setTab] = useLocal('world.tab', 'list')
   const [edit, setEdit] = useState(null)
-  const t = sub || tab
+  const [open, setOpen] = useState(null) // カレンダーで開いた日 { date, items }
+  const t = VIEWS.some(v => v[0] === (sub || tab)) ? sub || tab : 'list'
   const last = useMemo(() => (s[T] || []).filter(r => r.source === 'auto').reduce((m, r) => (r.updated_at > m ? r.updated_at : m), ''), [s[T]])
+  const f = useFilters()
+  const onEdit = r => { setOpen(null); setEdit(r) }
   return html`<div class="page">
     <${PageHead} title="世の中の予定" sub="政治・地政学、AI 業界の発表、学べるイベント、友人・親族の予定。毎朝4時に自動で更新し、気になるものは Google カレンダーへ"
       right=${html`<button class="btn ghost" onClick=${() => api.reload(T).then(() => toast('最新の予定を読み込みました'))} title="Supabase から読み直す"><${Icon} name="refresh" size="16" /> 読み直す</button>
         <button class="btn" onClick=${() => setEdit({ category: 'people', start_date: todayKey() })}><${Icon} name="plus" size="16" /> 予定を追加</button>`} />
-    <${Tabs} tabs=${[['list', 'これから'], ['auto', '自動更新']]} value=${t} onChange=${setTab} />
-    ${t === 'list' && html`<${List} s=${s} onEdit=${setEdit} last=${last} />`}
+    <${Tabs} tabs=${VIEWS} value=${t} onChange=${setTab} />
+    ${t !== 'auto' && html`<${Filters} s=${s} f=${f} span=${t !== 'cal'} />
+      <p class="hint">${last ? `自動更新：${fmtDate(last.slice(0, 10))} ${new Date(last).toTimeString().slice(0, 5)}` : 'まだ自動更新されていません（「自動更新」タブ）'}。「見込み」は過去の開催時期などからの予想で、日付が変わることがあります。</p>`}
+    ${t === 'list' && html`<${List} s=${s} f=${f} onEdit=${onEdit} />`}
+    ${t === 'cal' && html`<${Calendar} s=${s} f=${f} onOpen=${setOpen} onAdd=${d => setEdit({ category: 'people', start_date: d })} />`}
+    ${t === 'cat' && html`<${ByCategory} s=${s} f=${f} onEdit=${onEdit} />`}
     ${t === 'auto' && html`<${AutoUpdate} s=${s} last=${last} />`}
+    ${open && html`<${Modal} title=${`${fmtDate(open.date)}（${WD[keyToDate(open.date).getDay()]}）の予定`} onClose=${() => setOpen(null)}>
+      <div class="wv-list wv-pop">${open.items.map(e => html`<${Row} e=${e} today=${todayKey()} onEdit=${onEdit} />`)}</div>
+      <div class="row-end" style="margin-top:10px"><button class="btn small soft" onClick=${() => { setOpen(null); setEdit({ category: 'people', start_date: open.date }) }}><${Icon} name="plus" size="14" /> この日に予定を追加</button></div>
+    <//>`}
     ${edit && html`<${WorldModal} value=${edit} onClose=${() => setEdit(null)} />`}
   </div>`
 }
 
-function List({ s, onEdit, last }) {
+// 一覧・カレンダー・カテゴリーで共通の絞り込み（種類・期間・重要度・非表示）
+function useFilters() {
   const [cats, setCats] = useLocal('world.cats', Object.keys(WORLD_CATS))
   const [span, setSpan] = useLocal('world.span', 90)
   const [minImp, setMinImp] = useLocal('world.imp', 1)
   const [showHidden, setShowHidden] = useState(false)
-  const today = todayKey()
-  const to = dayKey(addDays(new Date(), Number(span)))
-  const all = useMemo(() => worldItems(s, { from: today, to, showHidden }), [s[T], s.ld_people, today, to, showHidden])
-  const list = all.filter(e => cats.includes(e.category) && (e.importance || 2) >= minImp)
-  const toggle = k => setCats(cats.includes(k) ? cats.filter(x => x !== k) : [...cats, k])
+  const pass = e => cats.includes(e.category) && (e.importance || 2) >= minImp
+  return { cats, setCats, span: Number(span), setSpan, minImp, setMinImp, showHidden, setShowHidden, pass }
+}
+function useUpcoming(s, f) {
+  const today = todayKey(), to = dayKey(addDays(new Date(), f.span))
+  return useMemo(() => worldItems(s, { from: today, to, showHidden: f.showHidden }), [s[T], s.ld_people, today, to, f.showHidden])
+}
+function Filters({ s, f, span }) {
+  const all = useUpcoming(s, f)
+  const toggle = k => f.setCats(f.cats.includes(k) ? f.cats.filter(x => x !== k) : [...f.cats, k])
+  return html`<div class="toolbar">
+    <div class="chips">${Object.entries(WORLD_CATS).map(([k, c]) => html`<button class=${cls('chip', f.cats.includes(k) && 'on')} onClick=${() => toggle(k)}>${c.icon} ${c.label}${span && html` <small class="muted">${all.filter(e => e.category === k).length}</small>`}</button>`)}</div>
+    <span style="flex:1"></span>
+    ${span && html`<${Tabs} small tabs=${[[30, '1ヶ月'], [90, '3ヶ月'], [180, '半年'], [365, '1年']]} value=${f.span} onChange=${f.setSpan} />`}
+    <${Tabs} small tabs=${[[1, 'すべて'], [2, '★2〜'], [3, '★3']]} value=${f.minImp} onChange=${f.setMinImp} />
+    <label class="check"><input type="checkbox" checked=${f.showHidden} onChange=${e => f.setShowHidden(e.target.checked)} /> 非表示にしたものも</label>
+  </div>`
+}
+const empty = () => html`<${Empty} icon="🗓" title="この期間の予定はありません" text="期間を広げるか、「予定を追加」で友人・親族の誕生日やイベントを入れてください。家族の誕生日は 設定 → 家族 から自動で並びます。" />`
+
+function List({ s, f, onEdit }) {
+  const list = useUpcoming(s, f).filter(f.pass), today = todayKey()
+  if (!list.length) return empty()
   const byMonth = {}; for (const e of list) (byMonth[e.date.slice(0, 7)] ||= []).push(e)
-  const counts = Object.fromEntries(Object.keys(WORLD_CATS).map(k => [k, all.filter(e => e.category === k).length]))
-  return html`
-    <div class="toolbar">
-      <div class="chips">${Object.entries(WORLD_CATS).map(([k, c]) => html`<button class=${cls('chip', cats.includes(k) && 'on')} onClick=${() => toggle(k)} style=${{ '--pc': c.color }}>${c.icon} ${c.label} <small class="muted">${counts[k]}</small></button>`)}</div>
-      <span style="flex:1"></span>
-      <${Tabs} small tabs=${[[30, '1ヶ月'], [90, '3ヶ月'], [365, '1年']]} value=${Number(span)} onChange=${setSpan} />
-      <${Tabs} small tabs=${[[1, 'すべて'], [2, '★2〜'], [3, '★3']]} value=${minImp} onChange=${setMinImp} />
-      <label class="check"><input type="checkbox" checked=${showHidden} onChange=${e => setShowHidden(e.target.checked)} /> 非表示にしたものも</label>
-    </div>
-    <p class="hint">${last ? `自動更新：${fmtDate(last.slice(0, 10))} ${new Date(last).toTimeString().slice(0, 5)}` : 'まだ自動更新されていません（「自動更新」タブ）'}。「見込み」は過去の開催時期などからの予想で、日付が変わることがあります。</p>
-    ${!list.length ? html`<${Empty} icon="🗓" title="この期間の予定はありません" text="期間を広げるか、「予定を追加」で友人・親族の誕生日やイベントを入れてください。家族の誕生日は 設定 → 家族 から自動で並びます。" />`
-      : Object.entries(byMonth).map(([ym, evs]) => html`<section class="wv-month">
-        <h3 class="wv-mh">${Number(ym.slice(0, 4))}年${Number(ym.slice(5))}月 <small class="muted">${evs.length}件</small></h3>
-        <div class="card wv-list">${evs.map(e => html`<${Row} e=${e} today=${today} onEdit=${onEdit} />`)}</div>
-      </section>`)}`
+  return Object.entries(byMonth).map(([ym, evs]) => html`<section class="wv-month">
+    <h3 class="wv-mh">${Number(ym.slice(0, 4))}年${Number(ym.slice(5))}月 <small class="muted">${evs.length}件</small></h3>
+    <div class="card wv-list">${evs.map(e => html`<${Row} e=${e} today=${today} onEdit=${onEdit} />`)}</div>
+  </section>`)
 }
 
-function Row({ e, today, onEdit }) {
+// カテゴリー：種類ごとの列に、これからの予定を日付順で
+function ByCategory({ s, f, onEdit }) {
+  const list = useUpcoming(s, f).filter(f.pass), today = todayKey()
+  const cats = Object.keys(WORLD_CATS).filter(k => f.cats.includes(k))
+  if (!cats.length) return empty()
+  return html`<div class="wv-cols">${cats.map(k => {
+    const c = WORLD_CATS[k], evs = list.filter(e => e.category === k)
+    return html`<section class="card wv-col" style=${{ '--c': c.color }}>
+      <header class="wv-col-h"><span>${c.icon} ${c.label}</span><small class="muted">${evs.length}件</small></header>
+      <div class="wv-list">${!evs.length ? html`<p class="muted small" style="padding:12px 14px">この期間はありません</p>` : evs.map(e => html`<${Row} e=${e} today=${today} onEdit=${onEdit} compact />`)}</div>
+    </section>`
+  })}</div>`
+}
+
+// カレンダー：月曜はじまりの月表示。何日も続く予定は毎日に出す
+function Calendar({ s, f, onOpen, onAdd }) {
+  const [ym, setYm] = useState(() => todayKey().slice(0, 7))
+  const first = keyToDate(ym + '-01')
+  const gridStart = addDays(first, -((first.getDay() + 6) % 7))
+  const all = Array.from({ length: 42 }, (_, i) => dayKey(addDays(gridStart, i)))
+  const days = all[35].slice(0, 7) === ym ? all : all.slice(0, 35)
+  const from = days[0], to = days[days.length - 1]
+  const evs = useMemo(() => worldItems(s, { from, to, showHidden: f.showHidden }), [s[T], s.ld_people, from, to, f.showHidden]).filter(f.pass)
+  const on = d => evs.filter(e => e.date <= d && d <= (e.end || e.date))
+  const move = n => setYm(dayKey(new Date(first.getFullYear(), first.getMonth() + n, 1)).slice(0, 7))
+  const today = todayKey()
+  return html`<div class="card wv-cal">
+    <div class="wv-cal-h">
+      <button class="icon-btn" onClick=${() => move(-1)} aria-label="前の月"><${Icon} name="chevl" /></button>
+      <b>${first.getFullYear()}年${first.getMonth() + 1}月</b>
+      <button class="icon-btn" onClick=${() => move(1)} aria-label="次の月"><${Icon} name="chev" /></button>
+      ${ym !== today.slice(0, 7) && html`<button class="btn small ghost" onClick=${() => setYm(today.slice(0, 7))}>今月</button>`}
+      <span style="flex:1"></span>
+      <span class="wv-legend">${Object.entries(WORLD_CATS).filter(([k]) => f.cats.includes(k)).map(([k, c]) => html`<span><i style=${{ background: c.color }}></i>${c.short}</span>`)}</span>
+    </div>
+    <div class="wv-grid">
+      ${['月', '火', '水', '木', '金', '土', '日'].map((w, i) => html`<div class=${cls('wv-wd', i === 5 && 'sat', i === 6 && 'sun')}>${w}</div>`)}
+      ${days.map((d, i) => {
+        const x = on(d)
+        return html`<div class=${cls('wv-day', d.slice(0, 7) !== ym && 'out', d === today && 'today', i % 7 === 5 && 'sat', i % 7 === 6 && 'sun')} onDblClick=${() => onAdd(d)}>
+          <button class="wv-dn" onClick=${() => onOpen({ date: d, items: x })} aria-label=${`${fmtDate(d)}の予定`}>${keyToDate(d).getDate()}</button>
+          ${x.slice(0, 3).map(e => html`<button class=${cls('wv-ev', e.certainty === 'expected' && 'exp', e.importance === 3 && 'imp')} style=${{ '--c': e.color || WORLD_CATS[e.category].color }} onClick=${() => onOpen({ date: d, items: [e] })} title=${e.title}>${e.start_time && e.date === d ? html`<small>${e.start_time.slice(0, 5)}</small> ` : ''}${e.title}</button>`)}
+          ${x.length > 3 && html`<button class="wv-more" onClick=${() => onOpen({ date: d, items: x })}>ほか${x.length - 3}件</button>`}
+        </div>`
+      })}
+    </div>
+    <p class="hint" style="padding:0 14px 10px">予定をクリックすると詳しく見られます（Google カレンダーに追加・編集も）。日付の数字でその日の予定をまとめて表示、ダブルクリックで予定を追加。点線の枠は「見込み」、太字は重要度3。</p>
+  </div>`
+}
+
+function Row({ e, today, onEdit, compact }) {
   const c = WORLD_CATS[e.category]
   const d = keyToDate(e.date), days = daysBetween(new Date(), d)
   const range = e.end && e.end !== e.date ? `〜${fmtDate(e.end, false)}` : ''
   const time = e.start_time ? `${e.start_time.slice(0, 5)}${e.end_time ? '–' + e.end_time.slice(0, 5) : ''}` : ''
   const row = e.row
   const hide = () => api.update(T, row.id, { hidden: !row.hidden })
-  return html`<div class=${cls('wv-row', e.hidden && 'hidden')} style=${{ '--c': e.color || c.color }}>
+  return html`<div class=${cls('wv-row', e.hidden && 'hidden', compact && 'compact')} style=${{ '--c': e.color || c.color }}>
     <div class="wv-date"><b>${d.getMonth() + 1}/${d.getDate()}</b><small>(${WD[d.getDay()]})${range && html`<br />${range}`}</small>${time && html`<small class="muted">${time}</small>`}</div>
     <div class="wv-body">
       <div class="wv-top"><${Pill} color=${c.color}>${c.short}<//>${e.importance === 3 && html`<span class="wv-imp" title="重要度 3">★★★</span>`}${e.importance === 2 && html`<span class="wv-imp" title="重要度 2">★★</span>`}

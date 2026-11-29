@@ -838,3 +838,41 @@ textarea.full-w { width: 100%; }
   .wv-row { grid-template-columns: 52px 1fr; }
   .wv-act { grid-column: 1 / -1; justify-content: flex-start; }
 }
+.wv-pop { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.wv-pop .wv-row { border-left-width: 3px; }
+/* カテゴリー表示 */
+.wv-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; align-items: start; }
+.wv-col { padding: 0; overflow: hidden; border-top: 3px solid var(--c); }
+.wv-col-h { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 14px; font-weight: 700; border-bottom: 1px solid var(--border); }
+.wv-row.compact { grid-template-columns: 48px 1fr; border-left: 0; padding: 10px 14px; }
+.wv-row.compact .wv-act { grid-column: 1 / -1; justify-content: flex-start; }
+.wv-row.compact .wv-sum { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* カレンダー表示 */
+.wv-cal { padding: 0; overflow: hidden; }
+.wv-cal-h { display: flex; align-items: center; gap: 6px; padding: 10px 14px; }
+.wv-cal-h b { font-size: 16px; min-width: 7.5em; text-align: center; }
+.wv-legend { display: flex; gap: 10px; font-size: 12px; color: var(--text2); }
+.wv-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+.wv-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--border); }
+.wv-wd { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); padding: 6px 0; border-bottom: 1px solid var(--border); }
+.wv-wd.sat, .wv-day.sat .wv-dn { color: #2a78d6; } .wv-wd.sun, .wv-day.sun .wv-dn { color: var(--critical); }
+.wv-day { min-height: 104px; padding: 4px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wv-day:nth-child(7n) { border-right: 0; }
+.wv-day.out { background: var(--surface2); } .wv-day.out > * { opacity: .55; }
+.wv-dn { align-self: flex-start; font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 999px; color: var(--text2); }
+.wv-dn:hover { background: var(--surface2); }
+.wv-day.today .wv-dn { background: var(--accent); color: #fff !important; }
+.wv-ev { display: block; width: 100%; text-align: left; font-size: 11.5px; line-height: 1.35; padding: 1px 5px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: color-mix(in oklab, var(--c) 16%, var(--surface)); color: var(--text); border-left: 3px solid var(--c); }
+.wv-ev:hover { background: color-mix(in oklab, var(--c) 28%, var(--surface)); }
+.wv-ev.exp { background: transparent; outline: 1px dashed color-mix(in oklab, var(--c) 60%, transparent); outline-offset: -1px; }
+.wv-ev.imp { font-weight: 700; }
+.wv-ev small { color: var(--text2); font-weight: 600; }
+.wv-more { font-size: 11px; color: var(--accent-ink); text-align: left; padding: 0 5px; font-weight: 600; }
+@media (max-width: 700px) {
+  .wv-day { min-height: 64px; padding: 2px; }
+  .wv-ev { font-size: 0; height: 6px; padding: 0; border-left: 0; background: var(--c); }
+  .wv-ev small { display: none; }
+  .wv-ev.exp { background: transparent; }
+  .wv-legend { display: none; }
+}
