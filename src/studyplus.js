@@ -57,6 +57,32 @@ async function load() {
     }
   } catch (e) { console.error(e); cache.error = e.message || String(e) }
   cache.loading = false; ping()
+  if (win.backend === b) loadWindow() // 取り込みのあとは、直近の記録も読み直す
+}
+
+/* ---------- 直近の記録（開始時刻つき）：ホーム・リスクの「学びの時間」用。全件は読まず、直近 WINDOW_DAYS 日だけ ---------- */
+export const WINDOW_DAYS = 63
+let win = { backend: null, recs: null, error: null, loading: false }
+async function loadWindow() {
+  const b = S.backend
+  win = { backend: b, recs: null, error: null, loading: true }; ping()
+  const d = new Date(); d.setDate(d.getDate() - WINDOW_DAYS)
+  const from = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  try {
+    const cols = 'date,start_time,duration_sec,material_code,material_title'
+    const rs = b.demo ? (await demoRecords()).filter(r => r.date >= from)
+      : await fetchAll(() => sb.from('ld_studyplus_records').select(cols).gte('date', from).order('date').order('record_id'))
+    win.recs = rs.map(r => ({ date: r.date, start_time: r.start_time, duration_sec: Number(r.duration_sec) || 0, material_code: r.material_code, material_title: r.material_title }))
+  } catch (e) { console.error(e); win.error = e.message || String(e); win.recs = [] }
+  win.loading = false; ping()
+}
+// 直近の記録の配列（読み込み中は null）。読めなかったときは [] と error
+export function useStudyplusWindow() {
+  const s = useStore()
+  const [, set] = useState(0)
+  useEffect(() => { const f = () => set(x => x + 1); listeners.add(f); return () => listeners.delete(f) }, [])
+  useEffect(() => { if (s.ready && s.backend && win.backend !== s.backend && !win.loading) loadWindow() }, [s.ready, s.backend])
+  return win.backend === s.backend ? win : { recs: null, error: null, loading: true }
 }
 // { daily, recent, error, loading }。daily は null のあいだ読み込み中
 export function useStudyplus() {

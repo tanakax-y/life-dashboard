@@ -4,7 +4,8 @@ import { useStore, api, reloadLifelog, useLifelog } from '../store.js'
 import { Tabs, PageHead, Empty, Pill, FormModal, useLocal, go, Stat, Card } from '../ui.js'
 import { Icon } from '../icons.js'
 import { LineChart, Meter } from '../charts.js'
-import { useLogSummary } from '../derived.js'
+import { useLogSummary, useLearnWeek } from '../derived.js'
+import { learnEvidence } from '../analysis.js'
 import { KINDS, STATUS, SUBJECT_COLORS, PRESET_SUBJECTS, PRESET_KEYWORDS, monthOf, thisMonth, addMonths, monthRange, ymText, parseYm, toYm, sortEntries, md, passText, examGroups, learnRollup, guessSubject, mapKey, dailyDone, spKey } from '../learn.js'
 import { ImportModal } from './learn-import.js'
 import { StudyplusTab } from './learn-studyplus.js'
@@ -133,6 +134,7 @@ function addPresets(s) {
 }
 
 function Summary({ s, subjects, roll, editE }) {
+  const learn = useLearnWeek(s)
   const cur = thisMonth(), y = cur.slice(0, 4)
   const es = s.ld_learn_entries
   const now = es.filter(e => e.month === cur)
@@ -145,7 +147,8 @@ function Summary({ s, subjects, roll, editE }) {
     <${Stat} label="今月の予定" value=${`${now.length}件`} sub=${`済み ${now.filter(e => e.status === 'done').length}・重要 ${now.filter(e => e.important).length}`} />
     <${Stat} label="次の試験" value=${next ? next.title : '—'} sub=${next ? `${fmtDate(next.day || next.month)}・${untilText(next.day || next.month)}` : '予定はまだありません'} onClick=${next ? () => editE(next) : null} />
     <${Stat} label=${`${y}年の受験`} value=${`${yearEx.length}回`} sub=${`合格 ${yearEx.filter(e => e.passed).length}・スコア ${yearEx.filter(e => e.score != null).map(e => e.score).join('→') || '—'}`} />
-    <${Stat} label="今月 学んだ日（LifeLog・Studyplus）" value=${roll ? `${days}日` : '—'} sub=${roll ? `時間の記録 ${round(mins / 60, 1)}h` : subjects.length ? '読み込み中…' : ''} onClick=${() => go('learn', 'daily')} />
+    <${Stat} label="今月 学んだ日（LifeLog・Studyplus）" value=${roll ? `${days}日` : '—'} sub=${roll ? `テーマにつながった時間 ${round(mins / 60, 1)}h` : subjects.length ? '読み込み中…' : ''} onClick=${() => go('learn', 'daily')} />
+    <${Stat} label="自己投資の時間（直近4週）" value=${learn?.days ? `${round(learn.h, 1)}h/週` : learn ? '—' : '…'} sub=${learn?.days ? `${[learn.spOn && `Studyplus ${round(learn.sp, 1)}h`, learn.ll >= 0.05 && `LifeLog ${round(learn.ll, 1)}h`].filter(Boolean).join('＋')}${learn.overlap >= 0.05 ? `・重なり ${round(learn.overlap, 1)}h を除く` : ''}` : learn ? '記録なし' : '読み込み中…'} title=${learn?.days ? `${learnEvidence(learn)}。移動中・休憩中・運動中の「ながら学習」も入ります。ホームとリスク・ライフDD の「自己投資」もこの数字です` : ''} />
   </div>`
 }
 

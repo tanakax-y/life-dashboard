@@ -1,6 +1,7 @@
 // LifeLog の集計・「デジタルツイン」スコア・ライフDD（自動で見つかるリスクの所見）
 import { dayKey, keyToDate, addDays, startOfWeek, startOfDay, avg, sum, clamp, round, ageAt, todayKey, daysBetween, birthdayIssue } from './lib.js'
 import { financialAssets, latestBalances } from './sim.js'
+import { mapKey, subjectOf, spKey } from './learn.js'
 
 /* ================= LifeLog のアクションを「次元」に分類 ================= */
 export const DIMS = {
@@ -45,10 +46,12 @@ export function summarizeLifelog(ll, actionMap = {}) {
   const now = Date.now()
   const byDay = {}           // day -> { actionId: minutes }
   const sleepByDay = {}      // 起きた日 -> 分
+  const spans = []           // 記録そのもの（開始・終了の時刻）。学びの時間で Studyplus との重なりを見るのに使う
   for (const l of ll.logs) {
     const a = actions[l.action_id]; if (!a) continue
     const s = new Date(l.started_at).getTime(), e = l.ended_at ? new Date(l.ended_at).getTime() : now
     if (e <= s || e - s > 36 * 36e5) continue
+    spans.push({ aid: a.id, s, e })
     splitByDay(s, e, (k, m) => { const d = (byDay[k] ||= {}); d[a.id] = (d[a.id] || 0) + m })
     if (dimOf(a, actionMap) === 'sleep') { const k = dayKey(new Date(e)); sleepByDay[k] = (sleepByDay[k] || 0) + (e - s) / 6e4 }
   }
@@ -93,7 +96,7 @@ export function summarizeLifelog(ll, actionMap = {}) {
   const today = todayKey()
   const open = tasks.filter(t => !t.done)
   const overdue = open.filter(t => t.due && t.due < today)
-  return { actions, byDay, sleepByDay, weeks, firstDay, habitItems, vals, isDone, habitWeeks, habitRate, tasks, open, overdue, tasksDoneByWeek, tasksNewByWeek, memos: ll.memos || [] }
+  return { actions, byDay, spans, sleepByDay, weeks, firstDay, habitItems, vals, isDone, habitWeeks, habitRate, tasks, open, overdue, tasksDoneByWeek, tasksNewByWeek, memos: ll.memos || [] }
 }
 
 // 直近 n 日の次元ごとの「1週間あたり時間（h）」。記録のある日だけで平均する
@@ -109,6 +112,82 @@ export function dimHoursPerWeek(s, actionMap = {}, nDays = 28) {
   for (const [k, m] of Object.entries(tot)) perWeek[k] = covered ? (m / 60) / covered * 7 : 0
   return { perWeek, covered }
 }
+/* ================= 学び（自己投資）の時間：ホーム・リスク・学びで同じ数字を使う =================
+   LifeLog の「時間」で自己投資に分類した記録・学びのテーマにつないだ記録と、Studyplus の記録を合わせる。
+   同じ時間帯に両方で記録したところ（Studyplus の2つの教材で同時に記録したところも）は1回だけ数える。
+   学びの「テーマと連携」で「対象外」にした項目・教材は入れない */
+const unionMin = xs => {
+  let t = 0, cs = 0, ce = -Infinity
+  for (const [a, b] of [...xs].sort((p, q) => p[0] - q[0])) {
+    if (a > ce) { if (ce > cs) t += ce - cs; cs = a; ce = b } else if (b > ce) ce = b
+  }
+  if (ce > cs) t += ce - cs
+  return t / 6e4
+}
+export function isLearnAction(a, actionMap = {}, learnMap = {}, subjects = []) {
+  if (!a || learnMap[mapKey('a', a.id)] === 'none') return false
+  return dimOf(a, actionMap) === 'growth' || !!subjectOf('a', a, subjects, learnMap)
+}
+// Studyplus の教材のうち運動の記録（Goals などのフィットネスアプリ）。健康への投資として学びにも入り、運動・健康にも入る
+export const EXERCISE_MAT = /ジョギング|ランニング|ウォーキング|フィットネス|筋トレ|ヨガ|ストレッチ|ワークアウト|workout|fitness|jogging|running|walking/i
+export const isExerciseMat = r => EXERCISE_MAT.test(r.material_title || '')
+// LifeLog の記録（llOk でえらぶ）と Studyplus の記録（spOk でえらぶ）を合わせる。日ごとに { ll, sp, total }（分）。
+// ll・sp はそれぞれの記録の合計、total は重なりを除いた実際の時間。spDays は Studyplus に何か記録がある日（その日の記録がなければ 0 分の日として数える）
+function mergeTime(s, llOk, spRecs, spOk, learnMap) {
+  const ivs = {}, loose = {}
+  const add = (src, a, b) => { let x = a; while (x < b) { const nx = Math.min(b, startOfDay(addDays(new Date(x), 1)).getTime()); (ivs[dayKey(new Date(x))] ||= []).push([x, nx, src]); x = nx } }
+  if (s) {
+    const ok = {}
+    for (const x of s.spans || []) {
+      if (!(x.aid in ok)) ok[x.aid] = llOk(s.actions[x.aid])
+      if (ok[x.aid]) add('ll', x.s, x.e)
+    }
+  }
+  const spDays = new Set()
+  for (const r of spRecs || []) {
+    if (!(r.duration_sec > 0) || learnMap[mapKey('s', spKey(r))] === 'none') continue
+    spDays.add(r.date)
+    if (!spOk(r)) continue
+    const t = r.start_time ? new Date(`${r.date}T${r.start_time}`).getTime() : NaN
+    if (!isNaN(t)) add('sp', t, t + r.duration_sec * 1000)
+    else loose[r.date] = (loose[r.date] || 0) + r.duration_sec / 60 // 開始時刻のない記録は重なりを見られないので、そのまま足す
+  }
+  const byDay = {}
+  for (const k of new Set([...Object.keys(ivs), ...Object.keys(loose)])) {
+    const xs = ivs[k] || [], lz = loose[k] || 0
+    const len = src => xs.filter(x => x[2] === src).reduce((t, x) => t + (x[1] - x[0]) / 6e4, 0)
+    byDay[k] = { ll: len('ll'), sp: len('sp') + lz, total: unionMin(xs) + lz }
+  }
+  return { byDay, spDays, llDays: new Set(Object.keys(s?.byDay || {})) }
+}
+// 学び（自己投資）：LifeLog の自己投資・学びのテーマにつないだ記録 ＋ Studyplus の全教材（運動の教材も「健康への投資」として入る）。
+// 移動中・休憩中などの「ながら学習」も入る（LifeLog の移動などは学びではないので、重なりで減ることはない）
+export function learnTime({ sum: s, spRecs, actionMap = {}, learnMap = {}, subjects = [] }) {
+  return mergeTime(s, a => isLearnAction(a, actionMap, learnMap, subjects), spRecs, () => true, learnMap)
+}
+// 運動：LifeLog の「運動・健康」の記録 ＋ Studyplus の運動の教材
+export function exerciseTime({ sum: s, spRecs, actionMap = {}, learnMap = {} }) {
+  return mergeTime(s, a => !!a && dimOf(a, actionMap) === 'health', spRecs, isExerciseMat, learnMap)
+}
+// 直近 nDays 日（今日を含む）の1週間あたり時間（h）。Studyplus の記録がある期間は毎日を数え（記録のない日は 0）、LifeLog だけのときは記録のある日だけで平均する
+export function learnPerWeek(L, nDays = 28, end = new Date()) {
+  if (!L) return null
+  const keys = Array.from({ length: nDays }, (_, i) => dayKey(addDays(end, -i)))
+  const spOn = keys.some(k => L.spDays.has(k))
+  const days = spOn ? nDays : keys.filter(k => L.llDays.has(k)).length
+  const t = { ll: 0, sp: 0, total: 0 }
+  for (const k of keys) { const d = L.byDay[k]; if (d) { t.ll += d.ll; t.sp += d.sp; t.total += d.total } }
+  const w = m => (days ? m / 60 / days * 7 : 0)
+  return { h: w(t.total), ll: w(t.ll), sp: w(t.sp), overlap: Math.max(0, w(t.ll + t.sp - t.total)), days, n: nDays, spOn }
+}
+// 週（月曜はじまり 'YYYY-MM-DD'）の時間（h）。学び・運動どちらにも使う
+export const learnWeekHours = (L, w) => Array.from({ length: 7 }, (_, i) => L?.byDay[dayKey(addDays(keyToDate(w), i))]?.total || 0).reduce((a, b) => a + b, 0) / 60
+// 根拠の文：「学び 平均10.3時間/週（直近4週・Studyplus 10.4h＋LifeLog 1.7h、同じ時間帯の重なり 1.8h は1回だけ）」
+export function learnEvidence(x) {
+  const parts = [x.spOn && `Studyplus ${round(x.sp, 1)}h`, x.ll >= 0.05 && `LifeLog ${round(x.ll, 1)}h`].filter(Boolean)
+  return `学び 平均${round(x.h, 1)}時間/週（${x.spOn ? `直近${x.n}日` : `LifeLog の記録がある${x.days}日`}${parts.length ? '・' + parts.join('＋') : ''}${x.overlap >= 0.05 ? `、同じ時間帯の重なり ${round(x.overlap, 1)}h は1回だけ` : ''}）`
+}
+
 // ショートカットは測っていない日・記録していない日を 0 で送ってくることがあるので、0 は「記録なし」として扱う（エクササイズの0分だけは本当の0）
 export const healthOk = h => Number(h.value) > 0 || (h.metric === 'exercise_min' && h.value !== '' && h.value != null && Number(h.value) === 0)
 export function avgSleep(s, health, nDays = 14) {
@@ -131,7 +210,7 @@ export function weekList(n, end = new Date()) {
 export function wheelLatest(S) { const w = S.ld_wheel; return w.length ? w[w.length - 1] : null }
 
 /* ================= デジタルツイン：6つの次元のスコア ================= */
-export function twinScores({ S, sum: s, health, sim }) {
+export function twinScores({ S, sum: s, health, sim, learn, exercise }) {
   const map = S.profile.settings?.actionMap || {}
   const { perWeek, covered } = dimHoursPerWeek(s, map, 28)
   const wl = wheelLatest(S)?.scores || {}
@@ -143,14 +222,15 @@ export function twinScores({ S, sum: s, health, sim }) {
     if (sl) { xs.push(clamp((sl.h - 5) / 2.5, 0, 1)); parts.push(`睡眠 平均${round(sl.h, 1)}h（${sl.src}）`) }
     const st = healthAvg(health, 'steps')
     if (st) { xs.push(clamp(st.v / 8000, 0, 1)); parts.push(`歩数 ${Math.round(st.v).toLocaleString()}歩/日`) }
-    if (covered >= 7 && perWeek.health != null) { xs.push(clamp(perWeek.health / 2.5, 0, 1)); parts.push(`運動 ${round(perWeek.health, 1)}h/週`) }
+    // 運動は LifeLog の「運動・健康」＋ Studyplus の運動の教材（重なりは1回）。Studyplus を読み込み中（exercise が null）のあいだは入れない
+    if (exercise && exercise.days >= 7 && (exercise.h > 0 || perWeek.health != null)) { xs.push(clamp(exercise.h / 2.5, 0, 1)); parts.push(`運動 ${round(exercise.h, 1)}h/週${exercise.sp >= 0.05 ? '（Studyplus 込み）' : ''}`) }
     if (wl.health) { xs.push(wl.health / 10); parts.push(`自己評価 ${wl.health}/10`) }
     out.push({ key: 'health', label: '健康', score: xs.length ? Math.round(avg(xs) * 100) : null, parts })
   }
   // 時間（自己投資）
   {
     const parts = []; const xs = []
-    if (covered >= 7) { const g = perWeek.growth || 0; xs.push(clamp(g / 10, 0, 1)); parts.push(`自己投資 ${round(g, 1)}h/週（目安10h）`) }
+    if (learn && learn.days >= 7) { const g = learn.h; xs.push(clamp(g / 10, 0, 1)); parts.push(`自己投資（学び）${round(g, 1)}h/週（目安10h）`) }
     if (covered >= 7 && perWeek.work) { const w = perWeek.work; xs.push(w > 55 ? 0.3 : w > 50 ? 0.6 : 1); parts.push(`仕事 ${round(w, 1)}h/週`) }
     out.push({ key: 'time', label: '時間の使い方', score: xs.length ? Math.round(avg(xs) * 100) : null, parts })
   }
@@ -211,7 +291,7 @@ export function emergencyMonths(S, sim) {
 
 /* ================= ライフ・デューデリジェンス：自動で見つかる所見 =================
    sev: high（重要） / mid（注意） / low（参考） / good（強み） */
-export function ddFindings({ S, sum: s, health, sim }) {
+export function ddFindings({ S, sum: s, health, sim, learn }) {
   const F = []
   const add = (sev, area, title, evidence, hint) => F.push({ sev, area, title, evidence, hint })
   const p = S.profile
@@ -263,8 +343,11 @@ export function ddFindings({ S, sum: s, health, sim }) {
   if (covered >= 7) {
     if (perWeek.work > 55) add('high', '仕事', '長時間労働が続いている', `仕事 平均${round(perWeek.work, 1)}時間/週（直近4週）`, '燃え尽きと健康のリスク。削れる会議・任せられる仕事を洗い出す')
     else if (perWeek.work > 48) add('mid', '仕事', '仕事の時間が長め', `仕事 平均${round(perWeek.work, 1)}時間/週`, '')
-    if ((perWeek.growth || 0) >= 7) add('good', '成長', '自己投資の時間がしっかり取れている', `自己投資 平均${round(perWeek.growth, 1)}時間/週`, '')
-    else if ((perWeek.growth || 0) < 2) add('low', '成長', '自己投資の時間が少ない', `自己投資 平均${round(perWeek.growth || 0, 1)}時間/週`, 'スキルの陳腐化リスク。週2〜3時間でも「刃を研ぐ」時間を')
+  }
+  // 自己投資は「学び」と同じ数字（LifeLog ＋ Studyplus、重なりは1回）。Studyplus を読み込み中（learn が null）のあいだは判定しない
+  if (learn && learn.days >= 7) {
+    if (learn.h >= 7) add('good', '成長', '自己投資の時間がしっかり取れている', learnEvidence(learn), '')
+    else if (learn.h < 2) add('low', '成長', '自己投資の時間が少ない', learnEvidence(learn), 'スキルの陳腐化リスク。週2〜3時間でも「刃を研ぐ」時間を')
   }
   if (s) {
     const ws = weekList(5).map(w => s.habitRate(w))

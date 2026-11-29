@@ -1,7 +1,8 @@
 // 複数の画面で使う計算結果（シミュレーション・LifeLog 集計）をまとめて作る
 import { useMemo, todayKey } from './lib.js'
 import { defaultPlan, financialAssets, buildFlows, runDeterministic, runMonteCarlo, summarize } from './sim.js'
-import { summarizeLifelog } from './analysis.js'
+import { summarizeLifelog, learnTime, exerciseTime, learnPerWeek } from './analysis.js'
+import { useStudyplusWindow } from './studyplus.js'
 import { S } from './store.js'
 
 // 旅の名前（未入力なら行き先から）
@@ -39,4 +40,29 @@ export function useSim(s) {
 }
 export function useLogSummary(s) {
   return useMemo(() => summarizeLifelog(s.lifelog, s.profile.settings?.actionMap || {}), [s.lifelog, s.profile.settings?.actionMap])
+}
+// 学び（自己投資）の時間：LifeLog ＋ Studyplus（直近の記録）。ホーム・リスク・学びで同じものを使う。Studyplus を読み込み中は null
+export function useLearnTime(s) {
+  const sum = useLogSummary(s)
+  const w = useStudyplusWindow()
+  const subjects = s.ld_learn_subjects
+  const actionMap = s.profile.settings?.actionMap, learnMap = s.profile.settings?.learnMap
+  return useMemo(() => {
+    if (w.recs == null || (!sum && !s.lifelog?.error)) return null
+    return learnTime({ sum, spRecs: w.recs, actionMap: actionMap || {}, learnMap: learnMap || {}, subjects: subjects.filter(x => !x.archived) })
+  }, [sum, w.recs, subjects, actionMap, learnMap, s.lifelog])
+}
+export function useLearnWeek(s, nDays = 28) {
+  const L = useLearnTime(s)
+  return useMemo(() => (L ? learnPerWeek(L, nDays) : null), [L, nDays])
+}
+// 運動の時間：LifeLog の「運動・健康」＋ Studyplus の運動の教材（Goals など）。Studyplus を読み込み中は null
+export function useExerciseTime(s) {
+  const sum = useLogSummary(s)
+  const w = useStudyplusWindow()
+  const actionMap = s.profile.settings?.actionMap, learnMap = s.profile.settings?.learnMap
+  return useMemo(() => {
+    if (w.recs == null || (!sum && !s.lifelog?.error)) return null
+    return exerciseTime({ sum, spRecs: w.recs, actionMap: actionMap || {}, learnMap: learnMap || {} })
+  }, [sum, w.recs, actionMap, learnMap, s.lifelog])
 }
