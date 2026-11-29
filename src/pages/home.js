@@ -7,7 +7,7 @@ import { Radar, Meter, Spark, Donut } from '../charts.js'
 import { QUOTES, quoteOfDay, QUOTE_CATS } from '../quotes.js'
 import { autoMilestones, EVENT_CATS } from '../sim.js'
 import { twinScores, ddFindings, SEV, dimHoursPerWeek, avgSleep, weekList, DIMS, dimOf, overallRating, learnPerWeek, learnWeekHours } from '../analysis.js'
-import { useSim, useLogSummary, tripEvents, useLearnTime } from '../derived.js'
+import { useSim, useLogSummary, tripEvents, useLearnTime, useExerciseTime } from '../derived.js'
 import { PeopleIssues } from './common.js'
 
 export function Home() {
@@ -21,7 +21,9 @@ export function Home() {
   const needSetup = !p.birthday
   const L = useLearnTime(s)
   const learn = useMemo(() => (L ? learnPerWeek(L, 28) : null), [L])
-  const twin = useMemo(() => twinScores({ S: s, sum, health, sim, learn }), [s, sum, health, sim, learn])
+  const E = useExerciseTime(s)
+  const exercise = useMemo(() => (E ? learnPerWeek(E, 28) : null), [E])
+  const twin = useMemo(() => twinScores({ S: s, sum, health, sim, learn, exercise }), [s, sum, health, sim, learn, exercise])
   const findings = useMemo(() => ddFindings({ S: s, sum, health, sim, learn }), [s, sum, health, sim, learn])
 
   return html`<div class="page">
@@ -33,7 +35,7 @@ export function Home() {
       <${PrincipleCard} s=${s} />
       <${TwinCard} twin=${twin} findings=${findings} />
       <${Countdown} s=${s} />
-      <${WeekCard} s=${s} sum=${sum} health=${health} L=${L} learn=${learn} />
+      <${WeekCard} s=${s} sum=${sum} health=${health} L=${L} learn=${learn} E=${E} exercise=${exercise} />
       <${MoneyCard} s=${s} sim=${sim} />
       <${FindingsCard} findings=${findings} />
       <${GoalsCard} s=${s} />
@@ -145,7 +147,7 @@ function Countdown({ s }) {
   <//>`
 }
 
-function WeekCard({ s, sum, health, L, learn }) {
+function WeekCard({ s, sum, health, L, learn, E, exercise }) {
   if (s.lifelog?.error) return html`<${Card} class="span2" title="今週の自分（LifeLog）"><p class="muted">LifeLog のデータを読めませんでした：${s.lifelog.error}</p><//>`
   if (!sum) return html`<${Card} class="span2" title="今週の自分（LifeLog）"><div class="loading small">LifeLog を読み込み中…</div><//>`
   const map = s.profile.settings?.actionMap || {}
@@ -159,13 +161,16 @@ function WeekCard({ s, sum, health, L, learn }) {
   const hr = weeks.map(w => sum.habitRate(w))
   const done = weeks.map(w => sum.tasksDoneByWeek[w] || 0)
   const tile = (k, label) => html`<${Stat} label=${label} value=${hours(wk(thisW)[k] || 0)} sub=${`4週平均 ${round(last4[k] || 0, 1)}h/週`} spark=${html`<${Spark} values=${series(k)} color=${DIMS[k].color} />`} onClick=${() => go('log')} />`
-  return html`<${Card} class="span2" title="今週の自分（LifeLog から）" sub=${`今週 ${dayOfWeek}日目までの記録・線は過去8週`} right=${html`<button class="link" onClick=${() => go('log')}>ログ分析へ</button>`}>
+  // LifeLog と Studyplus を合わせた時間（学び・運動。同じ時間帯の重なりは1回）
+  const merged = (X, x, k, label, onClick) => X
+    ? html`<${Stat} label=${label} value=${hours(learnWeekHours(X, thisW) * 60)} sub=${x?.days ? `4週平均 ${round(x.h, 1)}h/週${x.sp >= 0.05 ? '・Studyplus 込み' : ''}` : '記録なし'} spark=${html`<${Spark} values=${weeks.map(w => learnWeekHours(X, w))} color=${DIMS[k].color} />`} onClick=${onClick} />`
+    : html`<${Stat} label=${label} value="…" sub="Studyplus を読み込み中" />`
+  return html`<${Card} class="span2" title="今週の自分（LifeLog・Studyplus から）" sub=${`今週 ${dayOfWeek}日目までの記録・線は過去8週`} right=${html`<button class="link" onClick=${() => go('log')}>ログ分析へ</button>`}>
     <div class="stats">
       ${tile('work', '仕事')}
-      ${L ? html`<${Stat} label="自己投資（学び）" value=${hours(learnWeekHours(L, thisW) * 60)} sub=${learn?.days ? `4週平均 ${round(learn.h, 1)}h/週${learn.spOn ? '・Studyplus 込み' : ''}` : '記録なし'} spark=${html`<${Spark} values=${weeks.map(w => learnWeekHours(L, w))} color=${DIMS.growth.color} />`} onClick=${() => go('learn')} />`
-        : html`<${Stat} label="自己投資（学び）" value="…" sub="Studyplus を読み込み中" />`}
+      ${merged(L, learn, 'growth', '自己投資（学び）', () => go('learn'))}
       ${tile('family', '家族')}
-      ${tile('health', '運動・健康')}
+      ${merged(E, exercise, 'health', '運動・健康', () => go('log'))}
       <${Stat} label="平均睡眠（7日）" value=${sl ? `${round(sl.h, 1)}h` : '—'} sub=${sl ? sl.src : 'データなし'} onClick=${() => go('log')} />
       <${Stat} label="習慣の達成率" value=${hr[hr.length - 1] != null ? pct(hr[hr.length - 1]) : '—'} sub=${`先週 ${hr[hr.length - 2] != null ? pct(hr[hr.length - 2]) : '—'}`} spark=${html`<${Spark} values=${hr.map(v => (v == null ? null : v * 100))} color="var(--s3)" />`} onClick=${() => go('log', 'habit')} />
       <${Stat} label="完了したタスク" value=${`${done[done.length - 1]}件`} sub=${`未完了 ${sum.open.length}件${sum.overdue.length ? `・期限切れ ${sum.overdue.length}` : ''}`} spark=${html`<${Spark} values=${done} color="var(--s2)" />`} onClick=${() => go('log', 'task')} />
