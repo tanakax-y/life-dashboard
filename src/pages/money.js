@@ -3,7 +3,7 @@ import { html, useState, useMemo, useEffect, todayKey, fmtDate, keyToDate, man, 
 import { useStore, api } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, Modal, useLocal, go, Stat } from '../ui.js'
 import { Icon } from '../icons.js'
-import { LineChart, Columns, Donut, Spark, manTick } from '../charts.js'
+import { LineChart, Columns, Donut, Spark, manTick, BalanceBars } from '../charts.js'
 import { financialAssets, latestBalances, EDU_COURSES, EDU_COST, EXPENSE_TYPES, schoolStage, defaultPlan } from '../sim.js'
 import { KIND_LABEL } from '../analysis.js'
 import { useSim, computeSim, currentPlan } from '../derived.js'
@@ -78,17 +78,18 @@ function BalanceSheet({ s, sim }) {
       <${Stat} label="金融資産（不動産を除く）" value=${man(fa.fin)} sub="シミュレーションの出発点" />
       <${Stat} label="現預金" value=${man(fa.cash)} sub=${sim.flows[0] ? `生活費の ${round(fa.cash / (sim.flows[0].expense / 12), 1)}ヶ月分` : ''} />
     </div>
+    <${NetWorthChart} s=${s} onRecord=${() => setRec(true)} />
     <div class="grid g-2-1">
-      <${Card} title="純資産の推移" right=${html`<button class="btn small" onClick=${() => setRec(true)}>残高を記録</button>`}>
-        <${LineChart} height=${240} series=${[{ name: '純資産', color: 'var(--s1)', points: trend.map(t => ({ x: t.x, y: t.net })) }, { name: '金融資産', color: 'var(--s3)', points: trend.map(t => ({ x: t.x, y: t.fin })) }]}
-          xFmt=${v => { const d = new Date(v); return `${d.getFullYear() % 100}/${d.getMonth() + 1}` }} yFmt=${manAxis} tipFmt=${x => { const t = trend.find(q => q.x === x); return html`<b>${fmtDate(t.d)}</b><div><i class="ln" style="background:var(--s1)"></i>純資産 ${man(t.net)}</div><div><i class="ln" style="background:var(--s3)"></i>金融資産 ${man(t.fin)}</div>` }} />
-      <//>
+      ${BsTableFn()}
       <${Card} title="資産の内訳">
         <div style="display:grid;place-items:center"><${Donut} parts=${Object.entries(byKind).map(([k, v]) => ({ label: KIND_LABEL[k], value: v, color: KIND_COLOR[k] }))} center=${man(fa.total)} sub="総資産" size=${170} fmt=${v => man(v)} /></div>
         <ul class="legend-list">${Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([k, v]) => html`<li><i style=${{ background: KIND_COLOR[k] }}></i><span>${KIND_LABEL[k]}</span><b>${man(v)}</b><small class="muted">${pct(v / fa.total)}</small></li>`)}</ul>
       <//>
     </div>
-    <${Card} title="科目" pad=${false} right=${html`<button class="btn small ghost" onClick=${() => setAcc({ kind: 'cash' })}><${Icon} name="plus" size="14" /> 科目</button><button class="btn small" onClick=${() => setRec(true)}>残高を記録</button>`}>
+    <p class="hint">住宅ローンは「前提」の住居費として毎年の支出に入るため、シミュレーションの初期資産からは差し引いていません。</p>
+    ${rec && html`<${RecordModal} s=${s} onClose=${() => setRec(false)} />`}
+    ${acc && html`<${AccountModal} value=${acc} onClose=${() => setAcc(null)} />`}`
+  function BsTableFn() { return html`<${Card} title="科目" pad=${false} right=${html`<button class="btn small ghost" onClick=${() => setAcc({ kind: 'cash' })}><${Icon} name="plus" size="14" /> 科目</button><button class="btn small" onClick=${() => setRec(true)}>残高を記録</button>`}>
       <div class="tbl-wrap"><table class="tbl">
         <thead><tr><th>科目</th><th>種類</th><th class="num">最新残高</th><th>記録日</th><th>推移</th></tr></thead>
         <tbody>${accounts.map(a => { const hist = s.ld_balances.filter(b => b.account_id === a.id).map(b => Number(b.amount)); const neg = a.kind === 'loan' || a.kind === 'debt'; return html`<tr class="click" onClick=${() => setAcc(a)}>
@@ -96,11 +97,64 @@ function BalanceSheet({ s, sim }) {
           <td class=${cls('num', neg && 'neg')}>${lb[a.id] ? (neg ? '−' : '') + man(lb[a.id].amount) : '—'}</td><td class="muted">${lb[a.id] ? fmtDate(lb[a.id].as_of) : ''}</td>
           <td><${Spark} values=${hist.slice(-12)} color=${KIND_COLOR[a.kind]} width=${90} height=${24} /></td></tr>` })}</tbody>
       </table></div>
-    <//>
-    <p class="hint">住宅ローンは「前提」の住居費として毎年の支出に入るため、シミュレーションの初期資産からは差し引いていません。</p>
-    ${rec && html`<${RecordModal} s=${s} onClose=${() => setRec(false)} />`}
-    ${acc && html`<${AccountModal} value=${acc} onClose=${() => setAcc(null)} />`}`
+    <//>` }
 }
+/* 純資産の推移：月末ごとに、資産を種類別に上へ・負債を下へ積み、ネット資産と合計を線で重ねる */
+const NW_GROUPS = [
+  { key: 'yen', label: '円預金', color: '#7fb0e6', test: a => a.kind === 'cash' && !/外貨|USD|HKD|ドル/i.test(a.name) },
+  { key: 'fx', label: '外貨預金', color: 'var(--s2)', test: a => a.kind === 'cash' && /外貨|USD|HKD|ドル/i.test(a.name) },
+  { key: 'inv', label: '投資', color: '#a3a7ae', test: a => a.kind === 'invest' && !/持株/.test(a.name) },
+  { key: 'dc', label: 'DC・iDeCo', color: 'var(--s4)', test: a => a.kind === 'pension' },
+  { key: 'espp', label: '持株', color: 'var(--s1)', test: a => a.kind === 'invest' && /持株/.test(a.name) },
+  { key: 'ins', label: '保険', color: 'var(--s6)', test: a => a.kind === 'insurance' },
+  { key: 'other', label: 'その他の資産', color: 'var(--s7)', test: a => a.kind === 'other' },
+  { key: 'home', label: '不動産', color: 'var(--s5)', test: a => a.kind === 'realestate', off: true },
+  { key: 'loan', label: '住宅ローン', color: 'var(--s8)', neg: true, test: a => a.kind === 'loan' },
+  { key: 'debt', label: 'その他の負債', color: '#f0a3a3', neg: true, test: a => a.kind === 'debt' },
+]
+const NW_RANGES = [['1y', '1年'], ['3y', '3年'], ['5y', '5年'], ['10y', '10年'], ['all', 'すべて']]
+function NetWorthChart({ s, onRecord }) {
+  const [range, setRange] = useLocal('bs.range', '5y')
+  const [off, setOff] = useLocal('bs.off', Object.fromEntries(NW_GROUPS.filter(g => g.off).map(g => [g.key, true])))
+  const [showNet, setShowNet] = useLocal('bs.showNet', true)
+  const [showTotal, setShowTotal] = useLocal('bs.showTotal', true)
+  // 月末ごとの残高（その月までの最新の記録）を種類別に
+  const months = useMemo(() => {
+    const groupOf = Object.fromEntries(s.ld_accounts.map(a => [a.id, NW_GROUPS.find(g => g.test(a))?.key]))
+    const bs = [...s.ld_balances].sort((a, b) => (a.as_of < b.as_of ? -1 : 1))
+    if (!bs.length) return []
+    const ym = d => d.slice(0, 7)
+    const first = ym(bs[0].as_of), last = ym(bs[bs.length - 1].as_of)
+    const out = [], cur = {}
+    let i = 0
+    for (let y = Number(first.slice(0, 4)), m = Number(first.slice(5)); `${y}-${String(m).padStart(2, '0')}` <= last; m === 12 ? (y++, m = 1) : m++) {
+      const key = `${y}-${String(m).padStart(2, '0')}`
+      while (i < bs.length && ym(bs[i].as_of) <= key) { cur[bs[i].account_id] = Number(bs[i].amount); i++ }
+      const values = {}
+      for (const [id, v] of Object.entries(cur)) { const g = groupOf[id]; if (g) values[g] = (values[g] || 0) + v }
+      out.push({ ym: key, label: `${y % 100}/${m}`, title: `${y}年${m}月末`, values })
+    }
+    return out
+  }, [s.ld_balances, s.ld_accounts])
+  const present = NW_GROUPS.filter(g => months.some(r => r.values[g.key]))
+  const on = present.filter(g => !off[g.key])
+  const years = { '1y': 1, '3y': 3, '5y': 5, '10y': 10 }[range]
+  const view = years ? months.slice(-(years * 12 + 1)) : months
+  const total = view.map(r => on.filter(g => !g.neg).reduce((a, g) => a + (r.values[g.key] || 0), 0))
+  const net = view.map((r, i) => total[i] - on.filter(g => g.neg).reduce((a, g) => a + (r.values[g.key] || 0), 0))
+  const lines = [showNet && { label: 'ネット資産', color: 'var(--text)', marker: 'dot', values: net }, showTotal && { label: '合計（資産）', color: 'var(--s7)', marker: 'x', values: total }].filter(Boolean)
+  const check = (checked, onChange, color, label, kind) => html`<label class="lg-check"><input type="checkbox" checked=${checked} onChange=${e => onChange(e.target.checked)} /><i class=${kind || ''} style=${{ background: color }}></i>${label}</label>`
+  return html`<${Card} title="純資産の推移" sub="月末の残高（万円）。資産を上に、負債を下に積み、線はチェックした項目で計算" right=${html`<button class="btn small" onClick=${onRecord}>残高を記録</button>`}>
+    <div class="toolbar"><${Tabs} small tabs=${NW_RANGES} value=${range} onChange=${setRange} /></div>
+    <div class="legend lg-checks">
+      ${present.map(g => check(!off[g.key], v => setOff({ ...off, [g.key]: !v }), g.color, g.label))}
+      ${check(showNet, setShowNet, 'var(--text)', 'ネット資産', 'ln')}
+      ${check(showTotal, setShowTotal, 'var(--s7)', '合計（資産）', 'ln')}
+    </div>
+    <${BalanceBars} keys=${on} rows=${view} lines=${lines} height=${320} yFmt=${manAxis} />
+  <//>`
+}
+
 function AccountModal({ value, onClose }) {
   return html`<${FormModal} title=${value.id ? '科目を編集' : '科目を追加'} value=${value} onClose=${onClose}
     fields=${[{ key: 'name', label: '名前', placeholder: '例：〇〇銀行 普通預金' }, { key: 'kind', label: '種類', type: 'select', options: Object.entries(KIND_LABEL) }, { key: 'archived', label: '', type: 'check', text: '使わなくなった（非表示）' }]}

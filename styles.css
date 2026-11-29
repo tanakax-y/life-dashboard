@@ -876,3 +876,11 @@ textarea.full-w { width: 100%; }
   .wv-ev.exp { background: transparent; }
   .wv-legend { display: none; }
 }
+
+/* 純資産の推移：凡例のチェックボックス */
+.lg-checks { gap: 6px 14px; margin-top: 4px; }
+.lg-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+.lg-check input { margin: 0; accent-color: var(--accent, var(--s1)); }
+.lg-check i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.lg-check i.ln { height: 3px; width: 14px; border-radius: 2px; }
+.lg-check:has(input:not(:checked)) { opacity: .5; }
