@@ -1,6 +1,7 @@
 // LifeDashboard 本体：ログイン・レイアウト・画面の切り替え
 import { html, render, useState, useEffect, cls } from './lib.js'
-import { sb, useStore, startRemote, startDemo, S, resetDemo } from './store.js'
+import { sb, useStore, startRemote, startDemo, S, resetDemo, net, useOffline, storedSession, clearDataCache, setCacheUser } from './store.js'
+import { reloadStudyplus } from './studyplus.js'
 import { Toast } from './ui.js'
 import { Icon } from './icons.js'
 import { Home } from './pages/home.js'
@@ -46,6 +47,14 @@ function Shell({ session, demo }) {
   const lifelogUrl = s.profile.settings?.lifelogUrl || 'https://tanakax-y.github.io/task-board/'
   const signOut = () => { if (demo) { localStorage.removeItem('ld:demo'); location.reload() } else sb.auth.signOut() }
   useEffect(() => { document.title = `${P.label}｜LifeDashboard` }, [P])
+  const offline = useOffline()
+  // 電波が戻ったら、最新のデータを読み直す
+  useEffect(() => {
+    if (demo) return
+    const f = () => { if (S.backend && !S.backend.demo) { startRemote(S.backend.userId); reloadStudyplus() } }
+    addEventListener('online', f); return () => removeEventListener('online', f)
+  }, [demo])
+  const atText = net.at ? new Date(net.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
   let groups = []
   for (const p of PAGES) { const g = groups.find(x => x.name === p.group); if (g) g.items.push(p); else groups.push({ name: p.group, items: [p] }) }
   return html`<div class="shell">
@@ -60,6 +69,7 @@ function Shell({ session, demo }) {
       </div>
     </aside>
     <main class="main">
+      ${offline && !demo && html`<div class="offbar" role="status">📴 オフライン：保存済みの内容を表示中${atText ? `（${atText} 時点）` : ''}・編集はできません</div>`}
       ${demo && html`<div class="demobar">デモモード：架空のサンプルデータです（この端末にだけ保存）。<button class="link" onClick=${() => { if (confirm('サンプルデータを最初の状態に戻しますか？')) { resetDemo(); startDemo() } }}>初期化</button></div>`}
       ${!s.ready && !s.error && html`<div class="loading">読み込み中…</div>`}
       ${s.error && html`<div class="card errbox"><b>データを読み込めませんでした</b><p>${s.error}</p><button class="btn" onClick=${() => (demo ? startDemo() : startRemote(session.user.id))}>再読み込み</button></div>`}
@@ -107,14 +117,17 @@ function App() {
   const [session, setSession] = useState(undefined)
   const [demo, setDemo] = useState(() => localStorage.getItem('ld:demo') === '1')
   useEffect(() => {
-    sb.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = sb.auth.onAuthStateChange((ev, s) => setSession(s))
+    // オフラインでトークンを更新できず session が空でも、端末に残っているログイン情報があれば閲覧用に使う
+    const pick = (s, ev) => s || (ev !== 'SIGNED_OUT' ? storedSession() : null)
+    sb.auth.getSession().then(({ data }) => setSession(pick(data.session)))
+    const { data } = sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_OUT') clearDataCache(); setSession(pick(s, ev)) })
     return () => data.subscription.unsubscribe()
   }, [])
   useEffect(() => {
     if (demo) startDemo()
     else if (session?.user?.id) startRemote(session.user.id)
   }, [demo, session?.user?.id])
+  setCacheUser(demo ? '' : session?.user?.id)
   if (demo) return html`<${Shell} demo />`
   if (session === undefined) return html`<div class="loading">読み込み中…</div>`
   if (!session) return html`<${Auth} onDemo=${() => { localStorage.setItem('ld:demo', '1'); setDemo(true) }} />`
@@ -124,5 +137,8 @@ function App() {
 render(html`<${App} />`, document.getElementById('app'))
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {})
+  // オフラインでも開けるように、いま読み込んだアプリ本体と部品をすべて端末に保存しておく（sw.js）
+  navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then(reg => {
+    setTimeout(() => reg.active?.postMessage({ type: 'cache', urls: performance.getEntriesByType('resource').map(e => e.name) }), 3000)
+  }).catch(() => {})
 }

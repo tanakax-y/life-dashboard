@@ -69,6 +69,8 @@ pre { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size
 .page-r { display: flex; gap: 8px; align-items: center; }
 .tabbar { display: none; }
 .demobar { max-width: 1320px; margin: -10px auto 14px; font-size: 12.5px; color: var(--text2); background: color-mix(in oklab, var(--warning) 18%, var(--surface)); border-radius: 10px; padding: 7px 14px; display: flex; gap: 10px; align-items: center; }
+.offbar { position: sticky; top: 0; z-index: 30; max-width: 1320px; margin: -10px auto 14px; font-size: 13px; font-weight: 600; color: #7a5200; background: #fff4d6; border: 1px solid #f1d48a; border-radius: 10px; padding: 7px 14px; text-align: center; }
+@media (prefers-color-scheme: dark) { .offbar { color: #f3d48a; background: #3a2e12; border-color: #6b5320; } }
 
 .grid { display: grid; gap: 16px; }
 .g-home { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -707,7 +709,7 @@ textarea.full-w { width: 100%; }
   .twin-row small { padding-left: 0; }
   .modal { max-height: calc(100dvh - 20px); }
   .overlay { padding: 10px; }
-  .demobar { margin: 0 0 10px; }
+  .demobar, .offbar { margin: 0 0 10px; }
   .cg-l { width: 110px; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rec-grid label { grid-template-columns: 1fr 140px; }
@@ -715,7 +717,7 @@ textarea.full-w { width: 100%; }
 }
 @media (max-width: 900px) { .overlay:has(.sheet) { display: block; } }
 @media (min-width: 901px) { .overlay:has(.sheet) { display: none; } }
-@media print { .side, .tabbar, .demobar { display: none; } .shell { display: block; } .card { break-inside: avoid; } }
+@media print { .side, .tabbar, .demobar, .offbar { display: none; } .shell { display: block; } .card { break-inside: avoid; } }
 
 /* ---------- 旅の記録 ---------- */
 .map-card .card-h { align-items: center; }

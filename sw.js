@@ -11,6 +11,13 @@ self.addEventListener('activate', e => {
   })())
 })
 
+// 画面が「いま読み込んだファイル」の一覧を送ってくるので、まだ保存していないものを保存する（初めて開いたときも、オフラインで全ページが開けるように）
+self.addEventListener('message', e => {
+  if (e.data?.type !== 'cache' || !Array.isArray(e.data.urls)) return
+  e.waitUntil(caches.open(SHELL).then(c => Promise.allSettled(
+    e.data.urls.filter(u => CDN.test(u) || new URL(u).origin === location.origin).map(u => c.match(u, { ignoreSearch: true }).then(hit => hit || c.add(u))))))
+})
+
 self.addEventListener('fetch', e => {
   const r = e.request
   if (r.method !== 'GET') return

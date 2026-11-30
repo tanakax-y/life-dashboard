@@ -112,7 +112,7 @@ function TwinCard({ twin, findings }) {
   const has = twin.filter(t => t.score != null)
   const rating = overallRating(findings)
   const best = [...has].sort((a, b) => b.score - a.score)[0], worst = [...has].sort((a, b) => a.score - b.score)[0]
-  return html`<${Card} class="span2 twin" title="デジタルツイン" sub="LifeLog・ヘルスケア・お金・自己評価から、いまの自分を6つの面で見たもの（0〜100）" right=${html`<button class="link" onClick=${() => go('risk')}>ライフDDを見る</button>`}>
+  return html`<${Card} class="span2 twin" title="デジタルツイン" sub="LifeLog・Studyplus・ヘルスケア・お金・学び・自己評価から、いまの自分を6つの面で見たもの（0〜100）" right=${html`<button class="link" onClick=${() => go('risk')}>ライフDDを見る</button>`}>
     ${has.length < 2 ? html`<${Empty} icon="🪞" text="データが集まるとツインが育ちます。LifeLog での記録・バランスシート・ライフバランスの自己評価を入れてみましょう。" />` : html`
     <div class="twin-in">
       <${Radar} axes=${twin.map(t => ({ key: t.key, label: t.label }))} series=${[{ name: 'いま', color: 'var(--s1)', values: Object.fromEntries(twin.map(t => [t.key, t.score ?? 0])) }]} max=${100} size=${260} />

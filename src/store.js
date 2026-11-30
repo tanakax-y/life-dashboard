@@ -4,7 +4,55 @@ import { useState, useEffect, uuid, nowIso, dayKey, addDays } from './lib.js'
 
 export const SUPABASE_URL = 'https://aowozgaddvxfrmxvhdms.supabase.co'
 export const SUPABASE_KEY = 'sb_publishable_UoEj1KjRpaoCH1f__MplAw_Yd6NOY0L'
-export const sb = createClient(SUPABASE_URL, SUPABASE_KEY)
+/* ================= オフライン（段階1：閲覧のみ） =================
+   一度読み込んだデータを端末（Cache Storage）に保存し、電波がないときはそれを表示する。保存（書き込み）はオンラインのときだけ。
+   LifeLog（task-board）と同じ仕組み */
+const DATA_CACHE = 'ld-data-v1'
+let cacheUid = '' // ログイン中のユーザー（別のユーザーのデータを混ぜない）
+export const net = { offline: typeof navigator !== 'undefined' && navigator.onLine === false, at: null, subs: new Set(),
+  set(v) { if (this.offline !== v) { this.offline = v; if (!v) this.at = null; this.subs.forEach(f => f(v)) } } }
+addEventListener('offline', () => net.set(true))
+export function useOffline() {
+  const [v, setV] = useState(net.offline)
+  useEffect(() => { net.subs.add(setV); setV(net.offline); return () => net.subs.delete(setV) }, [])
+  return v
+}
+const strHash = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) }
+const isReadReq = (url, m) => url.includes('/rest/v1/') && (m === 'GET' || m === 'HEAD' || (m === 'POST' && url.includes('/rest/v1/rpc/')))
+// 「400日前から」「63日前から」のような日付の条件は毎日変わるので、値を伏せた形で保存する（オフラインでは最後に読んだものを出す）
+const normUrl = url => url.replace(/(=(?:gte|gt|lte|lt)\.)[^&]*/g, '$1*')
+const cacheKey = (url, m, body) => `https://ld-cache.local/${cacheUid}/${m}/${encodeURIComponent(normUrl(url))}${typeof body === 'string' ? '/' + strHash(body) : ''}`
+async function netFetch(input, init = {}) {
+  const url = typeof input === 'string' ? input : input.url
+  const m = (init.method || (typeof input === 'string' ? 'GET' : input.method) || 'GET').toUpperCase()
+  const read = !!cacheUid && typeof caches !== 'undefined' && isReadReq(url, m)
+  try {
+    const res = await fetch(input, read && !init.signal && AbortSignal.timeout ? { ...init, signal: AbortSignal.timeout(15000) } : init)
+    net.set(false)
+    if (read && res.ok) {
+      const key = cacheKey(url, m, init.body), copy = res.clone()
+      copy.text().then(t => caches.open(DATA_CACHE).then(c => c.put(key, new Response(t, { status: res.status,
+        headers: { 'content-type': res.headers.get('content-type') || 'application/json', 'content-range': res.headers.get('content-range') || '', 'x-saved-at': String(Date.now()) } })))).catch(() => {})
+    }
+    return res
+  } catch (e) {
+    if (e?.name === 'AbortError' && init.signal?.aborted) throw e // 呼び出し側が中断した
+    net.set(true)
+    if (read) {
+      const hit = await caches.open(DATA_CACHE).then(c => c.match(cacheKey(url, m, init.body))).catch(() => null)
+      if (hit) { const at = Number(hit.headers.get('x-saved-at')) || null; if (at && (!net.at || at < net.at)) { net.at = at; net.subs.forEach(f => f(true)) } return hit }
+    }
+    throw new Error(read ? 'オフラインで、この内容はまだ端末に保存されていません' : 'オフラインのため保存できません')
+  }
+}
+export const clearDataCache = () => { if (typeof caches !== 'undefined') caches.delete(DATA_CACHE).catch(() => {}) }
+export const setCacheUser = uid => { cacheUid = uid || '' }
+// 電波がなくてトークンを更新できないときも、端末に残っているログイン情報で閲覧はできるようにする
+export const storedSession = () => {
+  try { const k = Object.keys(localStorage).find(k => /^sb-.+-auth-token$/.test(k)); const s = k && JSON.parse(localStorage.getItem(k)); return s?.user?.id ? s : null } catch { return null }
+}
+
+export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: netFetch } })
 
 export const TABLES = ['ld_people', 'ld_events', 'ld_trips', 'ld_career', 'ld_skills', 'ld_list_items', 'ld_quotes', 'ld_risks', 'ld_goals', 'ld_wheel', 'ld_accounts', 'ld_balances', 'ld_cf_plans']
 const ORDER = { ld_people: 'position', ld_events: 'date', ld_trips: 'start_date', ld_career: 'start_date', ld_skills: 'position', ld_list_items: 'position', ld_quotes: 'created_at', ld_risks: 'created_at', ld_goals: 'position', ld_wheel: 'day', ld_accounts: 'position', ld_balances: 'as_of', ld_cf_plans: 'created_at' }
@@ -178,7 +226,7 @@ export function useStore() {
 
 let toastTimer
 export function toast(msg, kind = 'info') { S.toast = { msg, kind, id: Math.random() }; emit(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.toast = null; emit() }, kind === 'error' ? 6000 : 2600) }
-const fail = e => { console.error(e); toast('保存に失敗しました: ' + (e?.message || e), 'error') }
+const fail = e => { console.error(e); toast(net.offline ? 'オフラインのため保存できません。電波が戻ってからもう一度どうぞ' : '保存に失敗しました: ' + (e?.message || e), 'error') }
 
 export async function start(backend) {
   S.backend = backend; S.ready = false; S.error = null; S.lifelog = null; S.health = null
