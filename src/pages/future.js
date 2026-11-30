@@ -1,6 +1,6 @@
 // 未来年表：自分と家族の年齢・学年・出来事・お金を1枚に（過去の年も振り返れる）。カウントダウンと人生の残り時間
 import { html, useState, useMemo, useRef, useLayoutEffect, ageAt, keyToDate, todayKey, fmtDate, fmtDateW, untilText, daysBetween, wareki, man, ymDiff, cls, birthdayIssue } from '../lib.js'
-import { useStore, api } from '../store.js'
+import { useStore, api, toast } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, useLocal, go } from '../ui.js'
 import { Icon } from '../icons.js'
 import { LifeWeeks, Meter } from '../charts.js'
@@ -8,6 +8,7 @@ import { autoMilestones, schoolStage, EVENT_CATS, remainingTimes, lifeStages, fi
 import { useSim, tripEvents } from '../derived.js'
 import { EventModal, PersonModal, PeopleIssues } from './common.js'
 import { TripModal } from './travel.js'
+import { ColumnsModal, UnlockModal, CellText, secretMem, saveSecret, useSecretTaps } from './futurecols.js'
 
 export function Future({ sub }) {
   const s = useStore()
@@ -39,12 +40,27 @@ function Timeline({ s, onEdit, onTrip }) {
   const [personEdit, setPersonEdit] = useState(null)
   const wrapRef = useRef(null), nowRef = useRef(null)
   const p = s.profile
+  // 列：出来事・旅行・家族のオンオフ、自分で足す列、秘密の列（「年」を5回押す → パスワード）
+  const st = p.settings || {}
+  const hide = new Set(st.tl_hide || []), myCols = (st.tl_cols || []).filter(c => !hide.has(c.id)), cells = st.tl_cells || {}
+  const [colsOpen, setColsOpen] = useState(false)
+  const [sec, setSec0] = useState(secretMem.v), setSec = v => { secretMem.v = v; setSec0(v) }
+  const [unlock, setUnlock] = useState(false)
+  const taps = useSecretTaps(() => { if (!sec) setUnlock(true) })
+  const secCols = sec ? sec.payload.cols.filter(c => !(sec.payload.hide || []).includes(c.id)) : []
+  const saveCell = (id, y, v) => api.setting('tl_cells', { ...cells, [id]: { ...(cells[id] || {}), [y]: v || undefined } })
+  const saveSecCell = async (id, y, v) => {
+    const pl = sec.payload
+    try { setSec(await saveSecret(sec, { ...pl, cells: { ...pl.cells, [id]: { ...(pl.cells[id] || {}), [y]: v || undefined } } })) } catch { toast('保存できませんでした', 'error') }
+  }
   const y0 = new Date().getFullYear()
   const by = p.birthday && !birthdayIssue(p.birthday) ? keyToDate(p.birthday).getFullYear() : null
   const lastYear = span === 'life' ? (by ? by + (p.life_expectancy || 90) : y0 + 60) : y0 + Number(span)
   const yStart = past === 'birth' ? Math.min(y0, by ?? y0 - 40) : y0 - (Number(past) || 0)
   const fromK = `${yStart}-01-01`
   const people = s.ld_people
+  const shownPeople = people.filter(x => !hide.has('p:' + x.id))
+  const showEv = !hide.has('ev'), showTrip = !hide.has('trip')
   const evs = useMemo(() => {
     const own = s.ld_events.filter(e => e.date >= fromK).map(e => ({ ...e, kind: 'event' }))
     // 自動の節目（同じ日に自分で登録した出来事があればそちらだけ）
@@ -85,14 +101,17 @@ function Timeline({ s, onEdit, onTrip }) {
       <label class="check"><input type="checkbox" checked=${showAuto} onChange=${e => setShowAuto(e.target.checked)} /> 入学・節目を自動で表示</label>
       <label class="check"><input type="checkbox" checked=${showMoney} onChange=${e => setShowMoney(e.target.checked)} /> お金を表示</label>
       <span style="flex:1"></span>
+      <button class="btn ghost small" onClick=${() => setColsOpen(true)}>列</button>
       <button class="btn ghost small" onClick=${() => setPersonEdit({})}><${Icon} name="family" size="15" /> 家族を追加</button>
     </div>
     <div class="card" style="padding:0"><div class="tl-wrap" ref=${wrapRef}>
       <table class="tl">
         <thead><tr>
-          <th class="sticky">年</th><th>あなた</th>
-          ${people.map(x => { const bad = birthdayIssue(x.birthday); return html`<th class="click" onClick=${() => setPersonEdit(x)} title=${bad ? `誕生日が${bad}` : '編集'}><span class="dot" style=${{ background: x.color }}></span>${x.name}${bad && html` <span class="err" aria-label="誕生日を確認">⚠</span>`}</th>` })}
-          <th class="ev-col">出来事</th><th class="trip-col">旅行</th>
+          <th class="sticky" onClick=${taps}>年</th><th>あなた</th>
+          ${shownPeople.map(x => { const bad = birthdayIssue(x.birthday); return html`<th class="click" onClick=${() => setPersonEdit(x)} title=${bad ? `誕生日が${bad}` : '編集'}><span class="dot" style=${{ background: x.color }}></span>${x.name}${bad && html` <span class="err" aria-label="誕生日を確認">⚠</span>`}</th>` })}
+          ${showEv && html`<th class="ev-col">出来事</th>`}${showTrip && html`<th class="trip-col">旅行</th>`}
+          ${myCols.map(c => html`<th class="note-col">${c.name}</th>`)}
+          ${secCols.map(c => html`<th class="note-col sec-col">${c.name} <button class="icon-btn lockbtn" onClick=${() => setSec(null)} title="閉じる（もう一度見るにはパスワード）" aria-label="秘密の列を閉じる">🔒</button></th>`)}
           ${showMoney && html`<th class="num">年間収支</th><th class="num" title="過去の年は記録した残高（実績）、今年からは試算">年末資産</th>`}
         </tr></thead>
         <tbody>
@@ -105,20 +124,22 @@ function Timeline({ s, onEdit, onTrip }) {
             return html`<tr ref=${y === y0 ? nowRef : null} class=${cls(isPast && 'past', y === y0 && 'now', me === ra && 'retire', me != null && me % 10 === 0 && 'decade')}>
               <td class="sticky"><b>${y}</b><small class="muted">${wareki(y)}</small></td>
               <td class="age">${me != null && me >= 0 ? `${me}歳` : me != null ? '' : '—'}${me === ra && html`<small class="tag">リタイア</small>`}</td>
-              ${people.map(x => {
+              ${shownPeople.map(x => {
                 const ok = x.birthday && !birthdayIssue(x.birthday)
                 const a = ok ? y - keyToDate(x.birthday).getFullYear() : null
                 const st = ok && x.relation === 'child' ? schoolStage(x.birthday, y) : null
                 return html`<td class="age">${!ok ? '—' : a >= 0 ? `${a}歳` : ''}${a === 0 && html`<small class="muted">誕生</small>`}${st && a > 0 && st.key !== 'pre' && st.key !== 'adult' && html`<small class="muted">${st.label}</small>`}</td>`
               })}
-              <td class="ev-col">
+              ${showEv && html`<td class="ev-col">
                 <div class="chips">${evsY.map(chip)}
                 <button class="evadd" onClick=${() => onEdit({ date: `${y}-01-01` })} aria-label=${`${y}年に出来事を追加`}>＋</button></div>
-              </td>
-              <td class="trip-col">
+              </td>`}
+              ${showTrip && html`<td class="trip-col">
                 <div class="chips">${tripsY.map(chip)}
                 <button class="evadd" onClick=${() => onTrip({ status: y < y0 ? 'done' : 'plan', start_date: `${y}-01-01`, date_precision: 'year' })} aria-label=${`${y}年に旅行を追加`}>＋</button></div>
-              </td>
+              </td>`}
+              ${myCols.map(c => html`<td class="note-col"><${CellText} value=${cells[c.id]?.[y]} onSave=${v => saveCell(c.id, y, v)} label=${`${y}年の${c.name}`} /></td>`)}
+              ${secCols.map(c => html`<td class="note-col sec-col"><${CellText} value=${sec.payload.cells[c.id]?.[y]} onSave=${v => saveSecCell(c.id, y, v)} label=${`${y}年の${c.name}`} /></td>`)}
               ${showMoney && (isPast
                 ? html`<td class="num"></td><td class="num actual">${actual[y] != null ? man(actual[y]) : ''}</td>`
                 : html`<td class=${cls('num', r && r.net < 0 && 'neg')}>${r ? man(r.net, { sign: true }) : ''}</td><td class=${cls('num', r && r.assets < 0 && 'neg')}>${r ? man(r.assets) : ''}</td>`)}
@@ -129,6 +150,8 @@ function Timeline({ s, onEdit, onTrip }) {
     </div></div>
     <p class="hint">${past ? '上にスクロールすると過去の年です。' : ''}${showMoney ? html`今年からの年間収支・年末資産は「お金・CF」の前提（期待リターン一定）で試算した値、過去の年の年末資産はバランスシートに記録した残高（実績）です。${sim.plan.sample ? '前提はまだサンプル値です。' : ''} <button class="link" onClick=${() => go('money', 'plan')}>前提を見る</button>` : ''}</p>
     ${personEdit && html`<${PersonModal} value=${personEdit} onClose=${() => setPersonEdit(null)} />`}
+    ${colsOpen && html`<${ColumnsModal} s=${s} sec=${sec} setSec=${setSec} onClose=${() => setColsOpen(false)} />`}
+    ${unlock && html`<${UnlockModal} box=${st.tl_secret} onOpen=${v => { setSec(v); setUnlock(false) }} onClose=${() => setUnlock(false)} />`}
   `
 }
 
