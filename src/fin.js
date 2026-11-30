@@ -250,19 +250,25 @@ export function monthlyActuals(accounts, balances, map, months) {
 }
 
 // 計画を作る：毎月 (1+年率)^(1/12) で増やし、毎月の積立と賞与月の上乗せを足す
-export function genPlan({ from, months = 120, start = 0, monthly = 0, bonus = 0, bonusMonths = [6, 12], rate = 3 }) {
+// rate：値上がり（年%）。distYield：分配金・配当の利回り（年%、残高に対して毎月 1/12 ずつ）。
+// reinvest：分配金を再投資するか（しないなら受け取って残高には足さない）。tax：分配金にかかる税（%。NISA なら 0）
+export function genPlan({ from, months = 120, start = 0, monthly = 0, bonus = 0, bonusMonths = [6, 12], rate = 3, distYield = 0, reinvest = true, tax = 0 }) {
   const g = (1 + Number(rate) / 100) ** (1 / 12)
+  const dy = (Number(distYield) || 0) / 100 / 12, keep = 1 - (Number(tax) || 0) / 100
   let v = Number(start) || 0
   const out = []
   for (let i = 0; i < months; i++) {
     const ym = ymAdd(from, i), m = Number(ym.slice(5, 7))
     const b = bonusMonths.includes(m) ? Number(bonus) || 0 : 0
-    v = (i === 0 ? v : v * g) + (Number(monthly) || 0) + b
+    const dist = i === 0 ? 0 : v * dy * keep
+    v = (i === 0 ? v : v * g) + (Number(monthly) || 0) + b + (reinvest ? dist : 0)
     // 始めの残高は最初の月の拠出として数える（累計拠出・含み益の起点になる）
-    out.push({ ym, plan_value: round(v, 4), plan_contrib: (Number(monthly) || 0) + (i === 0 ? Number(start) || 0 : 0), plan_bonus: b })
+    out.push({ ym, plan_value: round(v, 4), plan_contrib: (Number(monthly) || 0) + (i === 0 ? Number(start) || 0 : 0), plan_bonus: b, plan_dist: dy ? round(dist, 4) : null })
   }
   return out
 }
+// 計画の条件を1行で
+export const planSummary = q => !q ? '' : [`${ymLabel(q.from)}から${q.months}か月`, `始めの残高 ${q.start || 0}万円`, `毎月 ${q.monthly || 0}万円`, Number(q.bonus) ? `賞与月（${[].concat(q.bonusMonths ?? '6,12').join(',')}月）+${q.bonus}万円` : '', `値上がり 年${q.rate || 0}%`, Number(q.distYield) ? `分配金 年${q.distYield}%（${q.reinvest === false || q.reinvest === 'false' ? '受け取る' : '再投資'}・税${q.tax || 0}%）` : '分配金なし'].filter(Boolean).join('・')
 
 /* ---------------- Excel（ブラウザで読む。SheetJS を CDN から必要なときだけ） ---------------- */
 let XLSXmod = null
