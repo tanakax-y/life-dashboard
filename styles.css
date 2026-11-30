@@ -769,8 +769,11 @@ textarea.full-w { width: 100%; }
 .map-wrap { position: relative; min-height: 200px; }
 .map { display: block; width: 100%; height: auto; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
 .map.world { aspect-ratio: 2 / 1; background: color-mix(in oklab, var(--s1) 4%, var(--surface)); border-radius: 10px; }
-.map.world.zoomed { cursor: grab; touch-action: none; }
-.map.world.zoomed:active { cursor: grabbing; }
+.map.world, .map.globe { cursor: grab; }
+.map.world:active, .map.globe:active { cursor: grabbing; }
+.map.world.zoomed, .map.globe.zoomed { touch-action: none; }
+.map.globe { aspect-ratio: 2 / 1; border-radius: 10px; }
+.map .ocean { fill: color-mix(in oklab, var(--s1) 7%, var(--surface)); stroke: var(--border2); }
 .map.japan { max-height: 620px; margin: 0 auto; }
 .map .grat { fill: none; stroke: var(--grid); }
 .map .ct { fill: var(--empty); stroke: var(--surface); stroke-width: .6; stroke-linejoin: round; transition: fill .15s; }
