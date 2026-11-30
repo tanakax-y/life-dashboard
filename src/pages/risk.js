@@ -1,11 +1,11 @@
 // リスク・DD：ライフ・デューデリジェンス（自動所見）・リスク台帳（ヒートマップ）・ストレステスト
 import { html, useState, useMemo, todayKey, fmtDate, man, cls, round } from '../lib.js'
 import { useStore, api, useLifelog, useHealth } from '../store.js'
-import { Card, Tabs, PageHead, Empty, Pill, FormModal, useLocal, go } from '../ui.js'
+import { Card, Tabs, PageHead, Empty, Pill, FormModal, useLocal, go, Stat } from '../ui.js'
 import { Icon } from '../icons.js'
 import { LineChart, manTick } from '../charts.js'
 import { SCENARIOS, runScenario } from '../sim.js'
-import { ddFindings, SEV, overallRating } from '../analysis.js'
+import { ddFindings, SEV, overallRating, insuranceYearly } from '../analysis.js'
 import { useSim, useLogSummary, useLearnWeek } from '../derived.js'
 import { quotesByCat } from '../quotes.js'
 
@@ -36,9 +36,10 @@ export function Risk({ sub }) {
   const t = sub || tab
   return html`<div class="page">
     <${PageHead} title="リスク・ライフDD" sub="財務デューデリジェンスのように、自分と家族の「いま」と「これから」を点検する" />
-    <${Tabs} tabs=${[['dd', 'ライフDD（自動所見）'], ['register', 'リスク台帳'], ['stress', 'ストレステスト']]} value=${t} onChange=${k => { setTab(k); if (sub) go('risk') }} />
+    <${Tabs} tabs=${[['dd', 'ライフDD（自動所見）'], ['register', 'リスク台帳'], ['ins', '保険・保障'], ['stress', 'ストレステスト']]} value=${t} onChange=${k => { setTab(k); if (sub) go('risk') }} />
     ${t === 'dd' && html`<${DD} s=${s} />`}
     ${t === 'register' && html`<${Register} s=${s} />`}
+    ${t === 'ins' && html`<${Policies} s=${s} />`}
     ${t === 'stress' && html`<${Stress} s=${s} />`}
   </div>`
 }
@@ -118,6 +119,7 @@ function Register({ s }) {
         <div class="risk-h"><span class=${'score-b lv-' + level(r.likelihood * r.impact)}>${r.likelihood * r.impact}</span><b>${r.title}</b><span style="flex:1"></span><${Pill}>${RISK_CATS[r.category] || r.category}<//><${Pill}>${STATUS[r.status]}<//></div>
         ${r.mitigation && html`<div class="car-k"><span>対策</span><p>${r.mitigation}</p></div>`}
         ${r.indicator && html`<div class="car-k"><span>兆し</span><p>${r.indicator}</p></div>`}
+        ${(() => { const ps = (s.ld_insurance_policies || []).filter(x => !x.archived && (x.risk_ids || []).includes(r.id)); return ps.length ? html`<div class="car-k"><span>保険</span><p>${ps.map(x => `${x.name}${x.death_benefit ? `（死亡 ${Number(x.death_benefit).toLocaleString()}万円）` : x.hospital_daily ? `（入院日額 ${Number(x.hospital_daily).toLocaleString()}円）` : ''}`).join('・')}</p></div>` : null })()}
         ${r.review_date && html`<small class=${r.review_date < todayKey() ? 'neg' : 'muted'}>見直し日 ${fmtDate(r.review_date)}</small>`}
       </div>`)}</div>
     </div>`}
@@ -132,6 +134,60 @@ function Register({ s }) {
         { key: 'review_date', label: '次に見直す日', type: 'date' }, { key: 'note', label: 'メモ', type: 'textarea', full: true }]}
       onSave=${row => (edit.id ? api.update('ld_risks', edit.id, row) : api.add('ld_risks', row))}
       onDelete=${edit.id ? () => api.remove('ld_risks', edit.id) : null} />`}`
+}
+
+/* ================= 保険・保障 ================= */
+export const INS_TYPES = { life: '生命（死亡）', medical: '医療', cancer: 'がん', income: '就業不能・収入保障', nursing: '介護', pension: '個人年金・貯蓄', fire: '火災', earthquake: '地震', auto: '自動車', liability: '個人賠償', other: 'その他' }
+const FREQ = { monthly: '月払い', yearly: '年払い', lump: '一時払い', done: '払込済み' }
+const yen0 = v => (v == null || v === '' ? '' : `${Number(v).toLocaleString()}円`)
+function Policies({ s }) {
+  const [edit, setEdit] = useState(null)
+  const pols = (s.ld_insurance_policies || []).filter(x => !x.archived)
+  const yearly = pols.reduce((a, x) => a + insuranceYearly(x), 0)
+  const death = pols.reduce((a, x) => a + Number(x.death_benefit || 0), 0)
+  const hosp = pols.reduce((a, x) => a + Number(x.hospital_daily || 0), 0)
+  const surrender = pols.reduce((a, x) => a + Number(x.surrender_value || 0), 0)
+  const riskTitle = Object.fromEntries((s.ld_risks || []).map(r => [r.id, r.title]))
+  const accName = Object.fromEntries(s.ld_accounts.map(a => [a.id, a.name]))
+  return html`
+    <div class="toolbar"><span class="muted small">入っている保険の内容を書いておく台帳。リスク台帳の「起きたら困ること」とつなぐと、ライフDD で保障の抜けを点検します</span><span style="flex:1"></span>
+      <button class="btn" onClick=${() => setEdit({ type: 'life', premium_freq: 'monthly', risk_ids: [] })}><${Icon} name="plus" size="15" /> 保険を追加</button></div>
+    ${!pols.length ? html`<${Empty} icon="☂️" title="保険・保障" text="生命・医療・がん・就業不能・介護・火災・地震・自動車・個人賠償など、契約している保険の保険金・保険料・期間を書いておきます。" action=${html`<button class="btn" onClick=${() => setEdit({ type: 'life', premium_freq: 'monthly', risk_ids: [] })}>最初の保険を追加</button>`} />` : html`
+    <div class="stats">
+      <${Stat} label="保険の数" value=${`${pols.length}件`} />
+      <${Stat} label="年間の保険料" value=${`${Math.round(yearly).toLocaleString()}円`} sub=${`月あたり ${Math.round(yearly / 12).toLocaleString()}円`} />
+      <${Stat} label="死亡保険金の合計" value=${`${death.toLocaleString()}万円`} />
+      <${Stat} label="入院日額の合計" value=${`${hosp.toLocaleString()}円`} />
+      <${Stat} label="解約返戻金の目安" value=${`${surrender.toLocaleString()}万円`} />
+    </div>
+    <div class="stack">${pols.map(x => html`<div class="card risk" onClick=${() => setEdit(x)}>
+      <div class="risk-h"><b>${x.name}</b>${x.insurer && html`<small class="muted">${x.insurer}</small>`}<span style="flex:1"></span><${Pill}>${INS_TYPES[x.type] || x.type}<//><${Pill}>${FREQ[x.premium_freq]}${x.premium ? ` ${yen0(x.premium)}` : ''}<//></div>
+      <div class="ins-grid">
+        ${x.insured && html`<div><span>被保険者</span>${x.insured}</div>`}${x.beneficiary && html`<div><span>受取人</span>${x.beneficiary}</div>`}
+        ${x.death_benefit != null && html`<div><span>死亡保険金</span>${Number(x.death_benefit).toLocaleString()}万円</div>`}${x.hospital_daily != null && html`<div><span>入院日額</span>${yen0(x.hospital_daily)}</div>`}
+        ${x.paid_until && html`<div><span>払込終了</span>${fmtDate(x.paid_until)}</div>`}<div><span>保障</span>${x.coverage_end ? `${fmtDate(x.coverage_end)}まで` : '終身'}</div>
+        ${x.surrender_value != null && html`<div><span>解約返戻金</span>${Number(x.surrender_value).toLocaleString()}万円${x.account_id ? `（バランスシート「${accName[x.account_id] || ''}」）` : ''}</div>`}
+      </div>
+      ${x.other_benefits && html`<div class="car-k"><span>保障の内容</span><p>${x.other_benefits}</p></div>`}
+      ${(x.risk_ids || []).some(id => riskTitle[id]) && html`<div class="car-k"><span>備えるリスク</span><p>${x.risk_ids.map(id => riskTitle[id]).filter(Boolean).join('・')}</p></div>`}
+      ${x.note && html`<div class="car-k"><span>メモ</span><p>${x.note}</p></div>`}
+    </div>`)}</div>`}
+    ${edit && html`<${FormModal} wide title=${edit.id ? '保険を編集' : '保険を追加'} value=${{ ...edit, ...Object.fromEntries((edit.risk_ids || []).map(id => ['r_' + id, true])) }} onClose=${() => setEdit(null)}
+      fields=${[
+        { key: 'name', label: '保険の名前', full: true, check: v => (!v ? '名前を入れてください' : null), placeholder: '例：終身保険（65歳払込）' },
+        { key: 'insurer', label: '保険会社' }, { key: 'type', label: '種類', type: 'select', options: Object.entries(INS_TYPES) },
+        { key: 'insured', label: '被保険者', placeholder: '本人・配偶者・子ども など' }, { key: 'beneficiary', label: '受取人' },
+        { key: 'death_benefit', label: '死亡・高度障害の保険金', type: 'number', unit: '万円', min: 0 }, { key: 'hospital_daily', label: '入院日額', type: 'number', unit: '円', min: 0 },
+        { key: 'other_benefits', label: '保障の内容（特約・一時金・給付条件など）', type: 'textarea', full: true },
+        { key: 'premium', label: '保険料（1回分）', type: 'number', unit: '円', min: 0 }, { key: 'premium_freq', label: '払い方', type: 'select', options: Object.entries(FREQ) },
+        { key: 'paid_until', label: '払込が終わる日', type: 'date' }, { key: 'coverage_end', label: '保障が終わる日（終身なら空）', type: 'date' },
+        { key: 'surrender_value', label: '解約返戻金の目安', type: 'number', unit: '万円', min: 0 },
+        { key: 'account_id', label: 'バランスシートの科目（解約返戻金を記録している科目）', type: 'select', nullable: true, options: [['', '（つながない）'], ...s.ld_accounts.filter(a => !a.archived).map(a => [a.id, a.name])] },
+        { key: 'note', label: 'メモ', type: 'textarea', full: true },
+      ]}
+      extra=${(v, set) => html`<div class="field full"><label>この保険で備えるリスク（リスク台帳）</label>${(s.ld_risks || []).length ? html`<ul class="tpl">${s.ld_risks.map(r => html`<li><label class="check"><input type="checkbox" checked=${!!v['r_' + r.id]} onChange=${e => set('r_' + r.id, e.target.checked)} /> ${r.title}</label><small class="muted">${RISK_CATS[r.category] || ''}・影響${r.impact}</small></li>`)}</ul>` : html`<p class="muted small">リスク台帳がまだ空です。「リスク台帳」タブで追加すると、ここでつなげます。</p>`}</div>`}
+      onSave=${(o, v) => { const row = { ...o, account_id: o.account_id || null, risk_ids: (s.ld_risks || []).filter(r => v['r_' + r.id]).map(r => r.id) }; if (edit.id) api.update('ld_insurance_policies', edit.id, row); else api.add('ld_insurance_policies', { ...row, archived: false }) }}
+      onDelete=${edit.id ? () => api.remove('ld_insurance_policies', edit.id) : null} />`}`
 }
 
 function Stress({ s }) {

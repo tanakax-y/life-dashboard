@@ -3,7 +3,7 @@ import { html, useState, useMemo, cls, ageAt, round } from '../lib.js'
 import { api } from '../store.js'
 import { Card, Empty, Modal, Stat, Tabs, useLocal } from '../ui.js'
 import { LineChart, StackedColumns, manTick } from '../charts.js'
-import { man1, ymAdd, ymLabel, ymStart, ymEnd, thisYm, finSettings, saveFinSettings, LINES, BUCKETS, BUCKET_COLOR, bucketOf, monthlyActuals, genPlan } from '../fin.js'
+import { man1, ymAdd, ymLabel, ymStart, ymEnd, thisYm, finSettings, saveFinSettings, LINES, BUCKETS, BUCKET_COLOR, bucketOf, monthlyActuals, genPlan, planSummary } from '../fin.js'
 import { KIND_LABEL } from '../analysis.js'
 
 const ymTs = ym => new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1).getTime()
@@ -103,6 +103,9 @@ export function Assets({ s }) {
       <${Stat} label="含み益" value=${man1(lastAct?.gain, { sign: true })} sub=${lastAct?.gainNote || '残高 − 累計拠出'} />
       <${Stat} label=${`${cur.slice(0, 4)}年の分配金・配当`} value=${man1(ytdDist)} sub="税引後（なければ税引前）" />
     </div>
+    <${Card} title="計画の条件" sub="線ごとの計画の作り方。「計画を作る」で変えて書き込むと、ここも変わります" right=${html`<button class="btn small ghost" onClick=${() => setPlanOpen(true)}>計画を作る・変える</button>`}>
+      <ul class="plan-conds">${(line === 'all' ? Object.keys(LINES) : [line]).map(l => { const q = finSettings().asset_plan?.[l]; const has = s.ld_asset_months.some(r => r.bucket === l && r.plan_value != null); return html`<li><b>${LINES[l].label}</b><span>${q ? planSummary(q) : has ? 'Excel などから取り込んだ計画（作り方の条件は記録されていません）' : '計画なし'}</span></li>` })}</ul>
+    <//>
     <div class="grid g-2-1">
       <${Card} title="資産の推移（実績の内訳と計画）" sub=${`積み上げ＝月末の残高（${buckets.map(b => BUCKETS[b]).join('・')}）、点線＝計画`}>
         <${LineChart} height=${260} areas=${areas} series=${series} xFmt=${v => { const d = new Date(v); return `${d.getFullYear() % 100}/${d.getMonth() + 1}` }} yFmt=${manTick} refX=${[{ x: ymTs(cur), label: '今月' }]}
@@ -150,14 +153,15 @@ function MapModal({ s, onClose }) {
 function PlanModal({ s, onClose }) {
   const set = finSettings()
   const [line, setLine] = useState('invest')
-  const init = l => ({ from: thisYm(), months: 120, start: 0, monthly: l === 'dc' ? 2.75 : l === 'espp' ? 1 : 5, bonus: 0, bonusMonths: '6,12', rate: 3, ...(set.asset_plan?.[l] || {}) })
+  const init = l => ({ from: thisYm(), months: 120, start: 0, monthly: l === 'dc' ? 2.75 : l === 'espp' ? 1 : 5, bonus: 0, bonusMonths: '6,12', rate: 3, distYield: 0, reinvest: true, tax: l === 'invest' ? 0 : 20.315, ...(set.asset_plan?.[l] || {}) })
   const [p, setP] = useState(() => Object.fromEntries(Object.keys(LINES).map(l => [l, init(l)])))
   const q = p[line], up = (k, v) => setP({ ...p, [line]: { ...q, [k]: v } })
   const bm = String(q.bonusMonths).split(/[,、\s]+/).map(Number).filter(x => x >= 1 && x <= 12)
-  const rows = genPlan({ ...q, months: Number(q.months) || 0, bonusMonths: bm })
+  const rows = genPlan({ ...q, months: Number(q.months) || 0, bonusMonths: bm, reinvest: q.reinvest !== false && q.reinvest !== 'false' })
+  const distTotal = rows.reduce((a, r) => a + (r.plan_dist || 0), 0)
   const save = async () => {
     if (!rows.length || !confirm(`${LINES[line].label}の計画を ${ymLabel(rows[0].ym)}〜${ymLabel(rows[rows.length - 1].ym)} の ${rows.length}か月分 書き込みます（実績はそのまま）。よろしいですか？`)) return
-    const ok = await api.upsert('ld_asset_months', rows.map(r => ({ ym: ymStart(r.ym), bucket: line, plan_value: r.plan_value, plan_contrib: r.plan_contrib, plan_bonus: r.plan_bonus })), 'user_id,ym,bucket')
+    const ok = await api.upsert('ld_asset_months', rows.map(r => ({ ym: ymStart(r.ym), bucket: line, plan_value: r.plan_value, plan_contrib: r.plan_contrib, plan_bonus: r.plan_bonus, plan_dist: r.plan_dist })), 'user_id,ym,bucket')
     if (ok) { await saveFinSettings({ asset_plan: { ...(set.asset_plan || {}), [line]: { ...q, bonusMonths: bm.join(',') } } }); onClose() }
   }
   const F = (k, label, unit, step = 'any') => html`<div class="field"><label>${label}</label><div class="inp-u"><input type=${k === 'from' ? 'month' : 'number'} step=${step} value=${q[k]} onInput=${e => up(k, e.target.value)} />${unit && html`<span>${unit}</span>`}</div></div>`
@@ -165,11 +169,14 @@ function PlanModal({ s, onClose }) {
     <${Tabs} small tabs=${Object.entries(LINES).map(([k, v]) => [k, v.label])} value=${line} onChange=${setLine} />
     <div class="form" style="margin-top:12px">
       ${F('from', '始める月')}${F('months', '何か月分', 'か月', 1)}
-      ${F('start', '始める月の残高', '万円')}${F('rate', '想定利回り（年）', '%')}
+      ${F('start', '始める月の残高', '万円')}${F('rate', '値上がり（年）', '%')}
       ${F('monthly', '毎月の積立', '万円')}${F('bonus', '賞与月の上乗せ', '万円')}
       <div class="field"><label>賞与月</label><input value=${q.bonusMonths} onInput=${e => up('bonusMonths', e.target.value)} placeholder="6,12" /></div>
+      ${F('distYield', '分配金・配当の利回り（年）', '%')}${F('tax', '分配金にかかる税', '%')}
+      <div class="field"><label>分配金の扱い</label><select value=${String(q.reinvest !== false && q.reinvest !== 'false')} onChange=${e => up('reinvest', e.target.value === 'true')}><option value="true">再投資する（残高に足す）</option><option value="false">受け取る（残高に足さない）</option></select></div>
     </div>
-    <p class="hint">毎月「前月の計画 ×（1＋年率）^(1/12) ＋ 積立」で増やします。始める月の残高は、最初の月の拠出として数えます（累計拠出・含み益の起点）。利回りは自分で決める前提の数字で、将来の成績を約束するものではありません。</p>
+    ${distTotal > 0 && html`<p class="muted small">この計画の分配金（税引後）の合計 ${man1(distTotal)}・最初の年 ${man1(rows.slice(0, 12).reduce((a, r) => a + (r.plan_dist || 0), 0))}・最後の年 ${man1(rows.slice(-12).reduce((a, r) => a + (r.plan_dist || 0), 0))}</p>`}
+    <p class="hint">毎月「前月の計画 ×（1＋値上がり率）^(1/12) ＋ 積立 ＋（再投資なら）分配金」で増やします。分配金は「前月の残高 × 利回り ÷ 12 ×（1 − 税）」。NISA なら税は 0%、特定口座・持株会の配当は 20.315%。始める月の残高は、最初の月の拠出として数えます（累計拠出・含み益の起点）。利回りは自分で決める前提の数字で、将来の成績を約束するものではありません。</p>
   <//>`
 }
 

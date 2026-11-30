@@ -76,6 +76,11 @@ const learnCascade = (d, id) => {
   d.ld_learn_memos = (d.ld_learn_memos || []).map(m => (m.subject_id === id ? { ...m, subject_id: null } : m))
 }
 
+// 保険・保障（リスク・DD）。リスク台帳とは risk_ids でつなぐ
+TABLES.push('ld_insurance_policies')
+ORDER.ld_insurance_policies = 'created_at'
+HAS_UPDATED.add('ld_insurance_policies')
+
 // 世の中の予定（毎朝4時に自動更新。手入力の友人・親族の予定も）
 TABLES.push('ld_world_events')
 ORDER.ld_world_events = 'start_date'

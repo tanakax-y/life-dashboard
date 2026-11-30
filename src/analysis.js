@@ -300,6 +300,8 @@ export function emergencyMonths(S, sim) {
 
 /* ================= ライフ・デューデリジェンス：自動で見つかる所見 =================
    sev: high（重要） / mid（注意） / low（参考） / good（強み） */
+// 保険料の年額（円）。払込済み・一時払いは 0
+export const insuranceYearly = x => (x.premium_freq === 'monthly' ? Number(x.premium || 0) * 12 : x.premium_freq === 'yearly' ? Number(x.premium || 0) : 0) * (x.paid_until && x.paid_until < todayKey() ? 0 : 1)
 export function ddFindings({ S, sum: s, health, sim, learn }) {
   const F = []
   const add = (sev, area, title, evidence, hint) => F.push({ sev, area, title, evidence, hint })
@@ -325,6 +327,23 @@ export function ddFindings({ S, sum: s, health, sim, learn }) {
     if (ef < 3) add('high', 'お金', '生活防衛資金が少ない', `現預金は生活費の ${round(ef, 1)}ヶ月分`, '収入が途絶えても半年〜1年暮らせる現預金があると、他のリスクにも強くなる')
     else if (ef < 6) add('mid', 'お金', '生活防衛資金がやや少ない', `現預金は生活費の ${round(ef, 1)}ヶ月分`, '6ヶ月分を目安に')
   }
+  // ---- 保険・保障 ----
+  const pols = (S.ld_insurance_policies || []).filter(x => !x.archived)
+  const kids = (S.ld_people || []).filter(x => x.relation === 'child')
+  if (!pols.length) add('low', '保険・保障', '保険・保障が未登録', 'リスク・DD の「保険・保障」に契約がありません', '生命・医療・就業不能・火災・地震・賠償など、入っている保険を書いておくと、リスクとの対応や保障の過不足を点検できる')
+  else {
+    const soon = pols.filter(x => x.coverage_end && x.coverage_end >= todayKey() && daysBetween(new Date(), keyToDate(x.coverage_end)) <= 365)
+    if (soon.length) add('mid', '保険・保障', '1年以内に保障が終わる保険がある', soon.map(x => `${x.name}（${x.coverage_end}まで）`).join('・'), '更新・乗り換え・不要かを、終わる前に決めておく')
+    const yearly = pols.reduce((a, x) => a + insuranceYearly(x), 0)
+    const inc = sim?.flows?.[0]?.income
+    if (inc && yearly / 10000 / inc > 0.1) add('mid', '保険・保障', '保険料が収入に比べて多い', `年間の保険料 ${Math.round(yearly / 10000).toLocaleString()}万円（収入の ${Math.round(yearly / 10000 / inc * 100)}%）`, '保障が重なっていないか、貯蓄性の保険を他の手段と比べてみる')
+    const death = pols.filter(x => x.death_benefit).reduce((a, x) => a + Number(x.death_benefit), 0)
+    if (kids.length && !death) add('mid', '保険・保障', '子どもがいるのに死亡保障が登録されていない', `子ども ${kids.length}人・死亡保険金の合計 0円`, '遺族年金や団体信用生命保険（住宅ローン）でどこまで足りるかを確かめる')
+    else if (death) add('good', '保険・保障', '死亡保障を把握している', `死亡保険金の合計 ${death.toLocaleString()}万円・${pols.length}件の保険`, '子どもの独立や住宅ローンの完済に合わせて、必要な額を見直す')
+  }
+  const uncovered = (S.ld_risks || []).filter(r => r.status !== 'done' && r.impact >= 4 && ['health', 'family', 'disaster'].includes(r.category) && !pols.some(x => (x.risk_ids || []).includes(r.id)))
+  if (uncovered.length && pols.length) add('low', '保険・保障', '影響の大きいリスクに保険がつながっていない', uncovered.slice(0, 4).map(r => r.title).join('・') + (uncovered.length > 4 ? ` ほか${uncovered.length - 4}件` : ''), '保険で備えるリスクなら「保険・保障」でつなぐ。保険以外（貯蓄・対策）で備えるなら対策欄に書く')
+
   if (fa.total > 0 && fa.debt / fa.total > 0.6) add('mid', 'お金', '負債の比率が高い', `負債 ÷ 総資産 = ${Math.round(fa.debt / fa.total * 100)}%`, '金利上昇シナリオで返済額がどう変わるかを確認する')
   if (fa.total > 0) {
     const byKind = {}

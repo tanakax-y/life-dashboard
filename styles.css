@@ -892,3 +892,37 @@ textarea.full-w { width: 100%; }
 .lg-check i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
 .lg-check i.ln { height: 3px; width: 14px; border-radius: 2px; }
 .lg-check:has(input:not(:checked)) { opacity: .5; }
+
+.mtx th.sortable, th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+.mtx th.sortable:hover { color: var(--text); }
+
+.plan-conds { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.plan-conds li { display: grid; grid-template-columns: 11em 1fr; gap: 10px; }
+@media (max-width: 640px) { .plan-conds li { grid-template-columns: 1fr; gap: 2px; } }
+
+.ins-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 14px; font-size: 13px; margin: 6px 0; }
+.ins-grid span { display: block; font-size: 11px; color: var(--muted); }
+
+/* 前提の表：数字の入力欄を見出しと同じ右端にそろえる */
+.tbl.edit th { padding: 9px 15px; }
+.tbl.edit th.num { width: 1%; }
+.tbl.edit td:has(> .cell-in.num) { text-align: right; }
+.tbl.edit .cell-in.num { display: block; margin-left: auto; width: 92px; }
+.tbl.edit td:has(> input[type=checkbox]) { text-align: center; }
+
+/* 前提：教育費（子どもごと） */
+.edu-kid { border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-top: 10px; }
+.edu-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.edu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 12px; }
+.edu-grid > div { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.edu-grid label { font-size: 11px; color: var(--muted); }
+.edu-custom { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.edu-custom > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.inp-u.sm { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.inp-u.sm input { padding: 3px 6px; }
+.edu-years { margin-top: 8px; font-size: 13px; }
+.edu-years summary { cursor: pointer; }
+.tbl.edit .cell-in.num { -moz-appearance: textfield; }
+.tbl.edit .cell-in.num::-webkit-inner-spin-button, .tbl.edit .cell-in.num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.tbl.edit td:first-child .cell-in { min-width: 190px; }
+.tbl.edit select.cell-in { min-width: 92px; }
