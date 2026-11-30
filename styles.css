@@ -465,6 +465,12 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .bk-search li:hover { background: var(--hover); }
 .bk-search img, .bk-search span { width: 34px; height: 48px; object-fit: cover; border-radius: 4px; background: var(--surface2); }
 .bk-search div { display: flex; flex-direction: column; }
+.bk-search span { display: grid; place-items: center; font-weight: 800; color: var(--s7); }
+.bk-find { display: flex; gap: 10px; align-items: center; }
+.bk-prev { display: flex; gap: 14px; align-items: center; }
+.bk-prev-t { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.bk-amz { margin-left: auto; color: var(--text2); text-decoration: none; }
+.bk-amz:hover { color: var(--text); text-decoration: underline; }
 .pr-list { list-style: none; display: flex; flex-direction: column; }
 .pr-list li { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .pr-list li:last-child { border: 0; }

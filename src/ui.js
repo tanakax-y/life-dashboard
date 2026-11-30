@@ -57,7 +57,7 @@ export function Modal({ title, onClose, children, footer, wide }) {
 
 /* ---------- 汎用フォーム ----------
    fields: [{ key, label, type, options, placeholder, hint, min, max, step, unit, full, show(v), check(value, all) → エラー文 }]
-   type: 'custom' は render(value, set, all) で自前の入力欄を描く */
+   type: 'custom' は render(value, set, all, setAll(key, value)) で自前の入力欄を描く */
 export function FormModal({ title, fields, value = {}, onSave, onDelete, onClose, wide, extra, saveLabel = '保存' }) {
   const [v, setV] = useState(() => ({ ...value }))
   const set = (k, x) => setV(o => ({ ...o, [k]: x }))
@@ -77,7 +77,7 @@ export function FormModal({ title, fields, value = {}, onSave, onDelete, onClose
     <button class="btn ghost" onClick=${onClose}>キャンセル</button>
     <button class="btn" disabled=${blocked} onClick=${submit}>${saveLabel}</button>`}>
     <form class="form" onSubmit=${submit}>
-      ${visible.map(f => html`<${FieldInput} f=${f} v=${v[f.key]} set=${x => set(f.key, x)} all=${v} err=${errs[f.key]} />`)}
+      ${visible.map(f => html`<${FieldInput} f=${f} v=${v[f.key]} set=${x => set(f.key, x)} all=${v} setAll=${set} err=${errs[f.key]} />`)}
       ${extra && extra(v, set)}
       <button type="submit" hidden></button>
     </form>
@@ -94,11 +94,11 @@ function normalize(f, x) {
   if (f.type === 'select' && f.nullable) return x === '' ? null : x
   return x ?? ''
 }
-export function FieldInput({ f, v, set, all, err }) {
+export function FieldInput({ f, v, set, all, setAll, err }) {
   const id = 'f_' + f.key
   let input
   switch (f.type) {
-    case 'custom': input = f.render(v, set, all); break
+    case 'custom': input = f.render(v, set, all, setAll); break
     case 'textarea': input = html`<textarea id=${id} rows=${f.rows || 3} value=${v ?? ''} placeholder=${f.placeholder} onInput=${e => set(e.target.value)}></textarea>`; break
     case 'select': input = html`<select id=${id} value=${v ?? ''} onChange=${e => set(e.target.value)}>${(typeof f.options === 'function' ? f.options(all) : f.options).map(([k, l]) => html`<option value=${k ?? ''} selected=${String(v ?? '') === String(k ?? '')}>${l}</option>`)}</select>`; break
     case 'range': input = html`<div class="range"><input id=${id} type="range" min=${f.min ?? 0} max=${f.max ?? 10} step=${f.step || 1} value=${v ?? ((f.min ?? 0) < 0 ? 0 : f.min ?? 0)} onInput=${e => set(Number(e.target.value))} /><b>${v ?? '—'}${f.unit || ''}</b></div>`; break

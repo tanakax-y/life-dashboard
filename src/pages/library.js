@@ -44,7 +44,7 @@ function Books({ s }) {
     </div>
     ${!list.length ? html`<${Empty} icon="📚" text=${st === 'doing' ? '読書中の本はありません' : '本を追加しましょう。タイトルで検索すると、著者や表紙を自動で入れられます。'} />` : html`
     <div class="books">${list.map(b => html`<div class="card book" onClick=${() => setEdit(b)}>
-      <div class="cover">${b.data?.thumb ? html`<img src=${b.data.thumb} alt="" loading="lazy" />` : html`<span>${b.title.slice(0, 1)}</span>`}</div>
+      <div class="cover"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /></div>
       <div class="bk-b">
         <b>${b.title}</b><small class="muted">${b.subtitle}${b.category && `・${b.category}`}</small>
         ${b.status === 'done' && html`<div class="bk-r"><${Stars} value=${b.rating} onChange=${r => api.update('ld_list_items', b.id, { rating: r })} /><small class="muted">${b.done_at ? fmtDate(b.done_at) : ''}</small></div>`}
@@ -53,38 +53,151 @@ function Books({ s }) {
           ${b.status === 'todo' && html`<button class="btn small soft" onClick=${() => setStatus(b, 'doing')}>読みはじめる</button>`}
           ${b.status === 'doing' && html`<button class="btn small soft" onClick=${() => setStatus(b, 'done')}>読み終えた</button>`}
           ${b.priority === 1 && b.status === 'todo' && html`<${Pill}>優先<//>`}
+          <a class="bk-amz small" href=${bookLink(b)} target="_blank" rel="noopener noreferrer" title="Amazon で見る">Amazon ↗</a>
         </div>
       </div>
     </div>`)}</div>`}
     ${edit && html`<${BookModal} value=${edit} onClose=${() => setEdit(null)} />`}`
 }
 
+// ---- 書誌検索・表紙・Amazon リンク ----
+// 検索は国立国会図書館サーチ（キー不要・日本語の本に強い）を主に、見つからなければ Google Books。
+// 表紙は openBD（ISBN から）→ Google Books の画像。Amazon は ISBN-10 の商品ページ、なければ書名検索。
+const isbnDigits = s => String(s || '').replace(/[^0-9Xx]/g, '').toUpperCase()
+function toIsbn13(s) {
+  const d = isbnDigits(s)
+  if (d.length === 13) return d
+  if (d.length !== 10) return ''
+  const b = '978' + d.slice(0, 9)
+  const sum = [...b].reduce((a, c, i) => a + Number(c) * (i % 2 ? 3 : 1), 0)
+  return b + ((10 - (sum % 10)) % 10)
+}
+function toIsbn10(s) {
+  const d = isbnDigits(s)
+  if (d.length === 10) return d
+  if (d.length !== 13 || !d.startsWith('978')) return ''
+  const b = d.slice(3, 12)
+  const sum = [...b].reduce((a, c, i) => a + Number(c) * (10 - i), 0)
+  const c = (11 - (sum % 11)) % 11
+  return b + (c === 10 ? 'X' : c)
+}
+// openBD（版元提供、新しめの本）→ Google Books（ISBN 指定の表紙）の順に試す
+export const coverUrls = isbn => { const i = toIsbn13(isbn); return i ? [`https://cover.openbd.jp/${i}.jpg`, `https://books.google.com/books/content?vid=ISBN${i}&printsec=frontcover&img=1&zoom=1`] : [] }
+export const bookCovers = b => [b.data?.thumb, ...coverUrls(b.data?.isbn)].filter(Boolean)
+export function amazonUrl(b) {
+  const i10 = toIsbn10(b.data?.isbn)
+  if (i10) return `https://www.amazon.co.jp/dp/${i10}`
+  return `https://www.amazon.co.jp/s?i=stripbooks&k=${encodeURIComponent([b.title, (b.subtitle || '').split(/[ ,、;]/)[0]].filter(Boolean).join(' '))}`
+}
+const bookLink = b => b.data?.amazon || amazonUrl(b)
+
+// 候補の画像を順に試し、全部読めなければ（表紙なし）頭文字にする
+function Cover({ srcs, title }) {
+  const [i, setI] = useState(0)
+  const src = (srcs || [])[i]
+  return src ? html`<img src=${src} alt="" loading="lazy" referrerpolicy="no-referrer" onError=${() => setI(i + 1)} />` : html`<span>${(title || '').slice(0, 1)}</span>`
+}
+
+async function searchNdl(q) {
+  const isbn = isbnDigits(q)
+  const param = isbn.length === 10 || isbn.length === 13 ? `isbn=${isbn}` : `title=${encodeURIComponent(q)}`
+  // dpid=iss-ndl-opac：国会図書館の所蔵目録だけを引く（横断検索より速い。それでも混雑時は数十秒かかる）
+  const txt = await fetch(`https://ndlsearch.ndl.go.jp/api/opensearch?${param}&cnt=20&dpid=iss-ndl-opac`, { signal: AbortSignal.timeout(45000) }).then(r => { if (!r.ok) throw new Error(r.status); return r.text() })
+  const doc = new DOMParser().parseFromString(txt, 'application/xml')
+  const out = [], seen = new Set()
+  for (const it of doc.getElementsByTagName('item')) {
+    const one = n => it.getElementsByTagName(n)[0]?.textContent?.trim() || ''
+    const all = n => [...it.getElementsByTagName(n)]
+    const isbnEl = all('dc:identifier').find(e => /ISBN/.test(e.getAttribute('xsi:type') || ''))
+    const i13 = toIsbn13(isbnEl?.textContent)
+    const title = (one('dc:title') || one('title')).replace(/\s*:\s*/, '　')
+    const year = (one('dc:date') || '').slice(0, 4)
+    const key = i13 || title + year
+    if (!title || seen.has(key)) continue
+    seen.add(key)
+    const resp = (one('description').match(/責任表示：([^<]+)/) || [])[1]
+    const author = resp || all('dc:creator').map(e => e.textContent.split(',').slice(0, 2).map(x => x.trim()).filter(x => !/^\d/.test(x)).join(/[ぁ-んァ-ン一-龥]/.test(e.textContent) ? '' : ' ')).join('、')
+    out.push({ title, author: author.replace(/\s*[,;]\s*/g, '、').trim(), year, publisher: one('dc:publisher'), isbn: i13, thumb: '' })
+  }
+  return out.sort((a, b) => !!b.isbn - !!a.isbn).slice(0, 10)
+}
+// ISBN なら openBD（速い・版元の書誌）
+async function searchOpenbd(q) {
+  const i = toIsbn13(q)
+  if (!i) return []
+  const r = await fetch(`https://api.openbd.jp/v1/get?isbn=${i}`, { signal: AbortSignal.timeout(15000) }).then(r => r.json())
+  // 古い本は著者が「Akerlof,GeorgeA,1940- ほか」の形なので、生年を落として読める形に
+  const who = a => /[ぁ-んァ-ン一-龥]{2}/.test(a.replace(/ほか/g, '')) ? a.replace(/／/g, ' ') : a.replace(/,\s*\d{4}-(\d{4})?/g, '').split(/\s+/).filter(Boolean).join('、').replace(/,/g, ' ')
+  return (r || []).filter(Boolean).map(x => ({ title: x.summary.title.replace(/\s*:\s*/, '　'), author: who(x.summary.author || ''),year: (x.summary.pubdate || '').slice(0, 4), publisher: x.summary.publisher || '', isbn: i, thumb: x.summary.cover || '' }))
+}
+async function searchGoogle(q) {
+  const r = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(toIsbn13(q) ? 'isbn:' + toIsbn13(q) : q)}&maxResults=8&printType=books`, { signal: AbortSignal.timeout(15000) }).then(r => r.json())
+  return (r.items || []).map(x => {
+    const v = x.volumeInfo, ids = v.industryIdentifiers || []
+    const isbn = toIsbn13((ids.find(i => i.type === 'ISBN_13') || ids.find(i => i.type === 'ISBN_10'))?.identifier)
+    return { title: v.title + (v.subtitle ? '　' + v.subtitle : ''), author: (v.authors || []).join('、'), year: (v.publishedDate || '').slice(0, 4), publisher: v.publisher || '', isbn, thumb: (v.imageLinks?.thumbnail || '').replace('http://', 'https://') }
+  })
+}
+
 function BookModal({ value, onClose }) {
   const [res, setRes] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
   const isNew = !value.id
+  const init = { ...value, _isbn: value.data?.isbn || '', _thumb: value.data?.thumb || '', _amazon: value.data?.amazon || '' }
+  const search = async q => {
+    q = (q || '').trim()
+    if (!q) return
+    setBusy(true); setRes(null); setErr('')
+    // いくつかの検索先に同時に問い合わせ、最初に結果を返したものを出す
+    const ps = (toIsbn13(q) ? [searchOpenbd, searchNdl, searchGoogle] : [searchNdl, searchGoogle]).map(f => f(q))
+    const list = await new Promise(done => {
+      let left = ps.length, sent = false
+      ps.forEach(p => p.then(l => { if (!sent && l.length) { sent = true; done(l) } }, () => { }).finally(() => { if (--left === 0 && !sent) done([]) }))
+    })
+    const failed = !list.length && (await Promise.allSettled(ps)).every(r => r.status === 'rejected')
+    if (failed) setErr('検索先が応答しませんでした（混雑しています。時間をおいて再度お試しください）')
+    setRes(list); setBusy(false)
+  }
+  const pick = (r, set) => {
+    set('title', r.title); set('subtitle', r.author); set('_isbn', r.isbn || ''); set('_thumb', r.thumb || ''); setErr(''); setRes(null)
+  }
+  const finder = (_, __, v, set) => html`<div class="bk-find">
+      <button type="button" class="btn small ghost" onClick=${() => search(v.title)} disabled=${!v.title || busy}>${busy ? '検索中…（混雑時は30秒ほどかかります）' : '🔎 タイトル・ISBN で書誌を検索'}</button>
+      <small class="muted">国立国会図書館・openBD・Google Books</small>
+    </div>
+    ${err && html`<p class="err small">${err}</p>`}
+    ${res && (res.length ? html`<ul class="bk-search">${res.map(r => html`<li onClick=${() => pick(r, set)}><${Cover} srcs=${[r.thumb, ...coverUrls(r.isbn)].filter(Boolean)} title=${r.title} key=${r.isbn || r.title} /><div><b>${r.title}</b><small class="muted">${r.author}${r.publisher && `・${r.publisher}`} ${r.year}</small></div></li>`)}</ul>` : html`<p class="muted small">見つかりませんでした。言葉を短くするか、ISBN で探してください。</p>`)}`
+  const preview = (_, __, v) => {
+    const b = { title: v.title, subtitle: v.subtitle, data: { isbn: v._isbn, thumb: (v._thumb || '').trim() } }
+    const srcs = bookCovers(b)
+    const link = v._amazon || (v.title ? amazonUrl(b) : '')
+    return html`<div class="bk-prev"><div class="cover"><${Cover} srcs=${srcs} title=${v.title} key=${srcs.join()} /></div>
+      <div class="bk-prev-t">${!srcs.length && html`<small class="muted">ISBN か表紙画像の URL を入れると表紙が出ます</small>`}
+      ${link && html`<a class="btn small soft" href=${link} target="_blank" rel="noopener noreferrer">Amazon で見る ↗</a>`}</div></div>`
+  }
   const fields = [
-    { key: 'title', label: 'タイトル', full: true }, { key: 'subtitle', label: '著者' }, { key: 'category', label: 'ジャンル', placeholder: '例：お金・キャリア・教養' },
+    { key: 'title', label: 'タイトル', full: true },
+    { label: '', type: 'custom', full: true, render: finder },
+    { key: 'subtitle', label: '著者' }, { key: 'category', label: 'ジャンル', placeholder: '例：お金・キャリア・教養' },
     { key: 'status', label: '状態', type: 'select', options: [['todo', '読みたい'], ['doing', '読書中'], ['done', '読了'], ['dropped', '中断']] },
     { key: 'priority', label: '優先度', type: 'select', numeric: true, options: [[1, '高'], [2, '中'], [3, '低']] },
     { key: 'done_at', label: '読み終えた日', type: 'date', show: x => x.status === 'done' }, { key: 'rating', label: '評価', type: 'stars', show: x => x.status === 'done' },
     { key: 'note', label: '学び・ひとこと', type: 'textarea', full: true, placeholder: '一番の学び／明日から変えること' },
+    { label: '表紙・Amazon', type: 'custom', full: true, render: preview },
+    { key: '_isbn', label: 'ISBN', placeholder: '978-4-…（表紙と Amazon リンクに使います）' },
+    { key: '_thumb', label: '表紙画像の URL（任意）', placeholder: '空欄なら ISBN から自動で探します' },
+    { key: '_amazon', label: 'Amazon のリンク（任意）', full: true, placeholder: '空欄なら ISBN（なければ書名）から自動' },
   ]
-  const search = async (q, set) => {
-    if (!q) return
-    setBusy(true); setRes(null)
-    try {
-      const r = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=6&printType=books`).then(r => r.json())
-      setRes((r.items || []).map(x => ({ title: x.volumeInfo.title + (x.volumeInfo.subtitle ? ' ' + x.volumeInfo.subtitle : ''), author: (x.volumeInfo.authors || []).join('、'), thumb: (x.volumeInfo.imageLinks?.thumbnail || '').replace('http://', 'https://'), year: (x.volumeInfo.publishedDate || '').slice(0, 4) })))
-    } catch { setRes([]) }
-    setBusy(false)
-  }
-  const extra = (v, set) => html`<div class="field full">
-    <button type="button" class="btn small ghost" onClick=${() => search(v.title, set)} disabled=${!v.title || busy}>${busy ? '検索中…' : '🔎 タイトルで書誌を検索（Google Books）'}</button>
-    ${res && (res.length ? html`<ul class="bk-search">${res.map(r => html`<li onClick=${() => { set('title', r.title); set('subtitle', r.author); set('data', { ...(v.data || {}), thumb: r.thumb }); setRes(null) }}>${r.thumb ? html`<img src=${r.thumb} alt="" />` : html`<span></span>`}<div><b>${r.title}</b><small class="muted">${r.author} ${r.year}</small></div></li>`)}</ul>` : html`<p class="muted small">見つかりませんでした</p>`)}
-  </div>`
-  return html`<${FormModal} title=${isNew ? '本を追加' : '本を編集'} value=${value} fields=${fields} onClose=${onClose} extra=${extra}
-    onSave=${(row, all) => { const r = { ...row, list: 'book', data: all.data || value.data || {} }; if (r.status === 'done' && !r.done_at) r.done_at = todayKey(); if (r.status !== 'done') { r.done_at = null } isNew ? api.add('ld_list_items', r) : api.update('ld_list_items', value.id, r) }}
+  return html`<${FormModal} title=${isNew ? '本を追加' : '本を編集'} value=${init} fields=${fields} onClose=${onClose}
+    onSave=${(row, all) => {
+      const { _isbn, _thumb, _amazon, ...rest } = row
+      const isbn = toIsbn13(_isbn) || isbnDigits(_isbn)
+      const data = { ...(value.data || {}), isbn, thumb: (_thumb || '').trim(), amazon: (_amazon || '').trim() }
+      const r = { ...rest, list: 'book', data }
+      if (r.status === 'done' && !r.done_at) r.done_at = todayKey(); if (r.status !== 'done') { r.done_at = null }
+      isNew ? api.add('ld_list_items', r) : api.update('ld_list_items', value.id, r)
+    }}
     onDelete=${!isNew ? () => api.remove('ld_list_items', value.id) : null} />`
 }
 
