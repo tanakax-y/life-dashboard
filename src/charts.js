@@ -170,7 +170,7 @@ export function StackedColumns({ keys, rows, height = 220, yFmt = v => `${round(
    keys:  [{ key, label, color, neg? }]  neg の系列は 0 より下に積む（値は正の数で渡す）
    rows:  [{ label, title, values:{ key: v } }]
    lines: [{ label, color, marker: 'dot'|'x', values: [v...] }]（rows と同じ並び） */
-export function BalanceBars({ keys, rows, lines = [], height = 300, yFmt = compact, every }) {
+export function BalanceBars({ keys, rows, lines = [], height = 300, yFmt = compact, every, onPick }) {
   const [ref, w] = useWidth()
   const [hv, setHv] = useState(null)
   if (!rows.length) return html`<div ref=${ref} class="empty-chart">データがまだありません</div>`
@@ -200,7 +200,7 @@ export function BalanceBars({ keys, rows, lines = [], height = 300, yFmt = compa
       ${ticks.map(t => html`<g><line x1=${M.l} x2=${w - M.r} y1=${Y(t)} y2=${Y(t)} class=${t === 0 ? 'axis0' : 'grid'} /><text x=${M.l - 6} y=${Y(t) + 4} class="tick" text-anchor="end">${yFmt(t)}</text></g>`)}
       ${rows.map((r, i) => html`<g>${stack(r, i, pos, 1)}${stack(r, i, neg, -1)}${i % step === 0 && html`<text x=${cx(i)} y=${height - 6} class="tick" text-anchor="middle">${r.label}</text>`}</g>`)}
       ${lines.map(l => html`<g><path d=${linePath(l)} fill="none" stroke=${l.color} stroke-width="1.6" stroke-linejoin="round" />${l.values.map((v, i) => (v == null ? null : mark(l, i, v)))}</g>`)}
-      ${rows.map((r, i) => html`<rect x=${M.l + i * bw} y=${M.t} width=${bw} height=${ih} fill="transparent" onMouseMove=${e => { const b = e.currentTarget.ownerSVGElement.getBoundingClientRect(); setHv({ i, px: cx(i), py: e.clientY - b.top }) }} />`)}
+      ${rows.map((r, i) => html`<rect x=${M.l + i * bw} y=${M.t} width=${bw} height=${ih} fill="transparent" style=${onPick ? "cursor:pointer" : ""} onClick=${() => onPick && onPick(r)} onMouseMove=${e => { const b = e.currentTarget.ownerSVGElement.getBoundingClientRect(); setHv({ i, px: cx(i), py: e.clientY - b.top }) }} />`)}
     </svg>
     ${hv && html`<${Tip} x=${hv.px} y=${hv.py} w=${w}><b>${rows[hv.i].title || rows[hv.i].label}</b>
       ${lines.map(l => (l.values[hv.i] == null ? null : html`<div><i class="ln" style=${{ background: l.color }}></i>${l.label}: <b>${yFmt(l.values[hv.i])}</b></div>`))}

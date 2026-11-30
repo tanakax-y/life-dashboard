@@ -192,6 +192,29 @@ function CategoriesModal({ s, onClose }) {
 }
 
 /* ================= 毎日の支出 ================= */
+// 日ごとの残り：直近30日（今日まで、月をまたぐ）か、選んだ月か
+function DailyChart({ s, set, d, ym }) {
+  const [mode, setMode] = useLocal('fin.dailyChart', '30d')
+  const today = todayKey()
+  const last30 = useMemo(() => {
+    if (mode !== '30d') return []
+    const cur = thisYm(), prev = ymAdd(cur, -1)
+    const days = [prev, cur].flatMap(m => dailyTable(s.ld_fin_transactions, s.ld_fin_categories, set, m).days).filter(x => x.day <= today).slice(-30)
+    let acc = 0
+    return days.map(x => { acc += x.remain; return { ...x, acc } })
+  }, [mode, s.ld_fin_transactions, s.ld_fin_categories, s.ld_fin_settings])
+  const rows = mode === '30d' ? last30 : d.days.filter(x => !x.future)
+  const lineKey = mode === '30d' ? 'acc' : 'monthRemain'
+  const spent = rows.reduce((a, x) => a + x.total, 0), target = rows.reduce((a, x) => a + x.target, 0)
+  return html`<${Card} title="日ごとの残り" sub=${mode === '30d' ? `直近30日（${rows[0] ? fmtDateW(rows[0].day) : ''}〜今日）。使った額 ${yen(spent)}／目標 ${yen(target)}・残り ${yen(target - spent, { sign: true })}` : '棒＝その日の残り（目標 − 使った額）、線＝月残（その日までの残りの累計）'}
+    right=${html`<${Tabs} small tabs=${[['30d', '直近30日'], ['month', `${ymLabel(ym)}`]]} value=${mode} onChange=${setMode} />`}>
+    <${Columns} data=${rows.map(x => ({ x: x.day, label: mode === '30d' ? `${Number(x.day.slice(5, 7))}/${Number(x.day.slice(8))}` : String(Number(x.day.slice(8))), value: x.remain, x0: x }))} height=${200} yFmt=${yenTick} color="var(--s3)" negColor="var(--s8)"
+      tipFmt=${p => html`<b>${fmtDateW(p.x)}</b><div>使った額 ${yen(p.x0.total)}</div><div>日残 ${yen(p.x0.remain, { sign: true })}</div><div>${mode === '30d' ? '30日の残りの累計' : '月残'} ${yen(p.x0[lineKey], { sign: true })}</div>`} />
+    <${LineChart} height=${120} legend=${false} xFmt=${v => { const t = new Date(v); return mode === '30d' ? `${t.getMonth() + 1}/${t.getDate()}` : `${t.getDate()}日` }} yFmt=${yenTick} refY=${[{ y: 0, label: '' }]}
+      series=${[{ name: mode === '30d' ? '残りの累計' : '月残', color: 'var(--s1)', points: rows.map(x => ({ x: keyToDate(x.day).getTime(), y: x[lineKey] })) }]} />
+  <//>`
+}
+
 export function Daily({ s }) {
   const [ym, setYm] = useLocal('fin.dailyYm', thisYm())
   const [day, setDay] = useState(null)
@@ -213,12 +236,7 @@ export function Daily({ s }) {
     </div>
     <div class="grid g-1-2">
       <${QuickEntry} s=${s} set=${set} defaultDate=${isCur ? today : `${ym}-01`} />
-      <${Card} title="日ごとの残り" sub="棒＝その日の残り（目標 − 使った額）、線＝月残（その日までの残りの累計）">
-        <${Columns} data=${d.days.filter(x => !x.future).map(x => ({ x: x.day, label: String(Number(x.day.slice(8))), value: x.remain, x0: x }))} height=${200} yFmt=${yenTick} color="var(--s3)" negColor="var(--s8)"
-          tipFmt=${p => html`<b>${fmtDateW(p.x)}</b><div>使った額 ${yen(p.x0.total)}</div><div>日残 ${yen(p.x0.remain, { sign: true })}</div><div>月残 ${yen(p.x0.monthRemain, { sign: true })}</div>`} />
-        <${LineChart} height=${120} legend=${false} xFmt=${v => `${new Date(v).getDate()}日`} yFmt=${yenTick} refY=${[{ y: 0, label: '' }]}
-          series=${[{ name: '月残', color: 'var(--s1)', points: d.days.filter(x => !x.future).map(x => ({ x: keyToDate(x.day).getTime(), y: x.monthRemain })) }]} />
-      <//>
+      <${DailyChart} s=${s} set=${set} d=${d} ym=${ym} />
     </div>
     <${Card} title=${`${ymLabel(ym)}の毎日の支出`} sub="行を押すとその日の明細。列は項目（設定の「項目」と、明細の項目）" pad=${false}>
       <div class="tbl-wrap"><table class="tbl cf daily">

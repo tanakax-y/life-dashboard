@@ -920,3 +920,4 @@ textarea.full-w { width: 100%; }
 .tbl.edit .cell-in.num::-webkit-inner-spin-button, .tbl.edit .cell-in.num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .tbl.edit td:first-child .cell-in { min-width: 190px; }
 .tbl.edit select.cell-in { min-width: 92px; }
+.tbl td.warn { color: var(--s4); }
