@@ -310,10 +310,13 @@ export function buildFlows(plan, ctx, mod = {}) {
     const year = by + age, t = year - y0, inf = (1 + infl) ** t
     let income = 0, expense = 0, edu = 0, ev = 0, oneoff = 0
     const items = []
+    const wf = activeWhatifs(plan, age)
     for (const s of plan.incomes || []) {
       if (age < s.from || age > s.to) continue
       let v = Number(s.amount || 0) * (1 + (Number(s.growth) || 0) / 100) ** Math.max(0, age - Math.max(s.from, age0))
       if (mod.income) v = mod.income(s, age, t, v)
+      // もしもの出来事：収入が変わる（勤労収入だけ）
+      for (const w of wf) if (w.type === 'income' && s.type === 'work' && (w.who === 'all' || w.who === s.who)) v = v * (Number(w.pct) || 0) / 100
       income += v; if (v) items.push({ k: 'in', name: s.name, v })
     }
     for (const s of plan.expenses || []) {
@@ -321,6 +324,15 @@ export function buildFlows(plan, ctx, mod = {}) {
       let v = Number(s.amount || 0) * (s.inflate ? inf : 1)
       if (mod.expense) v = mod.expense(s, age, t, v)
       expense += v; if (v) items.push({ k: 'out', name: s.name, v })
+    }
+    for (const w of wf) {
+      if (w.type === 'expense' && Number(w.pct) && Number(w.pct) !== 100) {
+        let d = 0
+        for (const s of plan.expenses || []) { if (age < s.from || age > s.to || !(s.type === 'living' || s.type === 'leisure')) continue; d += Number(s.amount || 0) * (s.inflate ? inf : 1) * (Number(w.pct) / 100 - 1) }
+        if (d) { expense += d; items.push({ k: d > 0 ? 'out' : 'in', name: `もしも：${w.name || '生活費の変化'}`, v: Math.abs(d) }) }
+      }
+      if (w.type === 'expense' && Number(w.add)) { const x = Number(w.add) * inf; expense += x; items.push({ k: 'out', name: `もしも：${w.name || '追加の支出'}`, v: x }) }
+      if (w.type === 'oneoff' && Number(w.from) === age && Number(w.amount)) { const v = Number(w.amount); oneoff += v; items.push({ k: v >= 0 ? 'in' : 'out', name: `もしも：${w.name || '一時的な収支'}`, v: Math.abs(v), oneoff: true }) }
     }
     if (mod.extraExpense) { const x = mod.extraExpense(age, t) * inf; if (x) { expense += x; items.push({ k: 'out', name: mod.extraLabel || '追加支出', v: x }) } }
     if (plan.education?.enabled) {
@@ -349,11 +361,30 @@ export function buildFlows(plan, ctx, mod = {}) {
   return rows
 }
 
+/* ---- もしもの出来事（時期つき）----
+   plan.whatifs: [{ id, on, type, name, from(本人の年齢), years, who, pct, add, amount }]
+   type：income（勤労収入が pct% に）・expense（生活費・ゆとり費が pct% に／毎年 add 万円を足す）・oneoff（from 歳に amount 万円）
+         crash（from 歳に運用資産が pct% 変わる。例 -30）・return（from 歳から years 年、期待リターンを pct%/年に） */
+export const WHATIF_TYPES = { income: '収入が変わる', expense: '支出が変わる・増える', oneoff: '一時的な収入・支出', crash: '資産が急に下がる（暴落）', return: '運用成績が変わる' }
+// その年齢で効いている出来事（一時的な収支はその年齢だけ、ほかは from 歳から years 年間）
+export const activeWhatifs = (plan, age) => (plan.whatifs || []).filter(w => w.on !== false && (w.type === 'oneoff' || w.type === 'crash' ? Number(w.from) === age : age >= Number(w.from) && age < Number(w.from) + Math.max(1, Number(w.years) || 1)))
+// 暴落（年 t → 掛ける率）と、期間ごとの期待リターン（年 t → %）
+export function whatifMarket(plan, flows) {
+  const shocks = {}, ret = {}
+  for (const w of (plan.whatifs || []).filter(x => x.on !== false)) {
+    for (const f of flows) {
+      if (w.type === 'crash' && f.age === Number(w.from)) shocks[f.t] = (shocks[f.t] || 1) * (1 + (Number(w.pct) || 0) / 100)
+      if (w.type === 'return' && f.age >= Number(w.from) && f.age < Number(w.from) + Math.max(1, Number(w.years) || 1)) ret[f.t] = Number(w.pct) || 0
+    }
+  }
+  return { shocks, ret }
+}
+
 /* ---- 決定論（期待リターン一定）での資産推移 ---- */
-export function runDeterministic(flows, initial, meanPct, shocks = {}) {
+export function runDeterministic(flows, initial, meanPct, shocks = {}, retByT = {}) {
   let a = initial
-  const r = meanPct / 100
   return flows.map((f, i) => {
+    const r = (retByT[f.t] ?? meanPct) / 100
     if (i > 0) a = a > 0 ? a * (1 + r) : a
     if (shocks[f.t]) a = a > 0 ? a * shocks[f.t] : a
     a += f.net
@@ -362,7 +393,7 @@ export function runDeterministic(flows, initial, meanPct, shocks = {}) {
 }
 
 /* ---- モンテカルロ（年リターン ~ 正規分布） ---- */
-export function runMonteCarlo(flows, initial, meanPct, volPct, n = 1000, seed = 42, shocks = {}) {
+export function runMonteCarlo(flows, initial, meanPct, volPct, n = 1000, seed = 42, shocks = {}, retByT = {}) {
   const rand = rng(seed)
   const T = flows.length
   const paths = Array.from({ length: T }, () => new Float64Array(n))
@@ -371,7 +402,7 @@ export function runMonteCarlo(flows, initial, meanPct, volPct, n = 1000, seed = 
   for (let p = 0; p < n; p++) {
     let a = initial, failed = false
     for (let i = 0; i < T; i++) {
-      if (i > 0) { const r = clamp(meanPct / 100 + (volPct / 100) * gauss(rand), -0.9, 2); a = a > 0 ? a * (1 + r) : a }
+      if (i > 0) { const r = clamp((retByT[flows[i].t] ?? meanPct) / 100 + (volPct / 100) * gauss(rand), -0.9, 2); a = a > 0 ? a * (1 + r) : a }
       if (shocks[flows[i].t]) a = a > 0 ? a * shocks[flows[i].t] : a
       a += flows[i].net
       paths[i][p] = a

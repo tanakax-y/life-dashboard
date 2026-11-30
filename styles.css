@@ -921,3 +921,5 @@ textarea.full-w { width: 100%; }
 .tbl.edit td:first-child .cell-in { min-width: 190px; }
 .tbl.edit select.cell-in { min-width: 92px; }
 .tbl td.warn { color: var(--s4); }
+.tbl.wi td { padding: 4px 6px; vertical-align: middle; }
+.tbl.wi .cell-in { min-width: 0; }

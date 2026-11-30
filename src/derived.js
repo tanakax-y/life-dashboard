@@ -1,6 +1,6 @@
 // 複数の画面で使う計算結果（シミュレーション・LifeLog 集計）をまとめて作る
 import { useMemo, todayKey } from './lib.js'
-import { defaultPlan, financialAssets, buildFlows, runDeterministic, runMonteCarlo, summarize } from './sim.js'
+import { defaultPlan, financialAssets, buildFlows, runDeterministic, runMonteCarlo, summarize, whatifMarket } from './sim.js'
 import { summarizeLifelog, learnTime, exerciseTime, learnPerWeek } from './analysis.js'
 import { useStudyplusWindow } from './studyplus.js'
 import { S } from './store.js'
@@ -29,8 +29,9 @@ export function computeSim(s, plan, opts = {}) {
   const planned = tripEvents(s.ld_trips || []).filter(e => e.trip.status === 'plan' && e.date >= today && e.cost)
   const ctx = { profile: s.profile, people: s.ld_people, events: [...s.ld_events, ...planned] }
   const flows = buildFlows(plan, ctx)
-  const rows = runDeterministic(flows, initial, plan.returnMean ?? 3)
-  const mc = opts.mc === false ? null : runMonteCarlo(flows, initial, plan.returnMean ?? 3, plan.returnVol ?? 10, opts.n || 1000, 42)
+  const mk = whatifMarket(plan, flows) // もしもの出来事：暴落・運用成績の変化
+  const rows = runDeterministic(flows, initial, plan.returnMean ?? 3, mk.shocks, mk.ret)
+  const mc = opts.mc === false ? null : runMonteCarlo(flows, initial, plan.returnMean ?? 3, plan.returnVol ?? 10, opts.n || 1000, 42, mk.shocks, mk.ret)
   return { plan, initial, fa, ctx, flows, det: { rows, ...summarize(rows, s.profile.retire_age || 65) }, mc }
 }
 
