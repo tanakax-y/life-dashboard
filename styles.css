@@ -891,3 +891,6 @@ textarea.full-w { width: 100%; }
 .plan-conds { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .plan-conds li { display: grid; grid-template-columns: 11em 1fr; gap: 10px; }
 @media (max-width: 640px) { .plan-conds li { grid-template-columns: 1fr; gap: 2px; } }
+
+.ins-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 14px; font-size: 13px; margin: 6px 0; }
+.ins-grid span { display: block; font-size: 11px; color: var(--muted); }

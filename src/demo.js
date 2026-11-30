@@ -151,6 +151,7 @@ function buildBase() {
     ld_cf_plans: [{ id: id(), name: '基本プラン', params: plan, is_default: true }],
     lifelog: demoLifelog(R), health: demoHealth(R), tokens: [],
     ld_world_events: demoWorld(), worldTokens: [],
+    ld_insurance_policies: demoPolicies(risks),
   }
   return Object.assign(out, buildFinDemo(out))
 }
@@ -444,5 +445,16 @@ function demoWorld() {
     w(25, 'learn', '（例）宇宙ビジネス展示会', { end_date: k(27), location: '東京ビッグサイト', summary: '衛星データ・ロケットの展示' }),
     w(18, 'people', '友人Aの誕生日', { start_date: `1985-${k(18).slice(5)}`, recur: 'yearly', source: 'manual', external_key: null }),
     w(33, 'people', 'いとこの結婚式', { start_time: '11:00', location: '横浜', source: 'manual', external_key: null, importance: 3 }),
+  ]
+}
+
+// 保険・保障（架空）
+function demoPolicies(risks) {
+  const rid = re => risks.filter(r => re.test(r.title)).map(r => r.id)
+  const base = { archived: false, account_id: null, note: '' }
+  return [
+    { ...base, id: uuid(), name: '収入保障保険（65歳まで）', insurer: 'サンプル生命', type: 'income', insured: '本人', beneficiary: '配偶者', death_benefit: 3000, hospital_daily: null, other_benefits: '亡くなったとき・高度障害のとき、65歳まで毎月15万円を受け取る（一括なら約3,000万円）', premium: 3800, premium_freq: 'monthly', paid_until: '2046-03-31', coverage_end: '2046-03-31', surrender_value: null, risk_ids: rid(/亡くなる/) },
+    { ...base, id: uuid(), name: '医療保険（終身）', insurer: 'サンプル損保', type: 'medical', insured: '本人', beneficiary: '本人', death_benefit: null, hospital_daily: 5000, other_benefits: '入院日額5,000円・手術10万円・先進医療特約', premium: 2900, premium_freq: 'monthly', paid_until: '2046-03-31', coverage_end: null, surrender_value: null, risk_ids: rid(/病気・ケガ|健康寿命/) },
+    { ...base, id: uuid(), name: '火災保険・地震保険（自宅）', insurer: 'サンプル損保', type: 'earthquake', insured: '自宅', beneficiary: '本人', death_benefit: null, hospital_daily: null, other_benefits: '建物2,000万円・家財500万円・地震保険は火災の50%・個人賠償責任特約1億円', premium: 48000, premium_freq: 'yearly', paid_until: null, coverage_end: `${new Date().getFullYear() + 1}-03-31`, surrender_value: null, risk_ids: rid(/地震|事故・賠償/) },
   ]
 }
