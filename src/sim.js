@@ -138,6 +138,91 @@ export function eduCostForYear(child, year, courseKey, away) {
   }
 }
 
+/* ================= 教育費（くわしく：子どもごとに段階・塾・受験・大学を選ぶ） =================
+   単位は万円。目安の出典：文部科学省「令和5年度 子供の学習費調査」（学校教育費＋給食費・学校外活動費）、
+   国立大学の標準額（授業料 535,800円・入学料 282,000円）、公立大学の令和5年度平均（授業料 536,191円・入学料 地域内 224,066円／地域外 374,371円）、
+   私立大学等の令和5年度初年度納付金（全体平均：授業料 959,205円・入学料 240,806円・施設設備費 165,271円、系統別は概算）、
+   大手中学受験塾の例（小4 約45万・小5 約65万・小6 約105万、季節講習込み）。どれも目安なので、単価は前提タブで直せる */
+export const EDU_UNIT = {
+  school: { kinder: { public: 7.5, private: 16.5 }, elem: { public: 10.5, private: 111.7 }, jh: { public: 17.0, private: 106.9 }, hs: { public: 35.1, private: 75.4 } },
+  lessons: { kinder: 8, elem: 12, jh: 7, hs: 5 },               // 習い事・スポーツ・文化活動（その他の学校外活動費）
+  juku: {
+    elem: { none: [0, 0, 0, 0, 0, 0], avg: [3, 3, 5, 8, 10, 12], jh_exam: [0, 0, 10, 45, 65, 105] },
+    jh: { none: [0, 0, 0], avg: [20, 25, 30], hs_exam: [30, 35, 55] },
+    hs: { none: [0, 0, 0], avg: [10, 15, 20], univ_exam: [20, 30, 60] },
+  },
+  entry: { elem: { public: 5, private: 30 }, jh: { public: 10, private: 40 }, hs: { public: 15, private: 40 } }, // 入学時（入学金・制服・指定品など）
+  exam: { jhPrivate: 2.5, hsPublic: 0.22, hsPrivate: 2.3, univCommon: 1.8, univNational2: 1.7, univPrivate: 3.5, univTravel: 5 },
+  univ: {
+    national: { label: '国立大', tuition: 53.6, entry: 28.2, facility: 0, years: 4 },
+    public_in: { label: '公立大（地域内）', tuition: 53.6, entry: 22.4, facility: 0, years: 4 },
+    public_out: { label: '公立大（地域外）', tuition: 53.6, entry: 37.4, facility: 0, years: 4 },
+    private_bun: { label: '私立大・文系', tuition: 83, entry: 22.5, facility: 15, years: 4 },
+    private_ri: { label: '私立大・理系', tuition: 114, entry: 25, facility: 18, years: 4 },
+    private_med: { label: '私立大・医歯系', tuition: 288, entry: 107, facility: 93, years: 6 },
+    national_med: { label: '国公立大・医学部', tuition: 53.6, entry: 28.2, facility: 0, years: 6 },
+  },
+  univOther: 10,       // 教科書・通学・課外活動など（大学・年）
+  grad: { tuition: 53.6, entry: 28.2 }, // 大学院（修士2年・国立の標準額）
+  away: { monthly: 8, start: 30 },        // 自宅外：仕送り（万円/月）・はじめの引越し・敷金など
+}
+export const JUKU_LABEL = { none: 'なし', avg: '平均的（補習塾・通信など）', jh_exam: '中学受験塾（大手）', hs_exam: '高校受験塾', univ_exam: '大学受験（予備校）', custom: '自分で入れる' }
+export const UNIV_KEYS = ['national', 'public_in', 'public_out', 'private_bun', 'private_ri', 'private_med', 'national_med', 'none']
+export const defaultEduDetail = (course = 'public') => {
+  const c = EDU_COURSES[course] || EDU_COURSES.public
+  return {
+    kinder: c.k, elem: c.e, jh: c.j, hs: c.h,
+    univ: c.u === 'private' ? 'private_bun' : c.u === 'public' ? 'national' : 'none', grad: false,
+    juku: { elem: c.j === 'private' ? 'jh_exam' : 'avg', jh: c.h === 'public' && c.j === 'public' ? 'hs_exam' : 'avg', hs: c.u ? 'univ_exam' : 'none' }, jukuCustom: {},
+    lessons: true, jhSchools: 5, hsPrivateSchools: 2, univPrivateSchools: 4, away: false, awayMonthly: null,
+  }
+}
+// 単価の上書き（前提で直した値）を目安に重ねる。数字だけを入れ替え、直していない値は目安のまま
+const deepMerge = (a, b) => { if (b == null) return a; if (Array.isArray(a) || typeof a !== 'object' || a == null) return typeof b === 'number' && isFinite(b) ? b : a; const o = { ...a }; for (const k of Object.keys(b)) o[k] = k in a ? deepMerge(a[k], b[k]) : b[k]; return o }
+const mergeUnit = u => (u ? deepMerge(EDU_UNIT, u) : EDU_UNIT)
+// 年度 year の教育費の内訳（万円）
+export function eduDetailYear(child, year, d, unitOverride) {
+  const U = mergeUnit(unitOverride)
+  const st = schoolStage(child.birthday, year)
+  const out = { school: 0, juku: 0, lessons: 0, exam: 0, entry: 0, univ: 0, away: 0, label: st.label }
+  const jk = (stage, g) => { const k = d.juku?.[stage] || 'none'; if (k === 'custom') return Number(d.jukuCustom?.[`${stage}${g}`]) || 0; return (U.juku[stage]?.[k] || U.juku[stage]?.none || [])[g - 1] || 0 }
+  const uk = d.univ && d.univ !== 'none' ? U.univ[d.univ] : null
+  if (st.key === 'kinder' && d.kinder !== 'none') { out.school = U.school.kinder[d.kinder] || 0; if (d.lessons) out.lessons = U.lessons.kinder }
+  if (st.key === 'elem') {
+    out.school = U.school.elem[d.elem]; out.juku = jk('elem', st.grade); if (d.lessons) out.lessons = U.lessons.elem
+    if (st.grade === 1) out.entry = U.entry.elem[d.elem]
+    if (st.grade === 6 && d.jh === 'private') out.exam = U.exam.jhPrivate * (Number(d.jhSchools) || 0)
+  }
+  if (st.key === 'jh') {
+    out.school = U.school.jh[d.jh]; out.juku = jk('jh', st.grade); if (d.lessons) out.lessons = U.lessons.jh
+    if (st.grade === 1) out.entry = U.entry.jh[d.jh]
+    // 中高一貫（私立中 → 私立高）なら高校受験はしない
+    if (st.grade === 3 && !(d.jh === 'private' && d.hs === 'private')) out.exam = (d.hs === 'public' ? U.exam.hsPublic : 0) + U.exam.hsPrivate * (Number(d.hsPrivateSchools) || 0)
+  }
+  if (st.key === 'hs') {
+    out.school = U.school.hs[d.hs]; out.juku = jk('hs', st.grade); if (d.lessons) out.lessons = U.lessons.hs
+    if (st.grade === 1 && !(d.jh === 'private' && d.hs === 'private')) out.entry = U.entry.hs[d.hs]
+    if (st.grade === 3 && uk) {
+      const nat = /national|public/.test(d.univ)
+      out.exam = (nat ? U.exam.univCommon + U.exam.univNational2 : 0) + U.exam.univPrivate * (Number(d.univPrivateSchools) || 0) + U.exam.univTravel
+    }
+  }
+  // 大学（医歯系は6年）・大学院（修士2年）
+  const s = year - schoolBirthYear(child.birthday) - 7 // 0 が小1
+  const uy = s - 12 // 0 が大学1年
+  if (uk && uy >= 0 && uy < uk.years) {
+    out.label = `${uk.label} ${uy + 1}年`
+    out.univ = uk.tuition + uk.facility + U.univOther + (uy === 0 ? uk.entry : 0)
+    if (d.away) out.away = (Number(d.awayMonthly) || U.away.monthly) * 12 + (uy === 0 ? U.away.start : 0)
+  } else if (uk && d.grad && uy >= uk.years && uy < uk.years + 2) {
+    out.label = `大学院 ${uy - uk.years + 1}年`
+    out.univ = U.grad.tuition + U.univOther + (uy === uk.years ? U.grad.entry : 0)
+    if (d.away) out.away = (Number(d.awayMonthly) || U.away.monthly) * 12
+  }
+  out.total = out.school + out.juku + out.lessons + out.exam + out.entry + out.univ + out.away
+  return out
+}
+
 /* ================= キャッシュフロー計画（前提） =================
    金額は「万円／年」。年齢は本人の年齢。 */
 export function defaultPlan(profile, people) {
@@ -241,7 +326,8 @@ export function buildFlows(plan, ctx, mod = {}) {
     if (plan.education?.enabled) {
       for (const c of kids) {
         const course = mod.eduCourse || plan.education.courses?.[c.id] || 'public'
-        const v = eduCostForYear(c, year, course, plan.education.away?.[c.id]) * inf
+        const det = !mod.eduCourse && plan.education.detail?.[c.id]
+        const v = (det ? eduDetailYear(c, year, det, plan.education.unit).total : eduCostForYear(c, year, course, plan.education.away?.[c.id])) * inf
         if (v) { edu += v; items.push({ k: 'edu', name: `${c.name}の教育費（${schoolStage(c.birthday, year).label}）`, v }) }
       }
     }

@@ -4,7 +4,7 @@ import { useStore, api } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, Modal, useLocal, go, Stat } from '../ui.js'
 import { Icon } from '../icons.js'
 import { LineChart, Columns, Donut, Spark, manTick, BalanceBars } from '../charts.js'
-import { financialAssets, latestBalances, isFxAccount, EDU_COURSES, EDU_COST, EXPENSE_TYPES, schoolStage, defaultPlan } from '../sim.js'
+import { financialAssets, latestBalances, isFxAccount, EDU_COURSES, EDU_COST, EXPENSE_TYPES, schoolStage, defaultPlan, EDU_UNIT, JUKU_LABEL, UNIV_KEYS, defaultEduDetail, eduDetailYear } from '../sim.js'
 import { KIND_LABEL } from '../analysis.js'
 import { useSim, computeSim, currentPlan } from '../derived.js'
 import { PeopleIssues } from './common.js'
@@ -272,6 +272,69 @@ function MonteCarlo({ s, sim }) {
 }
 
 /* ================= 前提の編集 ================= */
+/* 教育費：子どもごと。進路の段階・塾・受験・大学・自宅外を選び、年度ごとの内訳を見る */
+const STAGE_OPT = { kinder: [['public', '公立'], ['private', '私立'], ['none', '通わない（保育園など）']], elem: [['public', '公立'], ['private', '私立']], jh: [['public', '公立'], ['private', '私立']], hs: [['public', '公立'], ['private', '私立']] }
+function EduChild({ k, p, upd }) {
+  const d = p.education?.detail?.[k.id]
+  const status = !k.birthday ? html`<small class="neg">誕生日が未登録</small>` : birthdayIssue(k.birthday) ? html`<small class="neg">⚠ 誕生日が${birthdayIssue(k.birthday)}（教育費は計算していません）</small>` : isExpected(k.birthday) ? html`<small class="muted">誕生予定</small>` : html`<small class="muted">${ageAt(k.birthday)}歳・${schoolStage(k.birthday, new Date().getFullYear()).label}</small>`
+  const setD = f => upd(n => { n.education.detail = n.education.detail || {}; const x = n.education.detail[k.id] || defaultEduDetail(n.education.courses?.[k.id]); f(x); n.education.detail[k.id] = x })
+  if (!d) return html`<div class="edu-kid"><div class="edu-h"><b>${k.name}</b>${status}</div>
+    <div class="row-c" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">
+      <select value=${p.education?.courses?.[k.id] || 'public'} onChange=${e => upd(n => { n.education.courses = { ...(n.education.courses || {}), [k.id]: e.target.value } })}>${Object.entries(EDU_COURSES).map(([c, v]) => html`<option value=${c} selected=${(p.education?.courses?.[k.id] || 'public') === c}>${v.label}</option>`)}</select>
+      <button class="btn small" onClick=${() => setD(() => {})}>くわしく設定する（塾・受験・大学の種類など）</button></div></div>`
+  const sel = (val, opts, on) => html`<select value=${val} onChange=${e => on(e.target.value)}>${opts.map(([v, l]) => html`<option value=${v} selected=${val === v}>${l}</option>`)}</select>`
+  const num = (val, on, unit, w = 70) => html`<span class="inp-u sm"><input type="number" style=${{ width: `${w}px` }} value=${val ?? ''} onInput=${e => on(e.target.value === '' ? null : Number(e.target.value))} /><span>${unit}</span></span>`
+  const jukuOpts = st => Object.keys(EDU_UNIT.juku[st]).concat('custom').map(x => [x, JUKU_LABEL[x]])
+  const years = (() => {
+    if (!k.birthday || birthdayIssue(k.birthday)) return []
+    const y0 = new Date().getFullYear(), out = []
+    for (let y = y0; y < y0 + 30; y++) { const r = eduDetailYear(k, y, d, p.education?.unit); if (r.total > 0 || out.length) out.push({ y, ...r }); if (out.length && r.total === 0 && y > y0 + 1) break }
+    while (out.length && out[out.length - 1].total === 0) out.pop()
+    return out
+  })()
+  const sum = key => years.reduce((a, r) => a + r[key], 0)
+  const grades = { elem: [1, 2, 3, 4, 5, 6], jh: [1, 2, 3], hs: [1, 2, 3] }
+  return html`<div class="edu-kid"><div class="edu-h"><b>${k.name}</b>${status}<span style="flex:1"></span><button class="link small" onClick=${() => { if (confirm('くわしい設定をやめて、コースの選択に戻しますか？')) upd(n => { delete n.education.detail[k.id] }) }}>コースの選択に戻す</button></div>
+    <div class="edu-grid">
+      <div><label>幼稚園</label>${sel(d.kinder, STAGE_OPT.kinder, v => setD(x => { x.kinder = v }))}</div>
+      <div><label>小学校</label>${sel(d.elem, STAGE_OPT.elem, v => setD(x => { x.elem = v }))}</div>
+      <div><label>中学校</label>${sel(d.jh, STAGE_OPT.jh, v => setD(x => { x.jh = v; if (v === 'private' && x.juku.elem === 'avg') x.juku.elem = 'jh_exam'; if (v === 'private' && x.hs === 'private' && x.juku.jh === 'hs_exam') x.juku.jh = 'avg' }))}</div>
+      <div><label>高校</label>${sel(d.hs, STAGE_OPT.hs, v => setD(x => { x.hs = v; if (x.jh === 'private' && v === 'private' && x.juku.jh === 'hs_exam') x.juku.jh = 'avg' }))}${d.jh === 'private' && d.hs === 'private' && html`<small class="muted">中高一貫（高校受験なし）</small>`}</div>
+      <div><label>大学</label>${sel(d.univ, UNIV_KEYS.map(u => [u, u === 'none' ? '進学しない' : EDU_UNIT.univ[u].label]), v => setD(x => { x.univ = v; if (v !== 'none' && x.juku.hs === 'none') x.juku.hs = 'univ_exam' }))}</div>
+      <div><label>大学院（修士2年）</label>${sel(d.grad ? '1' : '', [['', '行かない'], ['1', '行く']], v => setD(x => { x.grad = !!v }))}</div>
+      <div><label>塾（小学校）</label>${sel(d.juku.elem, jukuOpts('elem'), v => setD(x => { x.juku.elem = v }))}</div>
+      <div><label>塾（中学）</label>${sel(d.juku.jh, jukuOpts('jh'), v => setD(x => { x.juku.jh = v }))}</div>
+      <div><label>塾・予備校（高校）</label>${sel(d.juku.hs, jukuOpts('hs'), v => setD(x => { x.juku.hs = v }))}</div>
+      <div><label>習い事・スポーツなど</label>${sel(d.lessons ? '1' : '', [['1', '入れる（平均的な額）'], ['', '入れない']], v => setD(x => { x.lessons = !!v }))}</div>
+      ${d.jh === 'private' && html`<div><label>中学受験の受験校数</label>${num(d.jhSchools, v => setD(x => { x.jhSchools = v }), '校')}</div>`}
+      ${!(d.jh === 'private' && d.hs === 'private') && html`<div><label>高校受験の私立併願</label>${num(d.hsPrivateSchools, v => setD(x => { x.hsPrivateSchools = v }), '校')}</div>`}
+      ${d.univ !== 'none' && html`<div><label>大学受験の私立の受験数</label>${num(d.univPrivateSchools, v => setD(x => { x.univPrivateSchools = v }), '校')}</div>`}
+      ${d.univ !== 'none' && html`<div><label>大学は自宅外</label>${sel(d.away ? '1' : '', [['', '自宅から'], ['1', '自宅外（仕送り）']], v => setD(x => { x.away = !!v }))}${d.away && html`<span style="margin-top:4px">${num(d.awayMonthly ?? EDU_UNIT.away.monthly, v => setD(x => { x.awayMonthly = v }), '万円/月')}</span>`}</div>`}
+    </div>
+    ${['elem', 'jh', 'hs'].some(st => d.juku[st] === 'custom') && html`<div class="edu-custom">${['elem', 'jh', 'hs'].filter(st => d.juku[st] === 'custom').map(st => html`<div><b class="small">${{ elem: '小', jh: '中', hs: '高' }[st]}学校の塾（万円/年）</b>${grades[st].map(g => html`<span class="inp-u sm"><span>${{ elem: '小', jh: '中', hs: '高' }[st]}${g}</span><input type="number" style="width:60px" value=${d.jukuCustom?.[`${st}${g}`] ?? ''} onInput=${e => setD(x => { x.jukuCustom = { ...(x.jukuCustom || {}), [`${st}${g}`]: Number(e.target.value) || 0 } })} /></span>`)}</div>`)}</div>`}
+    ${years.length > 0 && html`<details class="edu-years"><summary>年度ごとの内訳（今の金額・インフレ前）：これから合計 <b>${Math.round(sum('total')).toLocaleString()}万円</b><span class="muted">（学校 ${Math.round(sum('school') + sum('entry'))}・塾 ${Math.round(sum('juku'))}・受験 ${Math.round(sum('exam'))}・大学 ${Math.round(sum('univ'))}・仕送り ${Math.round(sum('away'))}・習い事 ${Math.round(sum('lessons'))}）</span></summary>
+      <div class="tbl-wrap"><table class="tbl small"><thead><tr><th>年度</th><th>学年</th><th class="num">学校</th><th class="num">入学時</th><th class="num">塾</th><th class="num">受験料</th><th class="num">大学</th><th class="num">仕送り</th><th class="num">習い事</th><th class="num">合計</th></tr></thead>
+        <tbody>${years.map(r => html`<tr><td>${r.y}</td><td>${r.label}</td>${['school', 'entry', 'juku', 'exam', 'univ', 'away', 'lessons'].map(c => html`<td class="num">${r[c] ? round(r[c], 1) : ''}</td>`)}<td class="num b">${round(r.total, 1)}</td></tr>`)}</tbody></table></div></details>`}
+  </div>`
+}
+// 単価（目安）を見る・直す
+function EduUnits({ p, upd }) {
+  const u = p.education?.unit || {}
+  const get = (path, def) => path.reduce((o, k) => (o == null ? undefined : o[k]), u) ?? def
+  const set = (path, v) => upd(n => { n.education.unit = n.education.unit || {}; let o = n.education.unit; for (const k of path.slice(0, -1)) o = o[k] = o[k] || {}; o[path[path.length - 1]] = v })
+  const inp = (path, def) => html`<input type="number" step="0.1" class="cell-in num" value=${get(path, def)} onInput=${e => set(path, e.target.value === '' ? undefined : Number(e.target.value))} />`
+  const sc = EDU_UNIT.school
+  return html`<details class="small" style="margin-top:10px"><summary class="muted">単価（目安・万円）を見る・直す — 出典：文部科学省「令和5年度 子供の学習費調査」、国公立・私立大学の学生納付金、大手塾の例</summary>
+    <div class="tbl-wrap"><table class="tbl small edit"><thead><tr><th>学校（1年あたり、学校教育費＋給食）</th><th class="num">公立</th><th class="num">私立</th></tr></thead><tbody>
+      ${[['kinder', '幼稚園'], ['elem', '小学校'], ['jh', '中学校'], ['hs', '高校']].map(([k, l]) => html`<tr><td>${l}</td><td>${inp(['school', k, 'public'], sc[k].public)}</td><td>${inp(['school', k, 'private'], sc[k].private)}</td></tr>`)}
+    </tbody></table></div>
+    <div class="tbl-wrap"><table class="tbl small edit"><thead><tr><th>大学</th><th class="num">授業料/年</th><th class="num">施設費/年</th><th class="num">入学金</th><th class="num">年数</th></tr></thead><tbody>
+      ${Object.entries(EDU_UNIT.univ).map(([k, v]) => html`<tr><td>${v.label}</td><td>${inp(['univ', k, 'tuition'], v.tuition)}</td><td>${inp(['univ', k, 'facility'], v.facility)}</td><td>${inp(['univ', k, 'entry'], v.entry)}</td><td>${inp(['univ', k, 'years'], v.years)}</td></tr>`)}
+    </tbody></table></div>
+    <p class="muted">塾の目安（万円/年）：中学受験塾 小4 ${EDU_UNIT.juku.elem.jh_exam[3]}・小5 ${EDU_UNIT.juku.elem.jh_exam[4]}・小6 ${EDU_UNIT.juku.elem.jh_exam[5]}（夏期・冬期講習、模試込み）／高校受験 中1〜3 ${EDU_UNIT.juku.jh.hs_exam.join('・')}／大学受験 高1〜3 ${EDU_UNIT.juku.hs.univ_exam.join('・')}。受験料：私立中 ${EDU_UNIT.exam.jhPrivate}万/校・私立高 ${EDU_UNIT.exam.hsPrivate}万/校・共通テスト ${EDU_UNIT.exam.univCommon}万・国公立二次 ${EDU_UNIT.exam.univNational2}万・私立大 ${EDU_UNIT.exam.univPrivate}万/校＋交通・宿泊 ${EDU_UNIT.exam.univTravel}万。塾の額が違うときは「自分で入れる」で学年ごとに。</p>
+  </details>`
+}
+
 function PlanEditor({ s, sim }) {
   const [p, setP] = useState(() => JSON.parse(JSON.stringify(sim.plan)))
   const [dirty, setDirty] = useState(false)
@@ -298,14 +361,8 @@ function PlanEditor({ s, sim }) {
       <//>
       <${Card} class="span2" title="教育費" sub="子どもの学年に合わせて自動で入ります（文部科学省「子供の学習費調査」などをもとにした目安・年額）">
         <label class="check"><input type="checkbox" checked=${p.education?.enabled} onChange=${e => upd(n => { n.education = { ...(n.education || { courses: {}, away: {} }), enabled: e.target.checked } })} /> 教育費を計算に入れる</label>
-        ${!kids.length ? html`<p class="muted small" style="margin-top:8px">設定で子どもを登録すると、ここで進路を選べます。</p>` : html`
-        <table class="tbl" style="margin-top:8px"><tbody>${kids.map(k => html`<tr><td>${k.name}${!k.birthday ? html`<small class="neg">　誕生日が未登録</small>` : birthdayIssue(k.birthday) ? html`<small class="neg">　⚠ 誕生日が${birthdayIssue(k.birthday)}（教育費は計算していません）</small>` : isExpected(k.birthday) ? html`<small class="muted">　誕生予定</small>` : html`<small class="muted">　${ageAt(k.birthday)}歳・${schoolStage(k.birthday, new Date().getFullYear()).label}</small>`}</td>
-          <td><select value=${p.education?.courses?.[k.id] || 'public'} onChange=${e => upd(n => { n.education.courses = { ...(n.education.courses || {}), [k.id]: e.target.value } })}>${Object.entries(EDU_COURSES).map(([c, v]) => html`<option value=${c} selected=${(p.education?.courses?.[k.id] || 'public') === c}>${v.label}</option>`)}</select></td>
-          <td><label class="check"><input type="checkbox" checked=${!!p.education?.away?.[k.id]} onChange=${e => upd(n => { n.education.away = { ...(n.education.away || {}), [k.id]: e.target.checked } })} /> 大学は自宅外（+${EDU_COST.away}万/年）</label></td></tr>`)}</tbody></table>`}
-        <details class="small" style="margin-top:8px"><summary class="muted">目安の金額（万円/年）</summary>
-          <table class="tbl small"><thead><tr><th></th><th>幼稚園</th><th>小学校</th><th>中学</th><th>高校</th><th>大学</th></tr></thead><tbody>
-          <tr><td>公立・国公立</td><td>${EDU_COST.kinder.public}</td><td>${EDU_COST.elem.public}</td><td>${EDU_COST.jh.public}</td><td>${EDU_COST.hs.public}</td><td>${EDU_COST.univ.public}（入学時 +${EDU_COST.univEntry.public}）</td></tr>
-          <tr><td>私立</td><td>${EDU_COST.kinder.private}</td><td>${EDU_COST.elem.private}</td><td>${EDU_COST.jh.private}</td><td>${EDU_COST.hs.private}</td><td>${EDU_COST.univ.private}（入学時 +${EDU_COST.univEntry.private}）</td></tr></tbody></table></details>
+        ${!kids.length ? html`<p class="muted small" style="margin-top:8px">設定で子どもを登録すると、ここで進路を選べます。</p>` : kids.map(k => html`<${EduChild} k=${k} p=${p} upd=${upd} />`)}
+        <${EduUnits} p=${p} upd=${upd} />
       <//>
     </div>
     <${Card} title="収入（手取り・万円/年）" sub=${`年齢は本人の年齢（いま ${age}歳）。伸び率は毎年の増加率`} pad=${false}>
@@ -322,7 +379,7 @@ function PlanEditor({ s, sim }) {
     <//>
     <${Card} title="支出（万円/年）" sub="インフレ連動にした項目は、インフレ率で毎年増えます。教育費・未来の出来事の費用は自動で入るので、ここには入れない" pad=${false}>
       <div class="tbl-wrap"><table class="tbl edit">
-        <thead><tr><th>名前</th><th>種類</th><th class="num">金額</th><th class="num">何歳から</th><th class="num">何歳まで</th><th>インフレ連動</th><th></th></tr></thead>
+        <thead><tr><th>名前</th><th>種類</th><th class="num">金額</th><th class="num">何歳から</th><th class="num">何歳まで</th><th style="text-align:center">インフレ連動</th><th></th></tr></thead>
         <tbody>${p.expenses.map((x, i) => html`<tr>
           <td>${T(x, 'name', n => n.expenses[i])}</td>
           <td><select class="cell-in" value=${x.type} onChange=${e => upd(n => { n.expenses[i].type = e.target.value })}>${Object.entries(EXPENSE_TYPES).map(([k, l]) => html`<option value=${k} selected=${x.type === k}>${l}</option>`)}</select></td>
