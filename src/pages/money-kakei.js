@@ -27,6 +27,7 @@ export function Kakei({ s }) {
   const [drill, setDrill] = useState(null)
   const [edit, setEdit] = useState(null)
   const [catEdit, setCatEdit] = useState(false)
+  const [sort, setSort] = useState({})
   const m = useMemo(() => buildMatrix(tx, cats, year), [tx, cats, year])
   if (!cats.length) return html`<${NeedCategories} />`
   const showYears = m.years.filter(y => y <= year).slice(-5)
@@ -41,10 +42,19 @@ export function Kakei({ s }) {
   const top = [...exp].sort((a, b) => a.total - b.total).slice(0, 6)
   const keys = [...top.map((r, i) => ({ key: r.id, label: r.cat?.name || '未分類', color: catColor(r.cat, i) })), { key: 'other', label: 'その他', color: 'var(--muted2)' }]
   const stackRows = Array.from({ length: 12 }, (_, i) => { const mo = i + 1, values = {}; for (const r of exp) { const v = sp(r.months[mo]); if (!v) continue; const k = top.includes(r) ? r.id : 'other'; values[k] = (values[k] || 0) + v } return { label: `${mo}月`, values } })
-  const yearCols = m.years.map(y => ({ x: y, label: `${y}`, value: sp(m.totals.years[y] || 0) }))
+  // 年ごとの積み上げ（全期間で支出の多い7分類 + その他）
+  const allTot = r => m.years.reduce((a, y) => a + sp(r.years[y] || 0), 0)
+  const topY = [...exp].sort((a, b) => allTot(b) - allTot(a)).slice(0, 7)
+  const yKeys = [...topY.map((r, i) => ({ key: r.id, label: r.cat?.name || '未分類', color: catColor(r.cat, i) })), { key: 'other', label: 'その他', color: 'var(--muted2)' }]
+  const yearRows = m.years.map(y => { const values = {}; for (const r of exp) { const v = sp(r.years[y] || 0); if (!v) continue; const k = topY.includes(r) ? r.id : 'other'; values[k] = (values[k] || 0) + v } return { label: `${y}`, values } })
+  // 表の並べ替え：列の見出しを押すたびに 多い順 → 少ない順 → 元の順
+  const sortVal = (r, k) => { if (k === 'avg') return sp(r.avg || 0); if (k === 'diff') return r.diff == null ? -Infinity : sp(r.diff); if (k[0] === 'y') return sp(r.years[Number(k.slice(1))] || 0); return sp(r.months[Number(k.slice(1))] || 0) }
+  const sorted = rows => (sort.key ? [...rows].sort((a, b) => (sortVal(b, sort.key) - sortVal(a, sort.key)) * (sort.dir === 'asc' ? -1 : 1)) : rows)
+  const sortBy = k => setSort(sort.key !== k ? { key: k, dir: 'desc' } : sort.dir === 'desc' ? { key: k, dir: 'asc' } : {})
+  const sh = (k, label, title) => html`<th class="num sortable" title=${title || '押すと 多い順 → 少ない順 → 元の順'} onClick=${() => sortBy(k)}>${label}${sort.key === k ? (sort.dir === 'desc' ? ' ▼' : ' ▲') : ''}</th>`
   const cell = (r, mo) => { const v = r.months[mo]; if (!v) return html`<td class="num muted">·</td>`; const over = r.cat?.budget && sp(v) > r.cat.budget; return html`<td class=${cls('num click', over && 'neg')} title=${over ? `予算 ${yen(r.cat.budget)} を超えています` : ''} onClick=${() => setDrill({ cat: r.cat, id: r.id, ym: `${year}-${String(mo).padStart(2, '0')}` })}>${yen(r.cat?.kind === 'income' ? v : sp(v), { unit: false })}</td>` }
   const row = r => html`<tr>
-    <td class="sticky-c"><span class="muted small">${r.cat?.code || ''}</span> <i class="sw" style=${{ background: catColor(r.cat) }}></i><button class="link" onClick=${() => setDrill({ cat: r.cat, id: r.id, year })}>${r.cat?.name || '未分類'}</button></td>
+    <td class="sticky-c"><i class="sw" style=${{ background: catColor(r.cat) }}></i><button class="link" onClick=${() => setDrill({ cat: r.cat, id: r.id, year })}>${r.cat?.name || '未分類'}</button></td>
     ${showYears.map(y => html`<td class=${cls('num', y === year && 'b')}>${r.years[y] ? yen(r.cat?.kind === 'income' ? r.years[y] : sp(r.years[y]), { unit: false }) : ''}</td>`)}
     <td class="num">${r.avg ? yen(r.cat?.kind === 'income' ? r.avg : sp(r.avg), { unit: false }) : ''}</td>
     <td class=${cls('num', r.diff != null && r.cat?.kind !== 'income' && sp(r.diff) > 0 && 'neg')}>${r.diff == null ? '' : yen(r.cat?.kind === 'income' ? r.diff : sp(r.diff), { unit: false, sign: true })}</td>
@@ -61,21 +71,63 @@ export function Kakei({ s }) {
     </div>
     <div class="grid g-2-1">
       <${Card} title=${`${year}年の月ごとの支出`} sub="多い分類から6つと、その他"><${StackedColumns} keys=${keys} rows=${stackRows} height=${230} yFmt=${yenTick} /><//>
-      <${Card} title="年ごとの支出"><${Columns} data=${yearCols} height=${230} yFmt=${yenTick} color="var(--s2)" tipFmt=${d => html`<b>${d.label}年</b><div>${yen(d.value)}</div>`} /><//>
+      <${Card} title="年ごとの支出" sub="多い分類から7つと、その他"><${StackedColumns} keys=${yKeys} rows=${yearRows} height=${230} yFmt=${yenTick} tipTitle=${r => `${r.label}年`} /><//>
     </div>
-    <${Card} title="分類 × 年・月" sub="支出は正の数で表示（円）。セルを押すと明細、分類名を押すとその年の明細。赤は月の予算超え・前年より増えた分" pad=${false}>
+    <${Card} title="分類 × 年・月" sub="支出は正の数で表示（円）。列の見出しを押すと大きい順・小さい順に並べ替え。セルを押すと明細、分類名を押すとその年の明細。赤は月の予算超え・前年より増えた分" pad=${false}>
       <div class="tbl-wrap"><table class="tbl cf mtx">
-        <thead><tr><th class="sticky-c">分類</th>${showYears.map(y => html`<th class="num">${y}年</th>`)}<th class="num">月平均</th><th class="num" title=${m.partial ? `今年はまだ途中なので、前年の1〜${m.partial}月と比べています` : ''}>${m.partial ? '前年同期差' : '前年差'}</th><th class="num">増減</th>${Array.from({ length: 12 }, (_, i) => html`<th class="num">${i + 1}月</th>`)}</tr></thead>
+        <thead><tr><th class="sticky-c sortable" onClick=${() => setSort({})} title="押すと元の順">分類</th>${showYears.map(y => sh('y' + y, `${y}年`))}${sh('avg', '月平均')}${sh('diff', m.partial ? '前年同期差' : '前年差', m.partial ? `今年はまだ途中なので、前年の1〜${m.partial}月と比べています（押すと並べ替え）` : '')}<th class="num">増減</th>${Array.from({ length: 12 }, (_, i) => sh('m' + (i + 1), `${i + 1}月`))}</tr></thead>
         <tbody>
-          ${exp.map(row)}
+          ${sorted(exp).map(row)}
           <tr class="sum"><td class="sticky-c b">支出の合計</td>${showYears.map(y => html`<td class="num b">${yen(sp(m.totals.years[y] || 0), { unit: false })}</td>`)}<td class="num b">${yen(sp(totY / m.nMonths), { unit: false })}</td><td class="num b">${prevY ? yen(sp(totY - prevY), { unit: false, sign: true }) : ''}</td><td></td>${Array.from({ length: 12 }, (_, i) => html`<td class="num b">${m.totals.months[i + 1] ? yen(sp(m.totals.months[i + 1]), { unit: false }) : ''}</td>`)}</tr>
-          ${inc.length > 0 && html`<tr class="detail"><td class="sticky-c muted small" colspan=${4 + showYears.length + 12}>収入</td></tr>${inc.map(row)}`}
+          ${inc.length > 0 && html`<tr class="detail"><td class="sticky-c muted small" colspan=${4 + showYears.length + 12}>収入</td></tr>${sorted(inc).map(row)}`}
         </tbody>
       </table></div>
     <//>
     ${drill && html`<${DrillModal} s=${s} drill=${drill} onClose=${() => setDrill(null)} onEdit=${setEdit} />`}
     ${edit && html`<${TxModal} s=${s} value=${edit} onClose=${() => setEdit(null)} />`}
     ${catEdit && html`<${CategoriesModal} s=${s} onClose=${() => setCatEdit(false)} />`}`
+}
+
+/* ================= 明細（日付ごと・取引ごと） ================= */
+export function TxBrowser({ s }) {
+  const cats = s.ld_fin_categories
+  const months = useMemo(() => [...new Set(s.ld_fin_transactions.map(t => t.date.slice(0, 7)))].sort().reverse(), [s.ld_fin_transactions])
+  const [ym, setYm] = useState(() => months[0] || todayKey().slice(0, 7))
+  const [q, setQ] = useState('')
+  const [cat, setCat] = useState('')
+  const [src, setSrc] = useState('')
+  const [scope, setScope] = useState('all') // all | ledger | out
+  const [max, setMax] = useState(300)
+  const [edit, setEdit] = useState(null)
+  const norm = x => String(x || '').normalize('NFKC').toLowerCase()
+  const list = useMemo(() => {
+    const qq = norm(q)
+    return s.ld_fin_transactions.filter(t => (!ym || t.date.startsWith(ym)) && (!cat || (cat === '_none' ? !t.category_id : t.category_id === cat)) && (!src || t.source === src)
+      && (scope === 'all' || (scope === 'ledger' ? !t.excluded : t.excluded))
+      && (!qq || norm(`${t.merchant} ${t.memo} ${t.item} ${t.account}`).includes(qq))).sort((a, b) => (a.date === b.date ? Number(a.amount) - Number(b.amount) : a.date < b.date ? 1 : -1))
+  }, [s.ld_fin_transactions, ym, q, cat, src, scope])
+  const out = list.filter(t => !t.excluded && Number(t.amount) < 0).reduce((a, t) => a + Number(t.amount), 0)
+  const inn = list.filter(t => !t.excluded && Number(t.amount) > 0).reduce((a, t) => a + Number(t.amount), 0)
+  const srcs = [...new Set(s.ld_fin_transactions.map(t => t.source))]
+  return html`
+    <div class="toolbar wrap">
+      <select value=${ym} onChange=${e => { setYm(e.target.value); setMax(300) }}><option value="">すべての期間</option>${months.map(m => html`<option value=${m} selected=${m === ym}>${ymLabel(m)}</option>`)}</select>
+      <select value=${cat} onChange=${e => setCat(e.target.value)}><option value="">すべての分類</option><option value="_none">未分類</option>${cats.map(c => html`<option value=${c.id} selected=${c.id === cat}>${c.name}</option>`)}</select>
+      <select value=${src} onChange=${e => setSrc(e.target.value)}><option value="">すべての取り込み元</option>${srcs.map(x => html`<option value=${x} selected=${x === src}>${SRC[x] || x}</option>`)}</select>
+      <${Tabs} small tabs=${[['all', 'すべて'], ['ledger', '家計に入る'], ['out', '集計外']]} value=${scope} onChange=${setScope} />
+      <input type="search" placeholder="店名・メモ・項目で探す" value=${q} onInput=${e => setQ(e.target.value)} style="min-width:180px" />
+      <span style="flex:1"></span><button class="btn small" onClick=${() => setEdit({ date: todayKey(), dir: 'out' })}><${Icon} name="plus" size="14" /> 明細</button>
+    </div>
+    <div class="stats">
+      <${Stat} label="件数" value=${`${list.length.toLocaleString()}件`} sub=${`集計外 ${list.filter(t => t.excluded).length}件を含む`} />
+      <${Stat} label="支出（家計に入る分）" value=${yen(-out)} />
+      <${Stat} label="収入・返金（家計に入る分）" value=${yen(inn)} />
+    </div>
+    <${Card} title=${ym ? `${ymLabel(ym)}の明細` : 'すべての明細'} sub="新しい日付から。行を押すと編集。薄い行は家計の集計に入らない明細（毎日の支出だけ・振替など）" pad=${false}>
+      <${TxList} s=${s} list=${list} onEdit=${setEdit} max=${max} />
+      ${list.length > max && html`<div class="row-c" style="padding:10px"><button class="btn small ghost" onClick=${() => setMax(max + 500)}>さらに 500件</button></div>`}
+    <//>
+    ${edit && html`<${TxModal} s=${s} value=${edit} onClose=${() => setEdit(null)} />`}`
 }
 
 function DrillModal({ s, drill, onClose, onEdit }) {

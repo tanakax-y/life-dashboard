@@ -175,9 +175,10 @@ export function defaultPlan(profile, people) {
 export const EXPENSE_TYPES = { living: '生活費', housing: '住居', insurance: '保険', car: '車', leisure: 'ゆとり', care: '介護', other: 'その他' }
 
 // バランスシートから「運用に回る金融資産」を計算（不動産は除く・住宅ローンは住居費で計上するため差し引かない）
+export const isFxAccount = a => a.kind === 'cash' && /外貨|USD|HKD|EUR|ドル|ユーロ/i.test(a.name || '')
 export function financialAssets(accounts, balances) {
   const latest = latestBalances(accounts, balances)
-  let fin = 0, total = 0, debt = 0, re = 0, cash = 0
+  let fin = 0, total = 0, debt = 0, re = 0, cash = 0, fx = 0
   for (const a of accounts) {
     const v = latest[a.id]?.amount
     if (v == null || a.archived) continue
@@ -185,9 +186,10 @@ export function financialAssets(accounts, balances) {
     total += Number(v)
     if (a.kind === 'realestate') re += Number(v)
     else fin += Number(v)
-    if (a.kind === 'cash') cash += Number(v)
+    // 現預金は円の預金だけ。科目名に「外貨」「USD」などがある預金は外貨預金として分ける
+    if (a.kind === 'cash') { if (isFxAccount(a)) fx += Number(v); else cash += Number(v) }
   }
-  return { fin, total, debt, re, cash, net: total - debt }
+  return { fin, total, debt, re, cash, fx, net: total - debt }
 }
 export function latestBalances(accounts, balances) {
   const m = {}

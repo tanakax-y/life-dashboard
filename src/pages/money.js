@@ -4,20 +4,21 @@ import { useStore, api } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, Modal, useLocal, go, Stat } from '../ui.js'
 import { Icon } from '../icons.js'
 import { LineChart, Columns, Donut, Spark, manTick, BalanceBars } from '../charts.js'
-import { financialAssets, latestBalances, EDU_COURSES, EDU_COST, EXPENSE_TYPES, schoolStage, defaultPlan } from '../sim.js'
+import { financialAssets, latestBalances, isFxAccount, EDU_COURSES, EDU_COST, EXPENSE_TYPES, schoolStage, defaultPlan } from '../sim.js'
 import { KIND_LABEL } from '../analysis.js'
 import { useSim, computeSim, currentPlan } from '../derived.js'
 import { PeopleIssues } from './common.js'
 import { useFin } from '../store.js'
-import { Kakei, Daily } from './money-kakei.js'
+import { Kakei, Daily, TxBrowser } from './money-kakei.js'
 import { Assets } from './money-assets.js'
 import { Imports } from './money-import.js'
 
-const KIND_COLOR = { cash: 'var(--s1)', invest: 'var(--s3)', pension: 'var(--s7)', realestate: 'var(--s4)', insurance: 'var(--s5)', other: 'var(--s6)', loan: 'var(--s8)', debt: 'var(--s2)' }
+const KIND_COLOR = { cash: 'var(--s1)', fx: 'var(--s2)', invest: 'var(--s3)', pension: 'var(--s7)', realestate: 'var(--s4)', insurance: 'var(--s5)', other: 'var(--s6)', loan: 'var(--s8)', debt: 'var(--s2)' }
+const KLABEL = { ...KIND_LABEL, cash: '現預金（円）', fx: '外貨預金' }
 const ageFmt = v => `${v}歳`
 const manAxis = manTick
 
-const FIN_TABS = ['kakei', 'daily', 'assets', 'import']
+const FIN_TABS = ['kakei', 'tx', 'daily', 'assets', 'import']
 export function Money({ sub }) {
   const s = useStore()
   const [tab, setTab] = useLocal('money.tab', 'bs')
@@ -28,7 +29,7 @@ export function Money({ sub }) {
   return html`<div class="page">
     <${PageHead} title="お金・キャッシュフロー" sub=${fin ? '家計（円）と資産の計画・実績（万円）。取り込みはブラウザの中で読み、確認してから保存します' : 'いまの資産（バランスシート）と、これからの収支を一続きで見る。金額の単位は万円'} />
     <${PeopleIssues} s=${s} />
-    <${Tabs} tabs=${[['bs', 'バランスシート'], ['cf', 'キャッシュフロー'], ['mc', 'シミュレーション'], ['plan', '前提'], ['kakei', '家計'], ['daily', '毎日の支出'], ['assets', '資産の計画と実績'], ['import', '取り込み']]} value=${t} onChange=${k => { setTab(k); if (sub) go('money') }} />
+    <${Tabs} tabs=${[['bs', 'バランスシート'], ['cf', 'キャッシュフロー'], ['mc', 'シミュレーション'], ['plan', '前提'], ['kakei', '家計'], ['tx', '明細'], ['daily', '毎日の支出'], ['assets', '資産の計画と実績'], ['import', '取り込み']]} value=${t} onChange=${k => { setTab(k); if (sub) go('money') }} />
     ${sim.plan.sample && (t === 'cf' || t === 'mc') && html`<div class="card setup"><div><b>前提はまだサンプル値です</b><p class="sub">収入・生活費・年金などをご自身の数字に変えると、ツインがあなたの未来に近づきます。</p></div><button class="btn" onClick=${() => { setTab('plan'); if (sub) go('money') }}>前提を編集</button></div>`}
     ${t === 'bs' && html`<${BalanceSheet} s=${s} sim=${sim} />`}
     ${t === 'cf' && html`<${Cashflow} s=${s} sim=${sim} />`}
@@ -36,6 +37,7 @@ export function Money({ sub }) {
     ${t === 'plan' && html`<${PlanEditor} s=${s} sim=${sim} />`}
     ${fin && !finReady && (s.finError ? html`<div class="card errbox"><b>家計のデータを読み込めませんでした</b><p>${s.finError}</p></div>` : html`<div class="loading">家計のデータを読み込み中…</div>`)}
     ${fin && finReady && t === 'kakei' && html`<${Kakei} s=${s} />`}
+    ${fin && finReady && t === 'tx' && html`<${TxBrowser} s=${s} />`}
     ${fin && finReady && t === 'daily' && html`<${Daily} s=${s} />`}
     ${fin && finReady && t === 'assets' && html`<${Assets} s=${s} />`}
     ${fin && finReady && t === 'import' && html`<${Imports} s=${s} />`}
@@ -65,7 +67,7 @@ function BalanceSheet({ s, sim }) {
   }, [s.ld_balances, s.ld_accounts])
   const prev = trend[trend.length - 2], last = trend[trend.length - 1]
   const byKind = {}
-  for (const a of accounts) { const v = lb[a.id]?.amount; if (v == null || a.kind === 'loan' || a.kind === 'debt') continue; byKind[a.kind] = (byKind[a.kind] || 0) + Number(v) }
+  for (const a of accounts) { const v = lb[a.id]?.amount; if (v == null || a.kind === 'loan' || a.kind === 'debt') continue; const k = isFxAccount(a) ? 'fx' : a.kind; byKind[k] = (byKind[k] || 0) + Number(v) }
   const seed = () => api.addMany('ld_accounts', [['普通預金', 'cash'], ['定期預金', 'cash'], ['NISA', 'invest'], ['特定口座', 'invest'], ['iDeCo', 'pension'], ['自宅（時価の目安）', 'realestate'], ['住宅ローン', 'loan']].map(([name, kind]) => ({ name, kind, archived: false })))
   if (!accounts.length) return html`<${Empty} icon="🏦" title="個人のバランスシート" text="預金・投資・年金・不動産・ローンなどの科目を作り、ときどき残高を記録します。純資産の推移と、キャッシュフローの出発点になります。"
     action=${html`<div class="row-c"><button class="btn" onClick=${seed}>よく使う科目をまとめて作る</button><button class="btn ghost" onClick=${() => setAcc({ kind: 'cash' })}>1つずつ作る</button></div>`} />
@@ -76,14 +78,14 @@ function BalanceSheet({ s, sim }) {
       <${Stat} label="総資産" value=${man(fa.total)} />
       <${Stat} label="負債" value=${man(fa.debt)} />
       <${Stat} label="金融資産（不動産を除く）" value=${man(fa.fin)} sub="シミュレーションの出発点" />
-      <${Stat} label="現預金" value=${man(fa.cash)} sub=${sim.flows[0] ? `生活費の ${round(fa.cash / (sim.flows[0].expense / 12), 1)}ヶ月分` : ''} />
+      <${Stat} label="現預金（円）" value=${man(fa.cash)} sub=${[sim.flows[0] ? `生活費の ${round(fa.cash / (sim.flows[0].expense / 12), 1)}ヶ月分` : '', fa.fx ? `ほかに外貨預金 ${man(fa.fx)}` : ''].filter(Boolean).join('・')} />
     </div>
     <${NetWorthChart} s=${s} onRecord=${() => setRec(true)} />
     <div class="grid g-2-1">
       ${BsTableFn()}
       <${Card} title="資産の内訳">
-        <div style="display:grid;place-items:center"><${Donut} parts=${Object.entries(byKind).map(([k, v]) => ({ label: KIND_LABEL[k], value: v, color: KIND_COLOR[k] }))} center=${man(fa.total)} sub="総資産" size=${170} fmt=${v => man(v)} /></div>
-        <ul class="legend-list">${Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([k, v]) => html`<li><i style=${{ background: KIND_COLOR[k] }}></i><span>${KIND_LABEL[k]}</span><b>${man(v)}</b><small class="muted">${pct(v / fa.total)}</small></li>`)}</ul>
+        <div style="display:grid;place-items:center"><${Donut} parts=${Object.entries(byKind).map(([k, v]) => ({ label: KLABEL[k], value: v, color: KIND_COLOR[k] }))} center=${man(fa.total)} sub="総資産" size=${170} fmt=${v => man(v)} /></div>
+        <ul class="legend-list">${Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([k, v]) => html`<li><i style=${{ background: KIND_COLOR[k] }}></i><span>${KLABEL[k]}</span><b>${man(v)}</b><small class="muted">${pct(v / fa.total)}</small></li>`)}</ul>
       <//>
     </div>
     <p class="hint">住宅ローンは「前提」の住居費として毎年の支出に入るため、シミュレーションの初期資産からは差し引いていません。</p>

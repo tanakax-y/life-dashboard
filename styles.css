@@ -884,3 +884,6 @@ textarea.full-w { width: 100%; }
 .lg-check i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
 .lg-check i.ln { height: 3px; width: 14px; border-radius: 2px; }
 .lg-check:has(input:not(:checked)) { opacity: .5; }
+
+.mtx th.sortable, th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+.mtx th.sortable:hover { color: var(--text); }
