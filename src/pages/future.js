@@ -89,7 +89,7 @@ function Timeline({ s, onEdit, onTrip }) {
   }, [yStart])
   const chip = e => {
     const per = people.find(x => x.id === e.person_id)
-    const click = () => (e.kind === 'trip' ? onTrip(e.trip) : e.kind === 'career' ? go('past', 'career') : e.kind === 'auto' ? onEdit({ title: e.title, date: e.date, category: e.category, person_id: e.person_id }) : onEdit(e))
+    const click = () => (e.kind === 'trip' ? onTrip(e.trip) : e.kind === 'career' ? go('career', 'history') : e.kind === 'auto' ? onEdit({ title: e.title, date: e.date, category: e.category, person_id: e.person_id }) : onEdit(e))
     const tip = e.kind === 'auto' ? '自動で表示している節目（クリックで自分の出来事として登録）' : e.kind === 'career' ? '職歴（クリックでキャリア棚卸へ）' : e.kind === 'trip' ? `旅の記録${e.trip.status === 'plan' ? '（行く予定）' : ''}${e.note ? '：' + e.note : ''}` : e.note
     return html`<button class=${cls('evchip', e.kind === 'auto' && 'auto', e.kind === 'career' && 'career')} style=${{ '--c': per?.color || EVENT_CATS[e.category]?.color }} onClick=${click} title=${tip}>
       ${e.kind === 'trip' ? '✈ ' : ''}${e.title}${e.cost ? html`<em>${man(e.cost)}</em>` : ''}${e.kind === 'event' && e.score != null ? html`<em class=${e.score > 0 ? 'pos' : e.score < 0 ? 'neg' : ''}>${e.score > 0 ? '+' : ''}${e.score}</em>` : ''}</button>`

@@ -86,6 +86,11 @@ TABLES.push('ld_world_events')
 ORDER.ld_world_events = 'start_date'
 HAS_UPDATED.add('ld_world_events')
 
+// キャリア（ワークシートの答え・質問票の回答・キャリア資産・行動計画・変えたいこと・セカンドキャリアの案）。kind で種類を分け、中身は data に
+TABLES.push('ld_career_items')
+ORDER.ld_career_items = 'position'
+HAS_UPDATED.add('ld_career_items')
+
 // Supabase は1回で最大1000行なので、ページを分けて全部取る
 async function fetchAll(make) {
   const out = []

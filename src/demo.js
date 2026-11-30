@@ -2,8 +2,9 @@
 import { uuid, dayKey, addDays, rng, startOfDay } from './lib.js'
 import { defaultPlan } from './sim.js'
 import { defaultCategoryRows, DEFAULT_ITEMS, genPlan } from './fin.js'
+import { CHECKS, scoreCheck } from './career.js'
 
-export function buildDemo() { const base = buildBase(); return { ...base, ...demoLearn(base) } }
+export function buildDemo() { const base = buildBase(); return { ...base, ...demoLearn(base), ld_career_items: demoCareer(base) } }
 function buildBase() {
   const R = rng(7)
   const now = new Date(), Y = now.getFullYear()
@@ -12,7 +13,10 @@ function buildBase() {
     display_name: 'デモ', birthday: `${Y - 41}-06-15`, life_expectancy: 90, retire_age: 65,
     vision: '家族が笑って過ごせる毎日をつくりながら、学び続け、誰かの役に立つ仕事を60代まで楽しむ',
     mission: '自分の経験と知恵で、関わる人の挑戦を後押しする', annual_theme: '整える、そして挑む',
-    core_values: ['家族', '誠実', '好奇心', '健康', '貢献'], settings: { bookGoal: 24 },
+    core_values: ['家族', '誠実', '好奇心', '健康', '貢献'],
+    settings: { bookGoal: 24,
+      wcm: { will: '事業を立て直す・新しく立ち上げる仕事。地方の会社の挑戦を手伝いたい', can: '財務分析・事業計画・PMI。数字で状況を整理し、チームを動かす', must: 'AI 時代の業務改革、事業承継が進まない地方企業の経営', core: '財務と現場の両方がわかる立場で、AI を使って地方企業の立て直しを手伝う' },
+      reflect: { proud: '買収した会社の統合（PMI）を、誰も辞めずにやり切ったこと', flow: '散らかった数字を整理して、次の打ち手が見えた瞬間', asked: '「この計画、数字で見てもらえる？」とよく頼まれる' } },
   }
   const P = {
     partner: { id: id(), name: 'パートナー', relation: 'partner', birthday: `${Y - 39}-02-03`, color: '#e87ba4', position: 1, data: {} },
@@ -398,6 +402,90 @@ function demoLearn(base) {
     if (R() < 0.8) ll.dailyValues.push({ item_id: words.id, day, value: String(R() < 0.1 ? 0 : 10 + Math.floor(R() * 50)) })
   }
   return { ld_learn_subjects: subjects, ld_learn_entries: entries, ld_learn_memos: memos }
+}
+
+// キャリアのサンプル（架空）：ワークシートの答え・質問票の回答・キャリア資産・行動計画・変えたいこと・セカンドキャリアの案
+function demoCareer(base) {
+  const R = rng(41)
+  const now = new Date(), Y = now.getFullYear()
+  const age0 = Y - Number(base.profile.birthday.slice(0, 4)) - (dayKey(now).slice(5) < base.profile.birthday.slice(5) ? 1 : 0)
+  const out = []
+  let pos = 0
+  const put = (kind, title, data) => out.push({ id: uuid(), kind, title, data, position: ++pos })
+  // 質問票：要素ごとのねらいの点に、少しぶれをのせて 1〜5 の回答をつくる
+  const check = (key, target, daysAgo) => {
+    const inst = CHECKS[key], answers = {}
+    for (const it of inst.items) answers[it.id] = Math.max(1, Math.min(5, Math.round(target[it.dim] + (R() - 0.5) * 1.6)))
+    put('check', key, { day: dayKey(addDays(now, -daysAgo)), answers, scores: scoreCheck(inst, answers), note: '' })
+  }
+  put('sheet', 'purpose', {
+    life: '家族と自分の健康を土台に、人が挑戦できる場をつくり続ける',
+    work: { living: 4, growth: 5, contrib: 4, bond: 3, express: 3, recog: 2, freedom: 4, challenge: 5 },
+    workWhy: '自分が成長し続け、その力で誰かの挑戦を後押しするため',
+    identity: '散らかった状況を整理して、前に進める人', noTitle: '二児の親で、走る人で、AI を学ぶ人',
+  })
+  put('sheet', 'interview', {
+    model: 'サッカー漫画の主人公。下手でも仲間を信じて、最後まで走りきるところ', media: 'ビジネス系の対談番組と、地方の小さな会社を紹介するドキュメンタリー',
+    story: '潰れかけた旅館を、外から来た若女将が地元の人と立て直していく話', motto: 'やってみなはれ',
+    memory: '弟と迷子になり、手を引いて家まで帰った。「6歳、弟を守って帰還」',
+    theme: '仲間を信じて立て直す人が、地方の小さな会社の挑戦を後押しする物語。合言葉は「やってみなはれ」',
+  })
+  put('sheet', 'values', {
+    cards: Object.fromEntries([...['家族', '健康', '成長', '挑戦', '誠実', '学び続けること', '意味・使命', '自由'].map(x => [x, 'core']), ...['収入', '仲間', '安定', '影響力', '楽しさ', '自立'].map(x => [x, 'mid']), ...['名誉', '伝統', 'スピード'].map(x => [x, 'no'])]),
+    top: ['家族', '成長', '挑戦', '誠実', '自由'],
+  })
+  put('sheet', 'vision35', {
+    years: 5, headline: '会社の看板がなくても声がかかる「事業を立て直す人」',
+    role: '事業会社で新規事業の責任者。週1日は地方企業の経営を手伝っている', day: '朝は学びの時間、昼は現場とチーム、夜は家族と夕食',
+    with: '社内外の混成チームと。週2日は在宅', money: 'いまと同じくらい。時間の3割は自分で選んだ仕事', said: '「AI と数字で、事業を前に進める人」',
+  })
+  put('sheet', 'kiso100', { purpose: '会社の外でも通用する「事業を立て直す人」として、70歳まで働く', learn: 'AI・データの使い方と、英語', integ: '財務の知識 × 現場の経験 × AI で、中小企業の経営を手伝う' })
+  put('sheet', 'assets3', {
+    prodHave: '財務分析・事業企画の腕／PMI の経験', prodGrow: 'AI・データ活用、英語',
+    vitalHave: '家族の応援／週3回の運動', vitalGrow: '睡眠7時間・社外の友人と会う時間',
+    transHave: 'コンサル時代の仲間', transGrow: '社外での発信、地方企業とのつながり',
+  })
+  put('sheet', 'happen', { event: '勉強会でたまたま隣の席になった人が、地方企業の再建をしていた', next: '来月、その会社の現場を見学させてもらう', past: '新卒の配属がたまたま新規事業で、企画の面白さを知った' })
+  check('anchor', { tf: 3.3, gm: 3.8, au: 4.2, se: 2.2, ec: 4.0, sv: 3.4, ch: 4.3, ls: 3.6 }, 40)
+  check('riasec', { R: 2.0, I: 3.9, A: 2.8, S: 3.4, E: 4.4, C: 2.6 }, 40)
+  check('adapt', { concern: 2.8, control: 3.6, curiosity: 3.4, confidence: 3.1 }, 330)
+  check('adapt', { concern: 3.7, control: 4.0, curiosity: 4.1, confidence: 3.5 }, 30)
+  check('assets', { prod: 3.6, vital: 2.9, trans: 2.4 }, 330)
+  check('assets', { prod: 3.9, vital: 3.3, trans: 2.9 }, 30)
+  check('happen', { cur: 4.3, per: 3.8, flx: 3.2, opt: 3.6, risk: 2.9 }, 30)
+  check('transition', { sit: 3.0, self: 3.6, sup: 2.8, str: 2.5 }, 20)
+  check('portable', { p1: 4.4, p2: 4.2, p3: 4.0, p4: 3.8, p5: 3.4, p6: 3.9, p7: 3.6, p8: 4.0, p9: 3.1 }, 60)
+  check('kiso', { k1: 4.2, k2: 3.6, k3: 3.9, k4: 4.4, k5: 4.0, k6: 3.4, k7: 3.5, k8: 3.2, k9: 3.6, k10: 3.8, k11: 4.2, k12: 2.8 }, 60)
+  for (const [title, side, area, kind, strength, note] of [
+    ['経営企画の実績（中期計画の策定）', 'in', 'work', 'record', 5, ''], ['部門長たちとの信頼関係', 'in', 'work', 'people', 4, ''], ['社内 AI 勉強会の主催', 'in', 'work', 'skill', 3, '月1回・参加者30人'],
+    ['コンサル時代の仲間', 'out', 'work', 'people', 4, '独立した人が多い'], ['財務の知識（簿記2級）', 'out', 'work', 'skill', 3, ''], ['業界の勉強会', 'out', 'work', 'people', 2, 'まだ顔見知り程度'],
+    ['社内のランニング部', 'in', 'life', 'place', 2, ''],
+    ['家族の応援', 'out', 'life', 'vital', 5, ''], ['少年サッカーのコーチ', 'out', 'life', 'place', 3, '地域の人とのつながり'], ['週3回の運動習慣', 'out', 'life', 'vital', 3, ''],
+  ]) put('asset', title, { side, area, kind, strength, note })
+  const due = m => dayKey(new Date(Y, now.getMonth() + m, 0))
+  for (const [title, why, how, d, status] of [
+    ['AI を使った業務改善の事例を3つ作る', 'AI に仕事を奪われる側ではなく、使いこなす側に回るため', '毎朝30分の学習。月1回社内で発表し、半年で社外にも発信', due(4), 'doing'],
+    ['家族とセカンドキャリアの話をする', '独立するなら、家族の理解と生活費の備えが先に要る', '年末に、お金のシミュレーションを一緒に見ながら話す', due(1), 'todo'],
+    ['社外の勉強会で年2回登壇する', '社外での実績と、移る力（変身資産）を育てる', '経営企画 × AI のテーマで応募。資料は社内勉強会のものを育てる', due(10), 'todo'],
+    ['職務経歴書を書き、市場での評価を聞く', '自分の値段を知って、選べる状態にする', '転職エージェント2社と面談', due(-2), 'done'],
+  ]) put('action', title, { why, how, due: d, status })
+  for (const [type, t] of [['stop', '惰性の飲み会'], ['stop', '夜遅くのメール返信'], ['less', 'SNS を眺める時間'], ['keep', '朝の学習1時間'], ['keep', '週末の家族時間'], ['more', '社外の人と会う機会'], ['start', '月1本の発信（記事）'], ['start', '小さな複業']]) put('change', t, { type })
+  const st = (from, to, title, income, roles) => ({ id: uuid(), from: Math.max(age0, from), to, title, income, roles })
+  const R5 = (work, learn, home, community, leisure) => ({ work, learn, home, community, leisure })
+  put('scenario', '今の会社で続ける', { color: 'var(--s1)', main: false, summary: '役職定年のあとも再雇用で働き、65歳以降は嘱託・顧問として少しずつ',
+    stages: [st(age0, 59, '現職（管理職）', 720, R5(5, 1, 2, 0, 1)), st(60, 64, '役職定年・再雇用', 430, R5(3, 1, 3, 1, 2)), st(65, 69, '嘱託・顧問', 220, R5(1, 1, 3, 2, 3))],
+    rate: { income: 3, meaning: 2, freedom: 2, stable: 5, life: 3 }, skills: [{ name: 'マネジメント', level: 4 }, { name: '後進の育成', level: 4 }],
+    risks: '役職定年で役割とやりがいが急に減る', first: '再雇用後の役割と待遇を、人事に確かめる' })
+  put('scenario', '独立して地方企業の経営顧問', { color: 'var(--s2)', main: true, summary: '50歳で独立。財務と経営企画の経験を活かし、地方の中小企業の経営を手伝う',
+    stages: [st(age0, 49, '現職（準備しながら）', 720, R5(5, 2, 2, 0, 1)), st(50, 51, '立ち上げ', 250, R5(5, 3, 1, 1, 0)), st(52, 69, '独立（経営顧問）', 620, R5(4, 2, 2, 2, 1)), st(70, 74, '小さく続ける', 150, R5(1, 1, 3, 2, 3))],
+    rate: { income: 3, meaning: 5, freedom: 5, stable: 1, life: 3 }, lumpAge: 50, lumpAmount: 900,
+    skills: [{ name: '営業・人脈づくり', level: 4 }, { name: '財務分析', level: 4 }, { name: 'AI・データ活用', level: 4 }, { name: '発信（文章・SNS）', level: 3 }],
+    risks: '収入が不安定・立ち上げ期の生活費、子どもの教育費の山と重なる', first: '週末に1件、知り合いの会社の相談を有償で受けてみる' })
+  put('scenario', '複業から段階的に移る', { color: 'var(--s3)', main: false, summary: '本業を続けながら複業を育て、55歳から比重を移す',
+    stages: [st(age0, 54, '現職＋週末の複業', 760, R5(5, 2, 2, 0, 0)), st(55, 64, '複業を本業に', 520, R5(4, 2, 2, 1, 1)), st(65, 74, '好きな仕事を続ける', 220, R5(2, 2, 3, 2, 2))],
+    rate: { income: 4, meaning: 4, freedom: 4, stable: 3, life: 2 }, skills: [{ name: '発信（文章・SNS）', level: 3 }, { name: 'AI・データ活用', level: 3 }, { name: '英語', level: 3 }],
+    risks: '時間が足りず、健康や家族の時間を削る', first: '会社の副業ルールを確かめ、小さな複業を1つ始める' })
+  return out
 }
 
 // Studyplus の記録のサンプル（約3年分。ld_studyplus_records と同じ形）。教材名がテーマのキーワードに合うと、ロードマップの実績に入る
