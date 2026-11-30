@@ -143,22 +143,23 @@ function ByCategory({ s, f, onEdit }) {
 
 // カレンダー：月曜はじまりの月表示。何日も続く予定は毎日に出す
 function Calendar({ s, f, onOpen, onAdd }) {
-  const [ym, setYm] = useState(() => todayKey().slice(0, 7))
-  const first = keyToDate(ym + '-01')
-  const gridStart = addDays(first, -((first.getDay() + 6) % 7))
-  const all = Array.from({ length: 42 }, (_, i) => dayKey(addDays(gridStart, i)))
-  const days = all[35].slice(0, 7) === ym ? all : all.slice(0, 35)
-  const from = days[0], to = days[days.length - 1]
+  // 今日の週（月曜はじまり）を1行目にして、5週間（35日）を表示。‹ › は4週ずつ動く
+  const today = todayKey()
+  const thisWeek = dayKey(addDays(keyToDate(today), -((keyToDate(today).getDay() + 6) % 7)))
+  const [start, setStart] = useState(thisWeek)
+  const days = Array.from({ length: 35 }, (_, i) => dayKey(addDays(keyToDate(start), i)))
+  const from = days[0], to = days[34]
   const evs = useMemo(() => worldItems(s, { from, to, showHidden: f.showHidden }), [s[T], s.ld_people, from, to, f.showHidden]).filter(f.pass)
   const on = d => evs.filter(e => e.date <= d && d <= (e.end || e.date))
-  const move = n => setYm(dayKey(new Date(first.getFullYear(), first.getMonth() + n, 1)).slice(0, 7))
-  const today = todayKey()
+  const move = n => setStart(dayKey(addDays(keyToDate(start), n * 28)))
+  const a = keyToDate(from), b = keyToDate(to)
+  const label = `${a.getFullYear()}年${a.getMonth() + 1}月${a.getDate()}日 〜 ${b.getFullYear() !== a.getFullYear() ? b.getFullYear() + '年' : ''}${b.getMonth() + 1}月${b.getDate()}日`
   return html`<div class="card wv-cal">
     <div class="wv-cal-h">
-      <button class="icon-btn" onClick=${() => move(-1)} aria-label="前の月"><${Icon} name="chevl" /></button>
-      <b>${first.getFullYear()}年${first.getMonth() + 1}月</b>
-      <button class="icon-btn" onClick=${() => move(1)} aria-label="次の月"><${Icon} name="chev" /></button>
-      ${ym !== today.slice(0, 7) && html`<button class="btn small ghost" onClick=${() => setYm(today.slice(0, 7))}>今月</button>`}
+      <button class="icon-btn" onClick=${() => move(-1)} aria-label="前の4週間"><${Icon} name="chevl" /></button>
+      <b>${label}</b>
+      <button class="icon-btn" onClick=${() => move(1)} aria-label="次の4週間"><${Icon} name="chev" /></button>
+      <button class="btn small ghost" onClick=${() => setStart(thisWeek)} disabled=${start === thisWeek}>今日</button>
       <span style="flex:1"></span>
       <span class="wv-legend">${Object.entries(WORLD_CATS).filter(([k]) => f.cats.includes(k)).map(([k, c]) => html`<span><i style=${{ background: c.color }}></i>${c.short}</span>`)}</span>
     </div>
@@ -166,8 +167,9 @@ function Calendar({ s, f, onOpen, onAdd }) {
       ${['月', '火', '水', '木', '金', '土', '日'].map((w, i) => html`<div class=${cls('wv-wd', i === 5 && 'sat', i === 6 && 'sun')}>${w}</div>`)}
       ${days.map((d, i) => {
         const x = on(d)
-        return html`<div class=${cls('wv-day', d.slice(0, 7) !== ym && 'out', d === today && 'today', i % 7 === 5 && 'sat', i % 7 === 6 && 'sun')} onDblClick=${() => onAdd(d)}>
-          <button class="wv-dn" onClick=${() => onOpen({ date: d, items: x })} aria-label=${`${fmtDate(d)}の予定`}>${keyToDate(d).getDate()}</button>
+        const dd = keyToDate(d)
+        return html`<div class=${cls('wv-day', d < today && 'out', d === today && 'today', i % 7 === 5 && 'sat', i % 7 === 6 && 'sun')} onDblClick=${() => onAdd(d)}>
+          <button class="wv-dn" onClick=${() => onOpen({ date: d, items: x })} aria-label=${`${fmtDate(d)}の予定`}>${i === 0 || dd.getDate() === 1 ? `${dd.getMonth() + 1}/${dd.getDate()}` : dd.getDate()}</button>
           ${x.slice(0, 3).map(e => html`<button class=${cls('wv-ev', e.certainty === 'expected' && 'exp', e.importance === 3 && 'imp')} style=${{ '--c': e.color || WORLD_CATS[e.category].color }} onClick=${() => onOpen({ date: d, items: [e] })} title=${e.title}>${e.start_time && e.date === d ? html`<small>${e.start_time.slice(0, 5)}</small> ` : ''}${e.title}</button>`)}
           ${x.length > 3 && html`<button class="wv-more" onClick=${() => onOpen({ date: d, items: x })}>ほか${x.length - 3}件</button>`}
         </div>`
