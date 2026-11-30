@@ -27,9 +27,19 @@ function Books({ s }) {
   const readY = books.filter(b => b.status === 'done' && (b.done_at || '').startsWith(String(y)))
   const goal = Number(s.profile.settings?.bookGoal) || 24
   const months = Array.from({ length: 12 }, (_, m) => ({ x: m, label: `${m + 1}月`, value: readY.filter(b => Number(b.done_at.slice(5, 7)) === m + 1).length }))
-  const list = books.filter(b => st === 'all' || b.status === st).sort((a, b) => (st === 'done' ? ((b.done_at || '') > (a.done_at || '') ? 1 : -1) : a.priority - b.priority || a.position - b.position))
+  const [sortKey, setSortKey] = useLocal('lib.bookSort', 'auto')
+  const [desc, setDesc] = useLocal('lib.bookDesc', false)
+  const [view, setView] = useLocal('lib.bookView', 'card')
+  const [q, setQ] = useState('')
+  const sorter = BOOK_SORTS.find(x => x[0] === sortKey) || BOOK_SORTS[0]
+  const list = books.filter(b => (st === 'all' || b.status === st) && (!q || (b.title + b.subtitle + b.category + b.note).toLowerCase().includes(q.toLowerCase())))
+    .sort((a, b) => sortKey === 'auto' ? (st === 'done' ? cmpStr(b.done_at, a.done_at) : a.priority - b.priority || a.position - b.position) : sorter[2](a, b, desc ? -1 : 1) || cmpStr(a.title, b.title))
   const counts = { todo: books.filter(b => b.status === 'todo').length, doing: books.filter(b => b.status === 'doing').length, done: books.filter(b => b.status === 'done').length }
   const setStatus = (b, status) => api.update('ld_list_items', b.id, { status, done_at: status === 'done' ? (b.done_at || todayKey()) : null })
+  const actions = b => html`
+    ${b.status === 'todo' && html`<button class="btn small soft" onClick=${() => setStatus(b, 'doing')}>読みはじめる</button>`}
+    ${b.status === 'doing' && html`<button class="btn small soft" onClick=${() => setStatus(b, 'done')}>読み終えた</button>`}`
+  const amz = b => html`<a class="bk-amz small" href=${bookLink(b)} target="_blank" rel="noopener noreferrer" title="Amazon で見る" onClick=${e => e.stopPropagation()}>Amazon ↗</a>`
   return html`
     <div class="grid g-3">
       <${Card} title=${`${y}年の読書`} class="center-card">
@@ -42,7 +52,32 @@ function Books({ s }) {
       <${Tabs} small tabs=${[['doing', `読書中 ${counts.doing}`], ['todo', `読みたい ${counts.todo}`], ['done', `読了 ${counts.done}`], ['all', 'すべて']]} value=${st} onChange=${setSt} />
       <span style="flex:1"></span><button class="btn" onClick=${() => setEdit({ status: st === 'all' ? 'todo' : st, priority: 2 })}><${Icon} name="plus" size="15" /> 本を追加</button>
     </div>
-    ${!list.length ? html`<${Empty} icon="📚" text=${st === 'doing' ? '読書中の本はありません' : '本を追加しましょう。タイトルで検索すると、著者や表紙を自動で入れられます。'} />` : html`
+    <div class="toolbar bk-tools">
+      <div class="search"><input placeholder="書名・著者・ジャンルで絞り込み" value=${q} onInput=${e => setQ(e.target.value)} /></div>
+      <label class="bk-sort">並べ替え
+        <select value=${sortKey} onChange=${e => { const k = e.target.value; setSortKey(k); setDesc(!!(BOOK_SORTS.find(x => x[0] === k) || [])[3]) }}>${BOOK_SORTS.map(([k, l]) => html`<option value=${k} selected=${k === sortKey}>${l}</option>`)}</select>
+        ${sortKey !== 'auto' && html`<button class="btn small ghost" onClick=${() => setDesc(!desc)} title="昇順・降順を切りかえ">${desc ? '↓ 降順' : '↑ 昇順'}</button>`}
+      </label>
+      <span style="flex:1"></span>
+      <${Tabs} small tabs=${[['card', '▦ カード'], ['shelf', '▥ 本棚'], ['list', '☰ 一覧']]} value=${view} onChange=${setView} />
+    </div>
+    ${!list.length ? html`<${Empty} icon="📚" text=${q ? '条件に合う本はありません' : st === 'doing' ? '読書中の本はありません' : '本を追加しましょう。タイトルで検索すると、著者や表紙を自動で入れられます。'} />`
+    : view === 'shelf' ? html`<div class="bk-shelf">${list.map(b => html`<div class="bk-sh" onClick=${() => setEdit(b)} title=${`${b.title}${b.subtitle ? '／' + b.subtitle : ''}`}>
+        <div class="cover"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /></div>
+        <b>${b.title}</b><small class="muted">${b.subtitle}</small>
+        ${b.status === 'done' && b.rating ? html`<small class="bk-stars">${'★'.repeat(b.rating)}</small>` : ''}
+      </div>`)}</div>`
+    : view === 'list' ? html`<div class="card bk-table-wrap"><table class="bk-table">
+        <thead><tr><th></th><th>タイトル</th><th>著者</th><th>ジャンル</th><th>状態</th><th>優先度</th><th>評価</th><th>読了日</th><th></th></tr></thead>
+        <tbody>${list.map(b => html`<tr onClick=${() => setEdit(b)}>
+          <td><div class="cover xs"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /></div></td>
+          <td class="bk-t"><b>${b.title}</b></td><td class="muted">${b.subtitle}</td><td class="muted">${b.category}</td>
+          <td>${STATUS_L[b.status] || ''}</td><td class="muted">${['', '高', '中', '低'][b.priority] || ''}</td>
+          <td onClick=${e => e.stopPropagation()}>${b.status === 'done' && html`<${Stars} value=${b.rating} onChange=${r => api.update('ld_list_items', b.id, { rating: r })} />`}</td>
+          <td class="muted nowrap">${b.done_at ? fmtDate(b.done_at) : ''}</td>
+          <td class="nowrap" onClick=${e => e.stopPropagation()}>${actions(b)} ${amz(b)}</td>
+        </tr>`)}</tbody></table></div>`
+    : html`
     <div class="books">${list.map(b => html`<div class="card book" onClick=${() => setEdit(b)}>
       <div class="cover"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /></div>
       <div class="bk-b">
@@ -50,15 +85,30 @@ function Books({ s }) {
         ${b.status === 'done' && html`<div class="bk-r"><${Stars} value=${b.rating} onChange=${r => api.update('ld_list_items', b.id, { rating: r })} /><small class="muted">${b.done_at ? fmtDate(b.done_at) : ''}</small></div>`}
         ${b.note && html`<p class="small bk-n">${b.note}</p>`}
         <div class="bk-a" onClick=${e => e.stopPropagation()}>
-          ${b.status === 'todo' && html`<button class="btn small soft" onClick=${() => setStatus(b, 'doing')}>読みはじめる</button>`}
-          ${b.status === 'doing' && html`<button class="btn small soft" onClick=${() => setStatus(b, 'done')}>読み終えた</button>`}
+          ${actions(b)}
           ${b.priority === 1 && b.status === 'todo' && html`<${Pill}>優先<//>`}
-          <a class="bk-amz small" href=${bookLink(b)} target="_blank" rel="noopener noreferrer" title="Amazon で見る">Amazon ↗</a>
+          ${amz(b)}
         </div>
       </div>
     </div>`)}</div>`}
     ${edit && html`<${BookModal} value=${edit} onClose=${() => setEdit(null)} />`}`
 }
+
+// ---- 並べ替え ----
+const cmpStr = (a, b) => (a || '').localeCompare(b || '', 'ja')
+const STATUS_L = { todo: '読みたい', doing: '読書中', done: '読了', dropped: '中断' }
+// [キー, 表示名, 比較(a, b, 向き 1/-1), 既定で降順か]　空の値はいつも後ろに回す
+const last = (x, y, f) => (!x && !y ? 0 : !x ? 1 : !y ? -1 : f())
+const BOOK_SORTS = [
+  ['auto', 'おすすめ（優先度・読了日）', () => 0],
+  ['added', '追加した日', (a, b, d) => d * cmpStr(a.created_at, b.created_at), true],
+  ['title', 'タイトル', (a, b, d) => d * cmpStr(a.title, b.title)],
+  ['author', '著者', (a, b, d) => last(a.subtitle, b.subtitle, () => d * cmpStr(a.subtitle, b.subtitle))],
+  ['category', 'ジャンル', (a, b, d) => last(a.category, b.category, () => d * cmpStr(a.category, b.category))],
+  ['done', '読了日', (a, b, d) => last(a.done_at, b.done_at, () => d * cmpStr(a.done_at, b.done_at)), true],
+  ['rating', '評価', (a, b, d) => last(a.rating, b.rating, () => d * (a.rating - b.rating)), true],
+  ['priority', '優先度', (a, b, d) => d * (a.priority - b.priority)],
+]
 
 // ---- 書誌検索・表紙・Amazon リンク ----
 // 検索は国立国会図書館サーチ（キー不要・日本語の本に強い）を主に、見つからなければ Google Books。
