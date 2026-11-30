@@ -52,14 +52,14 @@ function DD({ s }) {
   const F = useMemo(() => ddFindings({ S: s, sum, health, sim, learn }), [s, sum, health, sim, learn])
   const r = overallRating(F)
   const areas = [...new Set(F.map(f => f.area))]
-  const q = quotesByCat('money')[new Date().getDate() % quotesByCat('money').length]
+
   return html`
     <div class="grid g-1-2">
       <${Card} title="総合評価" class="dd-sum">
         <div class="rating big"><span class=${'grade g-' + r.grade.replace('+', 'p').replace('-', 'm')}>${r.grade}</span><div><b>${r.label}</b><small class="muted">${new Date().toLocaleDateString('ja-JP')} 時点・${F.length}件の所見</small></div></div>
         <ul class="sev-sum">${Object.entries(SEV).map(([k, v]) => html`<li class=${'sev-' + k}><span class="sev">${v.icon} ${v.label}</span><b>${F.filter(f => f.sev === k).length}</b></li>`)}</ul>
         <p class="hint">LifeLog（時間・習慣・タスク）、Studyplus（学びの時間）、ヘルスケア、バランスシート、キャッシュフロー、ライフバランスの自己評価、リスク台帳から、ルールに沿って自動で見つけた所見です。データが増えるほど精度が上がります。</p>
-        <blockquote class="quote small"><p>${q.text}</p><footer>— ${q.author}</footer></blockquote>
+        <${DDQuote} s=${s} />
       <//>
       <${Card} title="所見（Findings）" sub="重要度の高い順">
         ${!F.length ? html`<${Empty} icon="🔍" text="まだ所見がありません。LifeLog の記録・バランスシート・キャッシュフローの前提を入れると、点検できるようになります。" />` : areas.map(a => html`<div class="dd-area"><h4>${a}</h4><ul class="findings">
@@ -67,6 +67,29 @@ function DD({ s }) {
         </ul></div>`)}
       <//>
     </div>`
+}
+
+// 総合評価の下の言葉（お金・リスク）：日ごとに1つ。前の日の言葉もさかのぼれて、心得に取り込める
+function DDQuote({ s }) {
+  const [off, setOff] = useState(0) // 0 = 今日、-1 = 昨日 …
+  const pool = quotesByCat('money')
+  const d = new Date(); d.setDate(d.getDate() + off)
+  const q = pool[d.getDate() % pool.length]
+  const taken = s.ld_quotes.some(x => x.kind === 'principle' && x.text === q.text)
+  const take = () => { if (!taken) api.add('ld_quotes', { kind: 'principle', text: q.text, author: q.author, source: q.source || '', category: 'お金・リスク', pinned: false, note: `— ${q.author}${q.source ? ' ' + q.source : ''}` }) }
+  return html`<div class="dd-quote">
+    <div class="row-end">
+      <span class="muted small">${off === 0 ? '今日の言葉' : `${d.getMonth() + 1}/${d.getDate()}の言葉`}</span>
+      <span style="flex:1"></span>
+      <button class="icon-btn" onClick=${() => setOff(off - 1)} aria-label="前の日の言葉" title="前の日の言葉"><${Icon} name="chevl" /></button>
+      <button class="icon-btn" onClick=${() => setOff(0)} disabled=${off === 0} title="今日の言葉に戻る"><${Icon} name="refresh" /></button>
+      <button class="icon-btn" onClick=${() => setOff(off + 1)} disabled=${off === 0} aria-label="次の日の言葉" title="次の日の言葉"><${Icon} name="chev" /></button>
+    </div>
+    <blockquote class="quote small"><p>${q.text}</p><footer>— ${q.author}${q.source && html`<span class="muted">　${q.source}</span>`}</footer></blockquote>
+    <div class="row-end"><span style="flex:1"></span>
+      <button class=${'btn small ' + (taken ? 'ghost' : 'soft')} onClick=${take} disabled=${taken}>🧭 ${taken ? '心得に取り込み済み' : '心得に取り込む'}</button>
+    </div>
+  </div>`
 }
 
 function Register({ s }) {
