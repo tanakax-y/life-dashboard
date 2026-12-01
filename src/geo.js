@@ -72,19 +72,36 @@ function mainCentroid(d3, f) {
   return d3.geoCentroid(best)
 }
 
+// 世界地図は「平面（経度を回して横にスライドできる）」と「地球儀（ドラッグで回す）」の2通りで描く。
+// どちらも向き（回転）が変わるたびに描き直すので、ここでは国の形と投影の作り方だけを返す
 let worldP
 export function loadWorld() {
   return (worldP ||= Promise.all([lib(), getJson('https://unpkg.com/world-atlas@2.0.2/countries-110m.json')]).then(([{ d3, topo }, w]) => {
     const feats = topo.feature(w, w.objects.countries).features.filter(f => f.id !== '010') // 南極は描かない
     const W = 960, H = 480
-    const projection = d3.geoEqualEarth().fitExtent([[4, 4], [W - 4, H - 4]], { type: 'FeatureCollection', features: feats })
-    const path = d3.geoPath(projection)
+    const fit = d3.geoEqualEarth().fitExtent([[4, 4], [W - 4, H - 4]], { type: 'FeatureCollection', features: feats })
+    const scale = fit.scale(), translate = fit.translate()
     const countries = feats.map(f => {
       const a2 = NUM2A2[f.id] || null
-      return { id: f.id, a2, name: a2 ? countryName(a2) : f.properties?.name || '', d: path(f), c: projection(mainCentroid(d3, f)) }
+      return { id: f.id, a2, name: a2 ? countryName(a2) : f.properties?.name || '', f }
     })
-    const centroid = {}; for (const c of countries) if (c.a2) centroid[c.a2] = c.c
-    return { W, H, countries, centroid, graticule: path(d3.geoGraticule10()), project: (lng, lat) => projection([lng, lat]) }
+    const centroid = {}; for (const c of countries) if (c.a2) centroid[c.a2] = mainCentroid(d3, c.f) // [経度, 緯度]
+    const grat = d3.geoGraticule10()
+    const draw = projection => {
+      const path = d3.geoPath(projection)
+      return { countries: countries.map(c => ({ a2: c.a2, name: c.name, d: path(c.f) })), graticule: path(grat), project: (lng, lat) => projection([lng, lat]), path }
+    }
+    // 平面：lng0 は中央に来る経度のずらし量（度）
+    const flatAt = lng0 => draw(d3.geoEqualEarth().scale(scale).translate(translate).rotate([lng0, 0]))
+    // 地球儀：rot = [経度, 緯度] の回転（度）、k = 拡大率
+    const R = H / 2 - 12
+    const globeAt = (rot, k) => {
+      const p = d3.geoOrthographic().scale(R * k).translate([W / 2, H / 2]).rotate(rot).clipAngle(90)
+      const out = draw(p)
+      const center = [-rot[0], -rot[1]]
+      return { ...out, R: R * k, sphere: out.path({ type: 'Sphere' }), visible: (lng, lat) => d3.geoDistance([lng, lat], center) < Math.PI / 2 - 0.01 }
+    }
+    return { W, H, centroid, flatAt, globeAt, R }
   }).catch(e => { worldP = null; throw e }))
 }
 
