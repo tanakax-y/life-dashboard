@@ -91,6 +91,11 @@ TABLES.push('ld_career_items')
 ORDER.ld_career_items = 'position'
 HAS_UPDATED.add('ld_career_items')
 
+// 価値観ワーク（夢・目標 → 価値観ワーク。7つの習慣などの手法で価値観を棚卸する）。kind で種類を分ける
+TABLES.push('ld_value_work')
+ORDER.ld_value_work = 'position'
+HAS_UPDATED.add('ld_value_work')
+
 // Supabase は1回で最大1000行なので、ページを分けて全部取る
 async function fetchAll(make) {
   const out = []

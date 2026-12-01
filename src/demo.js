@@ -156,6 +156,7 @@ function buildBase() {
     lifelog: demoLifelog(R), health: demoHealth(R), tokens: [],
     ld_world_events: demoWorld(), worldTokens: [],
     ld_insurance_policies: demoPolicies(risks),
+    ld_value_work: demoValueWork(),
   }
   return Object.assign(out, buildFinDemo(out))
 }
@@ -544,5 +545,63 @@ function demoPolicies(risks) {
     { ...base, id: uuid(), name: '収入保障保険（65歳まで）', insurer: 'サンプル生命', type: 'income', insured: '本人', beneficiary: '配偶者', death_benefit: 3000, hospital_daily: null, other_benefits: '亡くなったとき・高度障害のとき、65歳まで毎月15万円を受け取る（一括なら約3,000万円）', premium: 3800, premium_freq: 'monthly', paid_until: '2046-03-31', coverage_end: '2046-03-31', surrender_value: null, risk_ids: rid(/亡くなる/) },
     { ...base, id: uuid(), name: '医療保険（終身）', insurer: 'サンプル損保', type: 'medical', insured: '本人', beneficiary: '本人', death_benefit: null, hospital_daily: 5000, other_benefits: '入院日額5,000円・手術10万円・先進医療特約', premium: 2900, premium_freq: 'monthly', paid_until: '2046-03-31', coverage_end: null, surrender_value: null, risk_ids: rid(/病気・ケガ|健康寿命/) },
     { ...base, id: uuid(), name: '火災保険・地震保険（自宅）', insurer: 'サンプル損保', type: 'earthquake', insured: '自宅', beneficiary: '本人', death_benefit: null, hospital_daily: null, other_benefits: '建物2,000万円・家財500万円・地震保険は火災の50%・個人賠償責任特約1億円', premium: 48000, premium_freq: 'yearly', paid_until: null, coverage_end: `${new Date().getFullYear() + 1}-03-31`, surrender_value: null, risk_ids: rid(/地震|事故・賠償/) },
+  ]
+}
+
+// 価値観ワーク（架空）。夢・目標 → 価値観ワークの見本。デモのビジョン・価値観（家族・誠実・好奇心・健康・貢献）とそろえてある
+function demoValueWork() {
+  const now = new Date(), Y = now.getFullYear()
+  let pos = 0
+  const row = (kind, title, body, data, extra = {}) => ({ id: uuid(), kind, title, body, data, position: ++pos, ...extra })
+  return [
+    row('model', '祖父', '町の小さな工務店を営みながら、頼まれごとを断らなかった。誰にでも同じ態度で接し、約束の時間に遅れたことがない。', { who: 'near', wwtd: '目の前の人の役に立つことを、まず一つやる。損得は後で考える', values: ['誠実', '貢献', '信頼'] }),
+    row('model', '前職の上司（Kさん）', '失敗した部下を責めず「次はどうする？」と聞く人だった。そのうえで、自分は誰よりも勉強していた。', { who: 'near', wwtd: '任せて、待つ。自分は学び続ける背中を見せる', values: ['思いやり', '成長', '学び'] }),
+    row('model', '伊能忠敬', '50歳で家業を譲ってから天文学を学び、日本地図をつくった。始めるのに遅すぎることはないと教えてくれる。', { who: 'famous', wwtd: '年齢を理由にせず、いまから学び始める', values: ['好奇心', '挑戦', '学び'] }),
+    row('values', '', '', {
+      picked: ['家族', '誠実', '好奇心', '健康', '貢献', '信頼', '学び', '成長', '挑戦', '思いやり', '自由', 'ユーモア', '感謝', 'バランス', '経済的自由', '冒険'],
+      kept: ['家族', '誠実', '好奇心', '健康', '貢献', '学び', '挑戦', '信頼', '自由', 'ユーモア'],
+      notes: {
+        家族: { meaning: '家族との時間と約束を、仕事と同じ重さで守る', live: 3 },
+        誠実: { meaning: '言ったことはやる。できないことは早めに言う', live: 4 },
+        好奇心: { meaning: '知らないことを面白がって、まず触ってみる', live: 4 },
+        健康: { meaning: '眠る・動く・食べるを整えて、長く走れる体でいる', live: 2 },
+        貢献: { meaning: '自分の経験で、誰かの挑戦を後押しする', live: 3 },
+      },
+    }),
+    row('interview', '自分', '', { rel: 'self', date: dayKey(addDays(now, -50)), insight: '', values: [], answers: {
+      strength: '段取りと、数字で整理すること', alive: '新しいことを調べて、人に説明しているとき', value: '約束を守ること', thanks: '', grow: '抱え込みすぎる', future: '独立して、小さな会社の経営を手伝っている' } }),
+    row('interview', 'パートナー', '', { rel: 'family', date: dayKey(addDays(now, -45)), insight: '「人の話を聞いているときがいちばん楽しそう」は意外だった。自分では説明する側だと思っていた', values: ['家族', '好奇心', 'つながり'], answers: {
+      strength: '最後まで投げ出さないところ。子どもにも同じように接してくれる', alive: '誰かの相談に乗って、一緒に考えているとき', value: '家族との約束。あと、ちゃんと説明すること', thanks: '仕事に復帰するとき、毎朝の送りを全部引き受けてくれた', grow: '疲れているのに「大丈夫」と言うところ', future: '若い人の相談に乗っていそう' } }),
+    row('interview', '大学時代の友人', '', { rel: 'friend', date: dayKey(addDays(now, -38)), insight: '「面白がる力」と言われた。好奇心は昔から変わっていないらしい', values: ['好奇心', '冒険'], answers: {
+      strength: 'なんでも面白がる力', alive: '旅先で、知らない店に入っていくとき', value: '筋を通すこと', thanks: '転職のとき、夜中まで話を聞いてくれた', grow: '', future: '何か新しいことを始めていそう' } }),
+    row('circle', '毎朝30分の英語', '', { ring: 'influence', action: '6時に起きて、オーバーラッピングを1本' }),
+    row('circle', '子どもの話を最後まで聞く', '', { ring: 'influence', action: '夕食のときはスマホを別の部屋に置く' }),
+    row('circle', '健康診断の再検査を受ける', '', { ring: 'influence', action: '' }),
+    row('circle', '会社の業績・方針', '', { ring: 'concern' }),
+    row('circle', '景気と金利の先行き', '', { ring: 'concern' }),
+    row('circle', '親の体調', '', { ring: 'concern' }),
+    row('circle', 'AI で仕事がどう変わるか', '', { ring: 'concern' }),
+    row('eulogy', '', '', {
+      funeral: {
+        family: '忙しくても、家族との約束は必ず守る人でした。子どもたちの「やってみたい」を、いつも一番に面白がってくれました',
+        friend: 'いつも何かに夢中で、会うたびに新しい話を聞かせてくれた。困ったときに、黙って話を聞いてくれる友人でした',
+        work: '若い人の挑戦を、最後まで信じて任せてくれる人でした。彼のおかげで、今の自分があるという人がたくさんいます',
+        community: '',
+      },
+      epitaph: '人の挑戦を、いちばん近くで応援した人',
+      gap: '家族の言葉は書けたのに、いまは平日ほとんど子どもと話せていない。地域の人のスピーチは何も浮かばなかった',
+    }),
+    row('role', 'パートナー', '', { ideal: 'いちばんの相談相手で、お互いの挑戦を応援し合う', goal: '月に1回、ふたりだけで食事に行く' }),
+    row('role', '親', '', { ideal: '子どもが何でも話せる、いちばんの味方でいる', goal: '毎週土曜の朝は子どもと公園に行く' }),
+    row('role', '仕事での役割', '', { ideal: 'メンバーの挑戦を任せて、待って、支えるリーダー', goal: 'メンバー全員と隔週で1on1を続ける' }),
+    row('role', '子ども（親との関係）', '', { ideal: '両親が安心して暮らせるよう、近況をこまめに知っておく', goal: '' }),
+    row('role', '自分自身（刃を研ぐ）', '', { ideal: '学び続け、健康で、機嫌よくいる', goal: '' }),
+    row('sharpen', '', '', { body: '週3回のウォーキング、23時には寝る', mind: '月2冊の読書と、毎朝の英語', spirit: '日曜の夜に1週間をふりかえる', social: '月1回は友人と会う' }),
+    ...[['締め切り直前の資料づくり', 1], ['子どもの急な発熱の対応', 1], ['毎朝の英語', 2], ['週末の家族の時間', 2], ['メンバーとの1on1', 2], ['ウォーキング', 2], ['定例会議の半分', 3], ['すぐ返さなくてよいメール', 3], ['寝る前の動画', 4], ['なんとなくのネットサーフィン', 4]]
+      .map(([t, q]) => row('matrix', t, '', { q })),
+    row('share', '', '', { now: { 1: 35, 2: 15, 3: 30, 4: 20 }, ideal: { 1: 25, 2: 40, 3: 20, 4: 15 }, note: '寝る前の動画をやめて、その30分を読書と英語に。定例会議は半分に減らせないか提案する' }),
+    row('mission', '', '私は、家族・誠実・好奇心・健康・貢献を大切にし、学び続けて人の挑戦を面白がれる人であり続ける。\n自分の経験と知恵で、関わる人の挑戦を後押しする。\n迷ったときは、10年後の自分が誇れるほうを選ぶ。',
+      { be: '学び続けて、人の挑戦を面白がれる人', do: '自分の経験と知恵で、関わる人の挑戦を後押しする', base: '10年後の自分が誇れるほう' }),
+    row('mission_v', `${Y - 1}-12-30`, '家族を大切にし、仕事で成果を出し、健康でいる。', {}, { created_at: `${Y - 1}-12-30T03:00:00.000Z` }),
   ]
 }
