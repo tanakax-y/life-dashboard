@@ -142,7 +142,7 @@ class Remote {
     return { actions, logs, dailyItems, dailyValues, items, memos }
   }
   async health(fromDate) {
-    return fetchAll(() => sb.from('health_metrics_daily').select('day,metric,value,unit,source').gte('day', dayKey(fromDate)).order('day'))
+    return fetchAll(() => sb.from('health_metrics_daily').select('day,metric,value,unit,source,updated_at').gte('day', dayKey(fromDate)).order('day'))
   }
   async upsertHealth(rows) {
     const { error } = await sb.from('health_metrics_daily').upsert(rows.map(r => ({ ...r, user_id: this.userId, updated_at: nowIso() })), { onConflict: 'user_id,day,metric' }); if (error) throw error

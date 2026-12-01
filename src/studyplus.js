@@ -69,10 +69,10 @@ async function loadWindow() {
   const d = new Date(); d.setDate(d.getDate() - WINDOW_DAYS)
   const from = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
   try {
-    const cols = 'date,start_time,duration_sec,material_code,material_title'
+    const cols = 'date,start_time,duration_sec,material_code,material_title,imported_at'
     const rs = b.demo ? (await demoRecords()).filter(r => r.date >= from)
       : await fetchAll(() => sb.from('ld_studyplus_records').select(cols).gte('date', from).order('date').order('record_id'))
-    win.recs = rs.map(r => ({ date: r.date, start_time: r.start_time, duration_sec: Number(r.duration_sec) || 0, material_code: r.material_code, material_title: r.material_title }))
+    win.recs = rs.map(r => ({ date: r.date, start_time: r.start_time, duration_sec: Number(r.duration_sec) || 0, material_code: r.material_code, material_title: r.material_title, imported_at: r.imported_at || null }))
   } catch (e) { console.error(e); win.error = e.message || String(e); win.recs = [] }
   win.loading = false; ping()
 }
