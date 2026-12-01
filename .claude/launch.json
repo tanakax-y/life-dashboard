@@ -12,6 +12,12 @@
       "runtimeExecutable": "powershell",
       "runtimeArgs": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "D:/OneDrive/Project/LifeDashboard/server.ps1"],
       "port": 5179
+    },
+    {
+      "name": "diary-matrix",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "D:/OneDrive/Project/LifeDashboard/.claude/worktrees/diary-matrix/server.ps1", "-Port", "5182"],
+      "port": 5182
     }
   ]
 }
