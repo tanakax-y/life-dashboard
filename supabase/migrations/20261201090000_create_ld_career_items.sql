@@ -1,4 +1,4 @@
--- 未適用（ユーザーの了承を得てから Supabase プロジェクト aowozgaddvxfrmxvhdms に適用する）。記録用の写し。
+-- 適用済み（2026-12-01, Supabase プロジェクト aowozgaddvxfrmxvhdms）。記録用の写し。
 -- LifeDashboard「キャリア」: ワークシートの答え・質問票の回答・キャリア資産・行動計画・変えたいこと・セカンドキャリアの案を1つの表に。
 -- 職歴（ld_career）・スキル（ld_skills）・Will/Can/Must と棚卸の問い（ld_profile.settings）は、これまでの場所のまま使う
 create table public.ld_career_items (
