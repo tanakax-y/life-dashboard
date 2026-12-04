@@ -1,0 +1,214 @@
+// 日記：タテ＝日（1/1〜12/31）、ヨコ＝年のマトリックス。過去の今日、どこで何をしていたか
+// 場所は写真の位置情報・Google タイムラインから取り込んだ「日別の居場所」。マスを押すとその日のメモを書ける
+import { html, useState, useEffect, useMemo, useRef, useLayoutEffect, pad, WD, todayKey, keyToDate, dayKey, ageInYear, cls, groupBy, isEnter } from '../lib.js'
+import { useStore } from '../store.js'
+import { Card, PageHead, Empty, Modal, Tabs, useLocal } from '../ui.js'
+import { Icon } from '../icons.js'
+import { tripTitle } from '../derived.js'
+import { tripPeriod } from './travel.js'
+import { useDiary, saveMemo, shortPlace, shortRoute, dayKind, tripsByDay } from '../diary.js'
+import { DiaryImport } from './diary-import.js'
+
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+const ROW = 34, MH = 26 // 行の高さ（まだ描いていない月の高さに使う。styles.css の .dx と同じ）
+const isLeap = y => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
+const validDay = (y, md) => md !== '02-29' || isLeap(y)
+const KINDS = [['far', '遠出（自宅から30km超・旅）'], ['abroad', '海外'], ['near', '近場・自宅'], ['photo', '写真だけ（場所なし）']]
+// 月日を1日ずらす（うるう年の 2/29 も通る）
+const shiftMd = (md, n) => { const d = new Date(2024, +md.slice(0, 2) - 1, +md.slice(3, 5) + n); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}` }
+const mdText = md => `${+md.slice(0, 2)}月${+md.slice(3, 5)}日`
+const wdOf = k => WD[keyToDate(k).getDay()]
+const ageText = (birthday, y) => { const a = ageInYear(birthday, y); return a != null && a >= 0 ? `${a}歳` : '' }
+
+// そのマスの中身（場所・旅・出来事・メモ・LifeLog のメモ）
+function dayInfo(ctx, k) {
+  const r = ctx.days?.get(k), trips = ctx.trips.get(k), events = ctx.events[k], notes = ctx.notes?.get(k)
+  const kind = dayKind(r, trips)
+  const label = r?.place ? shortPlace(r.place) : trips ? shortPlace(trips[0].places?.[0]?.name || tripTitle(trips[0])) : r?.photos ? `📷 ${r.photos}` : ''
+  return { r, trips, events, notes, kind, label, memo: r?.memo || '', any: !!(r?.place || r?.photos || r?.memo || trips || events || notes) }
+}
+
+export function Diary({ sub }) {
+  const s = useStore()
+  const d = useDiary()
+  const today = todayKey()
+  const [open, setOpen] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(sub || '') && sub <= today ? sub : null))
+  const [imp, setImp] = useState(false)
+  const [order, setOrder] = useLocal('diary.order', 'desc')
+  const [md, setMd] = useState(today.slice(5))
+  const trips = useMemo(() => tripsByDay(s.ld_trips), [s.ld_trips])
+  const events = useMemo(() => groupBy(s.ld_events.filter(e => e.date && e.date <= today), e => e.date), [s.ld_events, today])
+  const ctx = { days: d.days, notes: d.notes, trips, events, birthday: s.profile.birthday, today }
+  const nowY = +today.slice(0, 4)
+  // 列にする年：記録（場所・メモ・旅）のいちばん古い年から今年まで
+  const first = useMemo(() => {
+    let f = nowY
+    if (d.days) for (const k of d.days.keys()) f = Math.min(f, +k.slice(0, 4))
+    for (const k of trips.keys()) f = Math.min(f, +k.slice(0, 4))
+    return Math.max(f === nowY ? nowY - 9 : f, nowY - 80)
+  }, [d.days, trips, nowY])
+  const years = useMemo(() => { const ys = []; for (let y = nowY; y >= first; y--) ys.push(y); return order === 'asc' ? ys.reverse() : ys }, [first, nowY, order])
+  const placed = useMemo(() => { let n = 0; if (d.days) for (const r of d.days.values()) if (r.place) n++; return n }, [d.days])
+  const memos = useMemo(() => { let n = 0; if (d.days) for (const r of d.days.values()) if (r.memo) n++; return n }, [d.days])
+
+  return html`<div class="page">
+    <${PageHead} title="日記" sub="タテが日、ヨコが年。過去の今日、どこで何をしていたかを並べて見る"
+      right=${html`<button class="btn soft" onClick=${() => setImp(true)}><${Icon} name="refresh" size="16" /> 場所を取り込む</button>
+        <button class="btn" onClick=${() => setOpen(today)}><${Icon} name="edit" size="16" /> 今日のメモ</button>`} />
+    ${d.error && html`<div class="card errbox"><b>日記を読み込めませんでした</b><p>${d.error}</p></div>`}
+    ${!d.days && !d.error && html`<div class="loading">読み込み中…</div>`}
+    ${d.days && !placed && html`<div class="card setup"><div><b>写真・タイムラインの場所がまだ入っていません</b>
+      <p class="sub">写真の位置情報と Google タイムラインから作った「日別の居場所」の表（.xlsx / .csv）を取り込むと、各マスに場所が入ります。メモはいつでも書けます</p></div>
+      <button class="btn" onClick=${() => setImp(true)}>表を取り込む</button></div>`}
+    ${d.days && html`
+      <${OnThisDay} ctx=${ctx} md=${md} setMd=${setMd} first=${first} onOpen=${setOpen} />
+      <${Matrix} ctx=${ctx} years=${years} order=${order} setOrder=${setOrder} onOpen=${setOpen} onPickMd=${setMd}
+        stat=${`場所 ${placed.toLocaleString()}日・メモ ${memos.toLocaleString()}日`} />`}
+    ${open && d.days && html`<${DayModal} date=${open} ctx=${ctx} onGo=${setOpen} onClose=${() => setOpen(null)} />`}
+    ${imp && html`<${DiaryImport} onClose=${() => setImp(false)} />`}
+  </div>`
+}
+
+/* ---------- 過去の今日（同じ月日を年ごとに） ---------- */
+function OnThisDay({ ctx, md, setMd, first, onOpen }) {
+  const [all, setAll] = useState(false)
+  const nowY = +ctx.today.slice(0, 4), isToday = md === ctx.today.slice(5)
+  const items = []
+  for (let y = nowY; y >= first; y--) {
+    if (!validDay(y, md)) continue
+    const k = `${y}-${md}`
+    if (k > ctx.today) continue
+    const x = dayInfo(ctx, k)
+    if (x.any || k === ctx.today) items.push({ y, k, ...x })
+  }
+  const LIMIT = matchMedia('(max-width: 900px)').matches ? 3 : 6, shown = all ? items : items.slice(0, LIMIT)
+  return html`<${Card} title=${isToday ? `過去の今日（${mdText(md)}）` : `過去の${mdText(md)}`} sub="同じ日付のその年に、どこにいて何をしていたか"
+    right=${html`<button class="icon-btn" aria-label="前の日" onClick=${() => setMd(shiftMd(md, -1))}><${Icon} name="chevl" /></button>
+      ${!isToday && html`<button class="btn ghost small" onClick=${() => setMd(ctx.today.slice(5))}>今日</button>`}
+      <button class="icon-btn" aria-label="次の日" onClick=${() => setMd(shiftMd(md, 1))}><${Icon} name="chev" /></button>`}>
+    ${items.length ? html`<div class="dx-otd">${shown.map(x => html`<button class=${cls('dx-oc', 'k-' + (x.kind || 'none'), x.k === ctx.today && 'now')} onClick=${() => onOpen(x.k)}>
+        <span class="dx-oc-h"><b>${x.y}年</b>${wdOf(x.k)}曜${ageText(ctx.birthday, x.y) && html`<span>${ageText(ctx.birthday, x.y)}</span>`}${x.k === ctx.today && html`<span class="pill">今日</span>`}</span>
+        ${x.r?.place ? html`<span class="dx-oc-p" title=${x.r.route || x.r.place}>${shortRoute(x.r.route) || shortPlace(x.r.place)}</span>`
+          : x.label ? html`<span class="dx-oc-p">${x.label}</span>` : html`<span class="dx-oc-p muted">場所の記録なし</span>`}
+        ${x.memo ? html`<span class="dx-oc-m">${x.memo}</span>` : x.k === ctx.today && html`<span class="dx-oc-m muted">押すと今日のメモを書けます</span>`}
+        ${x.trips && html`<span class="dx-oc-x">✈ ${x.trips.map(tripTitle).join('、')}</span>`}
+        ${x.events && html`<span class="dx-oc-x">★ ${x.events.map(e => e.title).join('、')}</span>`}
+        ${x.notes && html`<span class="dx-oc-x">LifeLog のメモ ${x.notes.length}件</span>`}
+      </button>`)}</div>
+      ${items.length > LIMIT && html`<div style="margin-top:10px"><button class="link" onClick=${() => setAll(!all)}>${all ? '閉じる' : `ほかの年も見る（あと${items.length - LIMIT}年）`}</button></div>`}`
+      : html`<${Empty} icon="📔" title="この日の記録はまだありません" />`}
+  </${Card}>`
+}
+
+/* ---------- マトリックス（月ごとに、見えそうになったら描く） ---------- */
+function Matrix({ ctx, years, order, setOrder, onOpen, onPickMd, stat }) {
+  const wrap = useRef(null)
+  const todayMd = ctx.today.slice(5), curM = +todayMd.slice(0, 2), nowY = +ctx.today.slice(0, 4)
+  const scrollToEl = (el, smooth, above = 0) => {
+    const w = wrap.current; if (!w || !el) return
+    const head = w.querySelector('thead')?.offsetHeight || 0
+    const top = el.getBoundingClientRect().top - w.getBoundingClientRect().top + w.scrollTop - head - above
+    w.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' })
+  }
+  const toToday = smooth => scrollToEl(wrap.current?.querySelector(`tr[data-md="${todayMd}"]`), smooth, ROW * 3)
+  // 開いたときは今日の行を見せる（左端は今年）
+  useLayoutEffect(() => { toToday(false) }, [])
+  useEffect(() => { if (wrap.current) wrap.current.scrollLeft = order === 'asc' ? wrap.current.scrollWidth : 0 }, [order])
+  const onClick = e => {
+    const td = e.target.closest('td[data-d]'); if (td) return onOpen(td.dataset.d)
+    const th = e.target.closest('tr[data-md] > th'); if (th) onPickMd(th.parentElement.dataset.md)
+  }
+  return html`<${Card} title="日記マトリックス" sub=${`マスを押すとメモを書けます・${stat}`}
+    right=${html`<${Tabs} small tabs=${[['desc', '新しい年から'], ['asc', '古い年から']]} value=${order} onChange=${setOrder} />`}>
+    <div class="dx-bar">
+      <div class="chips">${MONTH_DAYS.map((_, i) => html`<button class=${cls('chip', i + 1 === curM && 'on')} onClick=${() => scrollToEl(wrap.current?.querySelector(`tbody[data-m="${i + 1}"]`), true)}>${i + 1}月</button>`)}
+        <button class="btn ghost small" onClick=${() => toToday(true)}>今日へ</button></div>
+      <div class="dx-legend">${KINDS.map(([k, l]) => html`<span><i class=${cls('dx-sw', 'k-' + k)}></i>${l}</span>`)}
+        <span><i class="dx-sw dot m"></i>メモあり</span><span><i class="dx-sw dot e"></i>出来事</span></div>
+    </div>
+    <div class="dx-wrap" ref=${wrap} onClick=${onClick}>
+      <table class="dx">
+        <thead><tr><th class="dx-d" title="日付を押すと、上の「過去の今日」がその日に変わります">日付</th>${years.map(y => html`<th class=${cls(y === nowY && 'now')}>${y}<small>${ageText(ctx.birthday, y) || ' '}</small></th>`)}</tr></thead>
+        ${MONTH_DAYS.map((_, i) => html`<${MonthBody} key=${i} m=${i + 1} years=${years} ctx=${ctx} root=${wrap} eager=${Math.abs(i + 1 - curM) <= 1} rank=${Math.abs(i + 1 - curM)} />`)}
+      </table>
+    </div>
+  </${Card}>`
+}
+
+// 今月とその前後は最初に描く。ほかの月は、見えそうになったとき（IntersectionObserver）か、手が空いたときに1か月ずつ描く
+const idle = (f, ms) => { const t = setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 1000 }) : f()), ms); return () => clearTimeout(t) }
+function MonthBody({ m, years, ctx, root, eager, rank }) {
+  const ref = useRef(null)
+  const [on, setOn] = useState(eager)
+  useEffect(() => {
+    if (on) return
+    const stop = idle(() => setOn(true), 600 + rank * 250)
+    if (!ref.current || typeof IntersectionObserver === 'undefined') return stop
+    const io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) { setOn(true); io.disconnect() } }, { root: root.current, rootMargin: '500px 0px' })
+    io.observe(ref.current)
+    return () => { stop(); io.disconnect() }
+  }, [on])
+  const n = MONTH_DAYS[m - 1], todayMd = ctx.today.slice(5)
+  if (!on) return html`<tbody ref=${ref} data-m=${m} class="dx-ph"><tr style=${{ height: `${MH + n * ROW}px` }}><th class="dx-d">${m}月</th><td colspan=${years.length}></td></tr></tbody>`
+  const rows = []
+  for (let dd = 1; dd <= n; dd++) {
+    const md = `${pad(m)}-${pad(dd)}`
+    rows.push(html`<tr data-md=${md} class=${cls(md === todayMd && 'today')}><th class="dx-d" title="この日の「過去の今日」を見る">${m}/${dd}</th>${years.map(y => cell(ctx, y, md))}</tr>`)
+  }
+  return html`<tbody ref=${ref} data-m=${m}><tr class="dx-mh"><th class="dx-d">${m}月</th><td colspan=${years.length}></td></tr>${rows}</tbody>`
+}
+
+function cell(ctx, y, md) {
+  if (!validDay(y, md)) return html`<td class="na"></td>`
+  const k = `${y}-${md}`
+  if (k > ctx.today) return html`<td class="fut"></td>`
+  const x = dayInfo(ctx, k)
+  const tip = [`${y}/${+md.slice(0, 2)}/${+md.slice(3, 5)}(${wdOf(k)})`, x.r?.route || x.r?.place, x.trips && '✈ ' + x.trips.map(tripTitle).join('、'),
+    x.events && '★ ' + x.events.map(e => e.title).join('、'), x.memo && '✎ ' + x.memo.slice(0, 120)].filter(Boolean).join('\n')
+  return html`<td data-d=${k} class=${cls(x.kind && 'k-' + x.kind, k === ctx.today && 'td-today')} title=${tip}>${x.label ? html`<span class="dx-p">${x.label}</span>` : x.memo ? html`<span class="dx-p dx-mt">${x.memo}</span>` : ''}${(x.memo || x.events) && html`<i class=${cls('dx-dot', x.memo ? 'm' : 'e')}></i>`}</td>`
+}
+
+/* ---------- その日：場所の詳しい記録・旅・出来事・LifeLog のメモと、自分のメモ ---------- */
+function DayModal({ date, ctx, onGo, onClose }) {
+  const x = dayInfo(ctx, date), r = x.r
+  const [text, setText] = useState(x.memo)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { setText(ctx.days?.get(date)?.memo || '') }, [date])
+  const dirty = text.replace(/\s+$/, '') !== x.memo
+  const save = async () => { if (!dirty) return true; setBusy(true); const ok = await saveMemo(date, text); setBusy(false); return ok }
+  const goTo = async k => { if (!k || k > ctx.today) return; if (await save()) onGo(k) }
+  const close = () => { if (dirty && !confirm('書きかけのメモを保存せずに閉じますか？')) return; onClose() }
+  // Esc キーはダイアログを開いたときの関数を呼ぶので、いつも最新の close を通す
+  const closeRef = useRef(close); closeRef.current = close
+  const y = +date.slice(0, 4), md = date.slice(5)
+  const yearKey = n => { const yy = y + n, m2 = validDay(yy, md) ? md : '02-28'; return `${yy}-${m2}` }
+  const prevDay = dayKey(new Date(y, +md.slice(0, 2) - 1, +md.slice(3, 5) - 1)), nextDay = dayKey(new Date(y, +md.slice(0, 2) - 1, +md.slice(3, 5) + 1))
+  const age = ageText(ctx.birthday, y)
+  const facts = r && [['自宅・職場', r.home_work], ['移動', r.transport], ['最遠', r.far_place ? `${shortPlace(r.far_place)}${r.far_km != null ? `（${Math.round(r.far_km).toLocaleString()}km）` : ''}` : r.far_km >= 1 ? `自宅から${Math.round(r.far_km).toLocaleString()}km` : ''],
+    ['写真', r.photos ? `${r.photos}枚` : ''], ['根拠', r.source]].filter(f => f[1])
+  return html`<${Modal} title=${`${y}年${mdText(md)}（${wdOf(date)}）${age ? '・' + age : ''}`} onClose=${() => closeRef.current()} footer=${html`
+    ${date === ctx.today ? html`<span class="pill">今日</span>` : ''}
+    <span style="flex:1"></span>
+    <button class="btn ghost" onClick=${close}>閉じる</button>
+    <button class="btn" disabled=${!dirty || busy} onClick=${async () => { if (await save()) onClose() }}>${busy ? '保存中…' : '保存'}</button>`}>
+    <div class="dx-nav">
+      <button class="btn ghost small" onClick=${() => goTo(yearKey(-1))}>‹ 1年前</button>
+      <button class="btn ghost small" onClick=${() => goTo(prevDay)}>‹ 前の日</button>
+      <button class="btn ghost small" disabled=${nextDay > ctx.today} onClick=${() => goTo(nextDay)}>次の日 ›</button>
+      <button class="btn ghost small" disabled=${yearKey(1) > ctx.today} onClick=${() => goTo(yearKey(1))}>1年後 ›</button>
+    </div>
+    <div class=${cls('dx-info', x.kind && 'k-' + x.kind)}>
+      ${r?.place ? html`<div class="dx-pl"><b>${r.place}</b></div>
+        ${r.route && r.route !== r.place && html`<p class="small dx-route">${r.route}</p>`}`
+        : html`<p class="muted small">${r?.photos ? `写真が${r.photos}枚ありますが、場所の情報はありません` : 'この日の場所の記録はありません'}</p>`}
+      ${facts?.length > 0 && html`<dl class="dx-facts">${facts.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>`}
+    </div>
+    ${x.trips && html`<div class="dx-x">${x.trips.map(t => html`<p>✈ <a class="link" href="#/past/travel">${tripTitle(t)}</a> <span class="muted small">${tripPeriod(t)}</span></p>`)}</div>`}
+    ${x.events && html`<div class="dx-x">${x.events.map(e => html`<p>★ ${e.title}${e.note ? html` <span class="muted small">${e.note}</span>` : ''}</p>`)}</div>`}
+    ${x.notes && html`<div class="dx-ll"><h4>LifeLog のメモ</h4>${x.notes.map(n => html`<p><span class="muted small">${new Date(n.created_at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}</span> ${n.content}</p>`)}</div>`}
+    <div class="field" style="margin-top:14px"><label for="dx-memo">自分のメモ</label>
+      <textarea id="dx-memo" rows="6" value=${text} onInput=${e => setText(e.target.value)} placeholder="この日のこと（誰と・何をした・思ったこと。写真を見て思い出したことを書き足しても）"
+        onKeyDown=${async e => { if (isEnter(e) && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (await save()) onClose() } }}></textarea>
+      <span class="muted small">Ctrl + Enter でも保存できます。場所の記録（取り込み）を取り込み直しても、メモは消えません</span></div>
+  </${Modal}>`
+}
