@@ -86,6 +86,16 @@ TABLES.push('ld_world_events')
 ORDER.ld_world_events = 'start_date'
 HAS_UPDATED.add('ld_world_events')
 
+// キャリア（ワークシートの答え・質問票の回答・キャリア資産・行動計画・変えたいこと・セカンドキャリアの案）。kind で種類を分け、中身は data に
+TABLES.push('ld_career_items')
+ORDER.ld_career_items = 'position'
+HAS_UPDATED.add('ld_career_items')
+
+// 価値観ワーク（夢・目標 → 価値観ワーク。7つの習慣などの手法で価値観を棚卸する）。kind で種類を分ける
+TABLES.push('ld_value_work')
+ORDER.ld_value_work = 'position'
+HAS_UPDATED.add('ld_value_work')
+
 // Supabase は1回で最大1000行なので、ページを分けて全部取る
 async function fetchAll(make) {
   const out = []
@@ -137,7 +147,7 @@ class Remote {
     return { actions, logs, dailyItems, dailyValues, items, memos }
   }
   async health(fromDate) {
-    return fetchAll(() => sb.from('health_metrics_daily').select('day,metric,value,unit,source').gte('day', dayKey(fromDate)).order('day'))
+    return fetchAll(() => sb.from('health_metrics_daily').select('day,metric,value,unit,source,updated_at').gte('day', dayKey(fromDate)).order('day'))
   }
   async upsertHealth(rows) {
     const { error } = await sb.from('health_metrics_daily').upsert(rows.map(r => ({ ...r, user_id: this.userId, updated_at: nowIso() })), { onConflict: 'user_id,day,metric' }); if (error) throw error

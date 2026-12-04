@@ -15,7 +15,9 @@ import { Money } from './pages/money.js'
 import { Risk } from './pages/risk.js'
 import { LogPage } from './pages/log.js'
 import { Learn } from './pages/learn.js'
+import { Career } from './pages/career.js'
 import { Settings } from './pages/settings.js'
+import { useNotices, Bell, NoticePanel, pageMarks } from './notify.js'
 
 export const PAGES = [
   { id: 'home', label: 'ホーム', icon: 'home', C: Home, group: 'いま' },
@@ -26,6 +28,7 @@ export const PAGES = [
   { id: 'vision', label: '夢・目標', icon: 'star', C: Vision, group: '自分' },
   { id: 'library', label: '本・心得・名言', icon: 'book', C: Library, group: '自分' },
   { id: 'learn', label: '学び', icon: 'cap', C: Learn, group: '自分' },
+  { id: 'career', label: 'キャリア', icon: 'briefcase', C: Career, group: '自分' },
   { id: 'money', label: 'お金・CF', icon: 'money', C: Money, group: 'ツイン' },
   { id: 'risk', label: 'リスク・DD', icon: 'shield', C: Risk, group: 'ツイン' },
   { id: 'log', label: 'ログ分析', icon: 'pulse', C: LogPage, group: 'ツイン' },
@@ -45,6 +48,12 @@ function Shell({ session, demo }) {
   const { page, sub } = useRoute()
   const [more, setMore] = useState(false)
   useEffect(() => setMore(false), [page, sub])
+  // お知らせ（更新あり・更新漏れ・もうすぐ）
+  const nt = useNotices(page)
+  const [ntOpen, setNtOpen] = useState(false)
+  const marks = pageMarks(nt.list)
+  const ntWarn = nt.list.some(n => n.kind === 'stale')
+  const mark = id => marks[id] && html`<i class=${cls('nav-dot', marks[id].warn && 'warn')} title=${marks[id].warn ? '更新漏れがあります' : '更新があります'}>${marks[id].n}</i>`
   const P = PAGES.find(p => p.id === page)
   const lifelogUrl = s.profile.settings?.lifelogUrl || 'https://tanakax-y.github.io/task-board/'
   const signOut = () => { if (demo) { localStorage.removeItem('ld:demo'); location.reload() } else sb.auth.signOut() }
@@ -61,9 +70,9 @@ function Shell({ session, demo }) {
   for (const p of PAGES) { const g = groups.find(x => x.name === p.group); if (g) g.items.push(p); else groups.push({ name: p.group, items: [p] }) }
   return html`<div class="shell">
     <aside class="side">
-      <a class="brand" href="#/home"><img src="icon.svg" alt="" /><span>LifeDashboard</span></a>
+      <div class="brand-row"><a class="brand" href="#/home"><img src="icon.svg" alt="" /><span>LifeDashboard</span></a><${Bell} n=${nt.list.length} warn=${ntWarn} onClick=${() => setNtOpen(!ntOpen)} /></div>
       <nav>${groups.map(g => html`<div class="nav-g">${g.name && html`<div class="nav-h">${g.name}</div>`}
-        ${g.items.map(p => html`<a href=${'#/' + p.id} class=${cls('nav-i', p.id === page && 'on')}><${Icon} name=${p.icon} /><span>${p.label}</span></a>`)}</div>`)}</nav>
+        ${g.items.map(p => html`<a href=${'#/' + p.id} class=${cls('nav-i', p.id === page && 'on')}><${Icon} name=${p.icon} /><span>${p.label}</span>${mark(p.id)}</a>`)}</div>`)}</nav>
       <div class="side-f">
         <a class="nav-i" href=${lifelogUrl} target="_blank" rel="noopener"><${Icon} name="external" /><span>LifeLog を開く</span></a>
         <div class="who">${demo ? html`<span class="pill demo">デモモード</span>` : html`<span class="muted" title=${session?.user?.email}>${s.profile.display_name || 'ログイン中'}</span>`}
@@ -79,13 +88,15 @@ function Shell({ session, demo }) {
     </main>
     <nav class="tabbar">
       ${MOBILE.map(id => { const p = PAGES.find(x => x.id === id); return html`<a href=${'#/' + id} class=${id === page ? 'on' : ''}><${Icon} name=${p.icon} /><span>${p.label.replace(/・.*/, '')}</span></a>` })}
-      <button class=${!MOBILE.includes(page) ? 'on' : ''} onClick=${() => setMore(true)}><${Icon} name="menu" /><span>その他</span></button>
+      <button class=${cls('tab-bell', ntOpen && 'on')} onClick=${() => setNtOpen(!ntOpen)} aria-label=${`お知らせ${nt.list.length ? ` ${nt.list.length}件` : ''}`}><${Bell} n=${nt.list.length} warn=${ntWarn} /><span>お知らせ</span></button>
+      <button class=${!MOBILE.includes(page) ? 'on' : ''} onClick=${() => setMore(true)}><${Icon} name="menu" /><span>その他</span>${Object.keys(marks).some(id => !MOBILE.includes(id)) && html`<i class="tab-dot"></i>`}</button>
     </nav>
     ${more && html`<div class="overlay" onClick=${() => setMore(false)}><div class="sheet" onClick=${e => e.stopPropagation()}>
-      ${PAGES.map(p => html`<a href=${'#/' + p.id} class=${cls('nav-i', p.id === page && 'on')} onClick=${() => setMore(false)}><${Icon} name=${p.icon} /><span>${p.label}</span></a>`)}
+      ${PAGES.map(p => html`<a href=${'#/' + p.id} class=${cls('nav-i', p.id === page && 'on')} onClick=${() => setMore(false)}><${Icon} name=${p.icon} /><span>${p.label}</span>${mark(p.id)}</a>`)}
       <a class="nav-i" href=${lifelogUrl} target="_blank" rel="noopener"><${Icon} name="external" /><span>LifeLog を開く</span></a>
       <button class="nav-i" onClick=${signOut}><${Icon} name="logout" /><span>${demo ? 'デモを終了' : 'ログアウト'}</span></button>
     </div></div>`}
+    ${ntOpen && html`<${NoticePanel} list=${nt.list} uid=${nt.uid} onClose=${() => setNtOpen(false)} />`}
     <${Toast} t=${s.toast} />
   </div>`
 }

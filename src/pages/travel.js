@@ -79,11 +79,15 @@ export function Travel({ s, onTrip }) {
       <${Stat} label="いつか行きたい" value=${`${trips.filter(t => t.status === 'wish').length}か所`} onClick=${() => setFilter('wish')} />
     </div>
     <section class="card map-card">
-      <header class="card-h"><div><h3>${mapTab === 'world' ? '世界地図' : '都道府県マップ'}</h3><p class="sub">${mapTab === 'world' ? '国の濃さは行った回数。点は行き先（クリックで一覧を絞り込み）。＋ボタンか Ctrl＋ホイールで拡大' : `行った都道府県 ${visitedP.length} / 47。濃さは行った回数`}</p></div>
-        <div class="card-r"><${Tabs} small tabs=${[['world', '世界'], ['japan', '日本']]} value=${mapTab} onChange=${k => { setMapTab(k); setFocus(null) }} /></div></header>
+      <header class="card-h"><div><h3>${MAP_TITLE[mapTab] || MAP_TITLE.world}</h3><p class="sub">${mapTab === 'world' ? '国の濃さは行った回数。点は行き先（クリックで一覧を絞り込み）。ホイールで拡大・縮小、左右にドラッグで地図をスライド'
+          : mapTab === 'globe' ? '国の濃さは行った回数。ドラッグで地球儀を回す・ホイールで拡大・縮小。点は行き先（クリックで一覧を絞り込み）'
+          : `行った都道府県 ${visitedP.length} / 47。濃さは行った回数`}</p></div>
+        <div class="card-r"><${Tabs} small tabs=${[['world', '世界'], ['globe', '地球儀'], ['japan', '日本']]} value=${mapTab} onChange=${k => { setMapTab(k); setFocus(null) }} /></div></header>
       <div class="card-b">
-        ${mapTab === 'world' ? html`<${WorldMap} idx=${idx} focus=${focus} onFocus=${setFocus} />` : html`<${JapanMap} idx=${idx} focus=${focus} onFocus=${setFocus} />`}
-        <${MapLegend} world=${mapTab === 'world'} />
+        ${mapTab === 'japan' ? html`<${JapanMap} idx=${idx} focus=${focus} onFocus=${setFocus} />`
+          : mapTab === 'globe' ? html`<${GlobeMap} idx=${idx} focus=${focus} onFocus=${setFocus} />`
+          : html`<${WorldMap} idx=${idx} focus=${focus} onFocus=${setFocus} />`}
+        <${MapLegend} world=${mapTab !== 'japan'} />
       </div>
     </section>
     <div class="toolbar">
@@ -96,6 +100,7 @@ export function Travel({ s, onTrip }) {
     ${!shown.length ? html`<${Empty} icon="🔎" text="条件に合う旅はありません" />` : html`<${TripList} trips=${shown} onTrip=${onTrip} />`}`
 }
 
+const MAP_TITLE = { world: '世界地図', globe: '地球儀', japan: '都道府県マップ' }
 function MapLegend({ world }) {
   return html`<div class="legend map-legend">
     <span><i class="lv1"></i>1回</span><span><i class="lv2"></i>2〜3回</span><span><i class="lv3"></i>4回以上</span>
@@ -118,56 +123,130 @@ function useLoad(loader) {
   return [st.data, st.err, () => setSt(o => ({ ...o, err: null, n: o.n + 1 }))]
 }
 
+// ドラッグ（地図を動かす・回す）。少しでも動いたらクリック扱いにしない
+function useDrag(onMove) {
+  const drag = useRef(null)
+  const down = (e, start) => {
+    if (e.button !== 0) return
+    drag.current = { sx: e.clientX, sy: e.clientY, start, moved: false }
+    const move = ev => { const d = drag.current; if (!d) return; if (Math.abs(ev.clientX - d.sx) + Math.abs(ev.clientY - d.sy) > 4) d.moved = true; if (d.moved) onMove(ev.clientX - d.sx, ev.clientY - d.sy, d.start) }
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); setTimeout(() => { drag.current = null }, 0) }
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up)
+  }
+  const click = f => () => { if (!drag.current?.moved) f() }
+  return [down, click]
+}
+// ホイールで拡大縮小。いちばん引いた状態で下に回したときだけ、ページのスクロールに回す
+function useWheel(svgRef, zoomed, onZoom) {
+  useEffect(() => {
+    const el = svgRef.current; if (!el) return
+    const f = e => { if (!e.ctrlKey && !zoomed && e.deltaY > 0) return; e.preventDefault(); onZoom(e.deltaY < 0 ? 1.25 : 1 / 1.25, e) }
+    el.addEventListener('wheel', f, { passive: false })
+    return () => el.removeEventListener('wheel', f)
+  })
+}
+const normLng = x => ((x + 180) % 360 + 360) % 360 - 180
+
+function CountryPaths({ countries, idx, focus, onFocus, hover, click, upp }) {
+  return countries.map(c => {
+    if (!c.d) return null
+    const list = c.a2 ? idx.country[c.a2] : null, best = idx.best(list), on = focus?.type === 'country' && focus.code === c.a2
+    return html`<path d=${c.d} class=${cls('ct', 'lv' + level(idx.doneCount(list)), best === 'plan' && 'plan', best === 'wish' && 'wish', on && 'on')} style=${{ strokeWidth: (on ? 1.8 : 0.6) * upp }}
+      onMouseMove=${hover(c.name, list || [])} onClick=${click(() => c.a2 && list && onFocus({ type: 'country', code: c.a2, label: c.name }))} />`
+  })
+}
+function Markers({ markers, focus, onFocus, hover, click, upp }) {
+  return markers.map(m => html`<circle cx=${m.xy[0]} cy=${m.xy[1]} r=${(m.status === 'wish' ? 4 : 4.5) * upp} class=${cls('mk', m.status, focus?.type === 'place' && focus.code === m.key && 'on')} style=${{ strokeWidth: (m.status === 'wish' ? 2 : 1.5) * upp }}
+    onMouseMove=${hover(`📍 ${m.name}`, m.trips)} onClick=${click(() => onFocus({ type: 'place', code: m.key, label: m.name }))} />`)
+}
+// 印を置く場所（[経度, 緯度]）。座標のない行き先は国の中心に
+const markerLngLat = (geo, m) => (m.lat != null && m.lng != null ? [Number(m.lng), Number(m.lat)] : geo.centroid[m.country] || null)
+const MapError = ({ err, retry }) => html`<div class="map-msg"><p>地図を読み込めませんでした（${err}）</p><button class="btn soft" onClick=${retry}>もう一度</button></div>`
+
+// 平面の世界地図：ホイールで拡大縮小、左右のドラッグで地球を回すように横にスライド（どこまでも続く）、拡大中は上下にも動かせる
 function WorldMap({ idx, focus, onFocus }) {
   const [geo, err, retry] = useLoad(loadWorld)
   const [ref, width] = useWidth(800)
   const [view, setView] = useState(null)
+  const [lng0, setLng0] = useLocal('travel.lng0', 0)
   const [tip, setTip] = useState(null)
-  const svgRef = useRef(null), drag = useRef(null)
+  const svgRef = useRef(null)
   const W = geo?.W || 960, H = geo?.H || 480
   const v = view || { x: 0, y: 0, w: W, h: H }
   const k = W / v.w, upp = v.w / Math.max(1, width) // 1px あたりの地図の単位
   const fit = n => { const w = clamp(n.w, W / 16, W), h = w * H / W; return { w, h, x: clamp(n.x, 0, W - w), y: clamp(n.y, 0, H - h) } }
   const zoomAt = (f, cx = v.x + v.w / 2, cy = v.y + v.h / 2) => { const w = clamp(v.w / f, W / 16, W); const n = fit({ w, x: cx - (cx - v.x) * (w / v.w), y: cy - (cy - v.y) * ((w * H / W) / v.h) }); setView(n.w >= W ? null : n) }
   const toMap = e => { const r = svgRef.current.getBoundingClientRect(); return { x: v.x + (e.clientX - r.left) / r.width * v.w, y: v.y + (e.clientY - r.top) / r.height * v.h } }
-  // ホイールで拡大縮小。全体表示のときは Ctrl＋ホイール（トラックパッドのピンチ）だけにして、ページのスクロールを邪魔しない
-  useEffect(() => {
-    const el = svgRef.current; if (!el) return
-    const f = e => { if (!e.ctrlKey && k <= 1.001) return; e.preventDefault(); const p = toMap(e); zoomAt(e.deltaY < 0 ? 1.3 : 1 / 1.3, p.x, p.y) }
-    el.addEventListener('wheel', f, { passive: false })
-    return () => el.removeEventListener('wheel', f)
+  useWheel(svgRef, k > 1.001, (f, e) => { const p = toMap(e); zoomAt(f, p.x, p.y) })
+  // 左右に動かした分だけ経度を回す（赤道で 1 単位 ≒ 360/952 度）。上下は拡大中だけ動かす
+  const [down, click] = useDrag((dx, dy, s) => {
+    const r = svgRef.current.getBoundingClientRect()
+    setLng0(Math.round(normLng(s.lng0 + dx / r.width * s.v.w * 360 / (W - 8)) * 10) / 10)
+    if (s.view) setView(fit({ ...s.v, y: s.v.y - dy / r.height * s.v.h }))
   })
-  const down = e => {
-    if (k <= 1.001 || e.button !== 0) return
-    drag.current = { sx: e.clientX, sy: e.clientY, v, moved: false }
-    const move = ev => { const d = drag.current; if (!d) return; const r = svgRef.current.getBoundingClientRect(); const dx = (ev.clientX - d.sx) / r.width * d.v.w, dy = (ev.clientY - d.sy) / r.height * d.v.h; if (Math.abs(ev.clientX - d.sx) + Math.abs(ev.clientY - d.sy) > 4) d.moved = true; setView(fit({ ...d.v, x: d.v.x - dx, y: d.v.y - dy })) }
-    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); setTimeout(() => { drag.current = null }, 0) }
-    addEventListener('pointermove', move); addEventListener('pointerup', up)
-  }
-  const click = f => () => { if (!drag.current?.moved) f() }
   const hover = (title, trips) => e => { const r = ref.current.getBoundingClientRect(); setTip({ x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, title, trips }) }
+  const g = useMemo(() => geo && geo.flatAt(lng0), [geo, lng0])
   const markers = useMemo(() => {
-    if (!geo) return []
-    return Object.values(idx.place).map(m => ({ ...m, xy: m.lat != null && m.lng != null ? geo.project(Number(m.lng), Number(m.lat)) : geo.centroid[m.country] })).filter(m => m.xy)
+    if (!g) return []
+    return Object.values(idx.place).map(m => { const ll = markerLngLat(geo, m); return { ...m, xy: ll && g.project(ll[0], ll[1]) } }).filter(m => m.xy)
       .sort((a, b) => RANK[a.status] - RANK[b.status])
-  }, [geo, idx])
+  }, [g, idx])
   return html`<div class="map-wrap" ref=${ref} onMouseLeave=${() => setTip(null)}>
-    ${err ? html`<div class="map-msg"><p>地図を読み込めませんでした（${err}）</p><button class="btn soft" onClick=${retry}>もう一度</button></div>`
-    : !geo ? html`<div class="map-msg loading small">世界地図を読み込み中…</div>` : html`
-    <svg ref=${svgRef} class=${cls('map world', k > 1.001 && 'zoomed')} viewBox=${`${v.x} ${v.y} ${v.w} ${v.h}`} role="img" aria-label="旅の世界地図" onPointerDown=${down}>
-      <path class="grat" d=${geo.graticule} style=${{ strokeWidth: 0.6 * upp }} />
-      ${geo.countries.map(c => {
-        const list = c.a2 ? idx.country[c.a2] : null, best = idx.best(list)
-        return html`<path d=${c.d} class=${cls('ct', 'lv' + level(idx.doneCount(list)), best === 'plan' && 'plan', best === 'wish' && 'wish', focus?.type === 'country' && focus.code === c.a2 && 'on')} style=${{ strokeWidth: (focus?.type === 'country' && focus.code === c.a2 ? 1.8 : 0.6) * upp }}
-          onMouseMove=${hover(c.name, list || [])} onClick=${click(() => c.a2 && list && onFocus({ type: 'country', code: c.a2, label: c.name }))} />`
-      })}
-      ${markers.map(m => html`<circle cx=${m.xy[0]} cy=${m.xy[1]} r=${(m.status === 'wish' ? 4 : 4.5) * upp} class=${cls('mk', m.status, focus?.type === 'place' && focus.code === m.key && 'on')} style=${{ strokeWidth: (m.status === 'wish' ? 2 : 1.5) * upp }}
-        onMouseMove=${hover(`📍 ${m.name}`, m.trips)} onClick=${click(() => onFocus({ type: 'place', code: m.key, label: m.name }))} />`)}
+    ${err ? html`<${MapError} err=${err} retry=${retry} />`
+    : !g ? html`<div class="map-msg loading small">世界地図を読み込み中…</div>` : html`
+    <svg ref=${svgRef} class=${cls('map world', k > 1.001 && 'zoomed')} viewBox=${`${v.x} ${v.y} ${v.w} ${v.h}`} role="img" aria-label="旅の世界地図" onPointerDown=${e => down(e, { v, view, lng0 })}>
+      <path class="grat" d=${g.graticule} style=${{ strokeWidth: 0.6 * upp }} />
+      <${CountryPaths} countries=${g.countries} idx=${idx} focus=${focus} onFocus=${onFocus} hover=${hover} click=${click} upp=${upp} />
+      <${Markers} markers=${markers} focus=${focus} onFocus=${onFocus} hover=${hover} click=${click} upp=${upp} />
     </svg>
     <div class="map-ctl">
-      <button type="button" onClick=${() => zoomAt(1.6)} aria-label="拡大">＋</button>
-      <button type="button" onClick=${() => zoomAt(1 / 1.6)} aria-label="縮小" disabled=${k <= 1.001}>−</button>
-      <button type="button" onClick=${() => setView(null)} aria-label="全体を表示" disabled=${k <= 1.001}>⟲</button>
+      <button type="button" onClick=${() => zoomAt(1.6)} aria-label="拡大" title="拡大">＋</button>
+      <button type="button" onClick=${() => zoomAt(1 / 1.6)} aria-label="縮小" title="縮小" disabled=${k <= 1.001}>−</button>
+      <button type="button" onClick=${() => { setView(null); setLng0(0) }} aria-label="もとに戻す" title="もとに戻す" disabled=${k <= 1.001 && !lng0}>⟲</button>
+    </div>
+    <${MapTip} tip=${tip} />`}
+  </div>`
+}
+
+// 地球儀：ドラッグで回す、ホイールで拡大縮小。はじめは日本が正面
+const GLOBE_HOME = [-138, -30]
+function GlobeMap({ idx, focus, onFocus }) {
+  const [geo, err, retry] = useLoad(loadWorld)
+  const [ref, width] = useWidth(800)
+  const [rot, setRot] = useState(GLOBE_HOME)
+  const [k, setK] = useState(1)
+  const [tip, setTip] = useState(null)
+  const svgRef = useRef(null)
+  const W = geo?.W || 960, H = geo?.H || 480
+  const upp = W / Math.max(1, width)
+  const zoom = f => setK(z => clamp(z * f, 1, 12))
+  useWheel(svgRef, k > 1.001, f => zoom(f))
+  // 動かした長さ ÷ 半径 ＝ 回す角度。指の下の場所がだいたい指についてくる
+  const [down, click] = useDrag((dx, dy, s) => {
+    const r = svgRef.current.getBoundingClientRect(), u = W / r.width, deg = 180 / Math.PI / (geo.R * s.k)
+    setRot([normLng(s.rot[0] + dx * u * deg), clamp(s.rot[1] - dy * u * deg, -90, 90)])
+  })
+  const hover = (title, trips) => e => { const r = ref.current.getBoundingClientRect(); setTip({ x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, title, trips }) }
+  const g = useMemo(() => geo && geo.globeAt(rot, k), [geo, rot[0], rot[1], k])
+  const markers = useMemo(() => {
+    if (!g) return []
+    return Object.values(idx.place).map(m => { const ll = markerLngLat(geo, m); return { ...m, xy: ll && g.visible(ll[0], ll[1]) ? g.project(ll[0], ll[1]) : null } }).filter(m => m.xy)
+      .sort((a, b) => RANK[a.status] - RANK[b.status])
+  }, [g, idx])
+  const home = k <= 1.001 && rot[0] === GLOBE_HOME[0] && rot[1] === GLOBE_HOME[1]
+  return html`<div class="map-wrap" ref=${ref} onMouseLeave=${() => setTip(null)}>
+    ${err ? html`<${MapError} err=${err} retry=${retry} />`
+    : !g ? html`<div class="map-msg loading small">地球儀を読み込み中…</div>` : html`
+    <svg ref=${svgRef} class=${cls('map globe', k > 1.001 && 'zoomed')} viewBox=${`0 0 ${W} ${H}`} role="img" aria-label="旅の地球儀" onPointerDown=${e => down(e, { rot, k })}>
+      <path class="ocean" d=${g.sphere} style=${{ strokeWidth: upp }} />
+      <path class="grat" d=${g.graticule} style=${{ strokeWidth: 0.6 * upp }} />
+      <${CountryPaths} countries=${g.countries} idx=${idx} focus=${focus} onFocus=${onFocus} hover=${hover} click=${click} upp=${upp} />
+      <${Markers} markers=${markers} focus=${focus} onFocus=${onFocus} hover=${hover} click=${click} upp=${upp} />
+    </svg>
+    <div class="map-ctl">
+      <button type="button" onClick=${() => zoom(1.6)} aria-label="拡大" title="拡大">＋</button>
+      <button type="button" onClick=${() => zoom(1 / 1.6)} aria-label="縮小" title="縮小" disabled=${k <= 1.001}>−</button>
+      <button type="button" onClick=${() => { setRot(GLOBE_HOME); setK(1) }} aria-label="日本を正面に戻す" title="日本を正面に戻す" disabled=${home}>⟲</button>
     </div>
     <${MapTip} tip=${tip} />`}
   </div>`
