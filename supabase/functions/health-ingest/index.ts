@@ -44,8 +44,11 @@ Deno.serve(async req => {
   const now = new Date().toISOString()
   const push = (day: unknown, metric: unknown, value: unknown, source: unknown = 'ios') => {
     const d = String(day ?? '').slice(0, 10), m = String(metric ?? '').trim().toLowerCase()
-    const raw = String(value ?? '').replace(/,/g, '').trim(), v = raw === '' ? NaN : Number(raw)
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !/^[a-z0-9_]{1,40}$/.test(m) || !isFinite(v)) { bad.push(`${d}/${m}`); return }
+    // ショートカットは「4,878 歩」「28.9%」「[81.4]」のように単位や記号つきで送ってくることがあるので、最初の数字を取り出す
+    const one = Array.isArray(value) ? value[0] : value
+    const raw = String(one ?? '').replace(/,/g, '').trim()
+    const hit = raw.match(/-?\d+(\.\d+)?(e-?\d+)?/i), v = hit ? Number(hit[0]) : NaN
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !/^[a-z0-9_]{1,40}$/.test(m) || !isFinite(v)) { bad.push(`${d}/${m}=${raw.slice(0, 30)}`); return }
     byKey.set(`${d}|${m}`, { user_id: tok.user_id, day: d, metric: m, value: v, unit: UNITS[m] ?? '', source: String(source || 'ios').slice(0, 40), updated_at: now })
   }
   if (Array.isArray(body)) for (const r of body) push(r?.day ?? r?.date, r?.metric, r?.value, r?.source)

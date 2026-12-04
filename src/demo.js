@@ -308,6 +308,11 @@ function demoHealth(R) {
     out.push({ day, metric: 'resting_hr', value: Math.round(58 + R() * 8), unit: 'bpm', source: 'demo' })
     if (d % 2 === 0) out.push({ day, metric: 'weight_kg', value: Math.round(w * 10) / 10, unit: 'kg', source: 'demo' })
     out.push({ day, metric: 'active_kcal', value: Math.round(250 + R() * 350), unit: 'kcal', source: 'demo' })
+    out.push({ day, metric: 'heart_rate', value: Math.round(72 + R() * 10), unit: 'bpm', source: 'demo' })
+    out.push({ day, metric: 'walking_speed_kmh', value: Math.round((4.5 + R() * 0.8) * 10) / 10, unit: 'km/h', source: 'demo' })
+    // 歩行両脚支持時間は 0〜1 で届く形（表示で % に直るかの確認）
+    out.push({ day, metric: 'double_support_pct', value: Math.round((0.27 + R() * 0.04) * 1000) / 1000, unit: '%', source: 'demo' })
+    if (d % 2 === 0) out.push({ day, metric: 'body_fat_pct', value: Math.round((26 + R()) * 10) / 10, unit: '%', source: 'demo' })
     // 食事（あすけん がヘルスケアに書き込んだ形）。つけ忘れの日もある
     if (d <= 90 && R() > 0.15) {
       const p = 60 + R() * 35, f = 50 + R() * 35, c = 220 + R() * 110
