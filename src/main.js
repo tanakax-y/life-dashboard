@@ -14,6 +14,7 @@ import { Library } from './pages/library.js'
 import { Money } from './pages/money.js'
 import { Risk } from './pages/risk.js'
 import { LogPage } from './pages/log.js'
+import { Health } from './pages/health.js'
 import { Learn } from './pages/learn.js'
 import { Career } from './pages/career.js'
 import { Settings } from './pages/settings.js'
@@ -32,6 +33,7 @@ export const PAGES = [
   { id: 'money', label: 'お金・CF', icon: 'money', C: Money, group: 'ツイン' },
   { id: 'risk', label: 'リスク・DD', icon: 'shield', C: Risk, group: 'ツイン' },
   { id: 'log', label: 'ログ分析', icon: 'pulse', C: LogPage, group: 'ツイン' },
+  { id: 'health', label: '健康', icon: 'heart', C: Health, group: 'ツイン' },
   { id: 'settings', label: '設定', icon: 'gear', C: Settings, group: '' },
 ]
 const MOBILE = ['home', 'future', 'money', 'log']

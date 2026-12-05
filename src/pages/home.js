@@ -171,7 +171,7 @@ function WeekCard({ s, sum, health, L, learn, E, exercise }) {
       ${merged(L, learn, 'growth', '自己投資（学び）', () => go('learn'))}
       ${tile('family', '家族')}
       ${merged(E, exercise, 'health', '運動・健康', () => go('log'))}
-      <${Stat} label="平均睡眠（7日）" value=${sl ? `${round(sl.h, 1)}h` : '—'} sub=${sl ? sl.src : 'データなし'} onClick=${() => go('log')} />
+      <${Stat} label="平均睡眠（7日）" value=${sl ? `${round(sl.h, 1)}h` : '—'} sub=${sl ? sl.src : 'データなし'} onClick=${() => go('health')} />
       <${Stat} label="習慣の達成率" value=${hr[hr.length - 1] != null ? pct(hr[hr.length - 1]) : '—'} sub=${`先週 ${hr[hr.length - 2] != null ? pct(hr[hr.length - 2]) : '—'}`} spark=${html`<${Spark} values=${hr.map(v => (v == null ? null : v * 100))} color="var(--s3)" />`} onClick=${() => go('log', 'habit')} />
       <${Stat} label="完了したタスク" value=${`${done[done.length - 1]}件`} sub=${`未完了 ${sum.open.length}件${sum.overdue.length ? `・期限切れ ${sum.overdue.length}` : ''}`} spark=${html`<${Spark} values=${done} color="var(--s2)" />`} onClick=${() => go('log', 'task')} />
       <${Stat} label="今週のメモ" value=${`${sum.memos.filter(m => m.created_at >= addDays(new Date(), -7).toISOString()).length}件`} sub=${sum.memos[0] ? `最新：${sum.memos[0].content.slice(0, 18)}${sum.memos[0].content.length > 18 ? '…' : ''}` : ''} onClick=${() => go('log', 'memo')} />
