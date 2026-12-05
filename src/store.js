@@ -142,6 +142,7 @@ class Remote {
   // LifeLog（tb_）のデータは読むだけ
   async lifelog(fromDate) {
     const from = fromDate.toISOString(), fromK = dayKey(fromDate)
+    const columnsP = fetchAll(() => sb.from('tb_columns').select('id,title,position').order('position')).catch(() => [])
     const [actions, logs, dailyItems, dailyValues, items, memos, smokes] = await Promise.all([
       fetchAll(() => sb.from('tb_actions').select('*').order('position')),
       fetchAll(() => sb.from('tb_logs').select('id,action_id,started_at,ended_at').gte('started_at', from).order('started_at')),
@@ -152,7 +153,9 @@ class Remote {
       // たばこの本数（LifeLog が 2026-12-05 から記録。1本＝1行）。古い LifeLog にはないので、読めなくても止めない
       fetchAll(() => sb.from('tb_smokes').select('id,at').gte('at', from).order('at')).catch(() => []),
     ])
-    return { actions, logs, dailyItems, dailyValues, items, memos, smokes }
+    // タスクボードの列の名前（本棚・名言・欲しいもの・学ぶもの をダッシュボードにつなぐ。links.js）
+    const columns = await columnsP
+    return { actions, logs, dailyItems, dailyValues, items, memos, smokes, columns }
   }
   // 取り込み元ごとの「最後のデータ」と件数（設定 → データ連携）
   async sourceStatus(x) {
@@ -205,6 +208,11 @@ class Local {
       const { buildDemo } = await import('./demo.js'); const fresh = buildDemo()
       for (const t of TABLES) if (!(t in d)) d[t] = fresh[t] || []
       if (d.lifelog && !d.lifelog.smokes) d.lifelog.smokes = fresh.lifelog.smokes || []
+      localStorage.setItem(DEMO_KEY, JSON.stringify(d))
+    }
+    if (d.lifelog && !d.lifelog.columns) {
+      const { demoBoard } = await import('./demo.js'); const b = demoBoard()
+      d.lifelog.columns = b.columns; d.lifelog.items = [...(d.lifelog.items || []), ...b.items]
       localStorage.setItem(DEMO_KEY, JSON.stringify(d))
     }
     return d

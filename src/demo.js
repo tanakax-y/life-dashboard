@@ -199,6 +199,7 @@ export function buildFinDemo(d) {
       if (R() < 0.12) I('Amazon', '買い物', Math.round(rnd(10, 60)) * 100, 'AMAZON.CO.JP', 'gmail')
       if (R() < 0.05) I('DAISO', '消耗品', Math.round(rnd(2, 10)) * 110, '100円ショップ')
       if (R() < 0.08) I('他', '未分類', Math.round(rnd(5, 30)) * 100, '')
+      if (R() < 0.3) I('タバコ', 'タバコ', 600, 'コンビニ')
     }
   }
   // それより前の2年：Excel から取り込んだ月合計の形
@@ -303,7 +304,21 @@ function demoLifelog(R) {
     for (let i = 0; i < n; i++) { const t = addDays(today, -d); t.setHours(8 + Math.floor(R() * 14), Math.floor(R() * 60)); if (t < new Date()) smokes.push({ id: uuid(), at: t.toISOString() }) }
   }
   smokes.sort((x, y) => (x.at < y.at ? -1 : 1))
-  return { actions, logs, dailyItems, dailyValues, items, memos, smokes }
+  const { columns, items: colItems } = demoBoard(today)
+  return { actions, logs, dailyItems, dailyValues, items: [...items, ...colItems], memos, smokes, columns }
+}
+// LifeLog のタスクボードの列（本棚・名言・欲しいもの・学ぶもの）。ダッシュボードの本棚・言葉・やりたいこと・学びにつながる
+export function demoBoard(today = startOfDay(new Date())) {
+  const C = (title, position) => ({ id: uuid(), title, position })
+  const cols = { todo: C('TODO', 1), books: C('📕本棚', 2), words: C('心構え・名言・', 3), wants: C('欲しいもの', 4), learn: C('🔍学ぶもの・調べるもの・', 5) }
+  const I = (col, content, d) => ({ id: uuid(), content, done: false, done_at: null, created_at: addDays(today, -d).toISOString(), due: null, category_id: null, column_id: cols[col].id })
+  const items = [
+    I('books', 'サピエンス全史 2026/10/3', 60), I('books', '具体と抽象', 20), I('books', 'イシューからはじめよ', 8),
+    I('words', '迷ったら、10年後の自分が誇れるほうを選ぶ', 30), I('words', '小さく始めて、毎日続ける', 12),
+    I('wants', 'ノイズキャンセリングのヘッドホン', 25), I('wants', '電動アシスト自転車', 5),
+    I('learn', 'RAG と検索の仕組み', 15), I('learn', 'TOEIC のパート7の解き方', 9), I('learn', '統計の検定の考え方', 3),
+  ]
+  return { columns: Object.values(cols), items }
 }
 function demoHealth(R) {
   const out = []; const today = startOfDay(new Date())

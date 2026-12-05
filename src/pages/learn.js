@@ -10,6 +10,7 @@ import { KINDS, STATUS, SUBJECT_COLORS, PRESET_SUBJECTS, PRESET_KEYWORDS, monthO
 import { ImportModal } from './learn-import.js'
 import { StudyplusTab } from './learn-studyplus.js'
 import { useStudyplus } from '../studyplus.js'
+import { llColumn } from '../links.js'
 
 const TABS = [['map', 'ロードマップ'], ['daily', '毎日の記録'], ['studyplus', 'Studyplus'], ['scores', 'スコア・資格'], ['subjects', 'テーマと連携']]
 const NOMAP = {}
@@ -285,6 +286,16 @@ function Scores({ s, setEdit }) {
 }
 
 /* ================= テーマと LifeLog の対応づけ ================= */
+// LifeLog のタスクボード「🔍学ぶもの・調べるもの」（つなぎ 4）：読むだけ。テーマのキーワードに合えば、そのテーマを添える
+function LifelogLearn({ ll, subjects }) {
+  const items = llColumn(ll, 'learn').filter(i => !i.done)
+  if (!items.length) return null
+  const name = id => subjects.find(x => x.id === id)
+  return html`<${Card} title="LifeLog の「学ぶもの・調べるもの」" sub="LifeLog のタスクボードにある、これから学びたいこと・調べたいことです（LifeLog 側は変えません）。テーマのキーワードに合うものは、そのテーマを添えています">
+    <div class="tags">${items.map(i => { const sb = name(guessSubject(i.content, subjects)); return html`<span class="ll-learn">${i.content}${sb && html` <${Pill} color=${sb.color}>${sb.name}<//>`}</span>` })}</div>
+  <//>`
+}
+
 function Subjects({ s, subjects, map, setEdit }) {
   const all = s.ld_learn_subjects
   const count = id => s.ld_learn_entries.filter(e => e.subject_id === id).length
@@ -301,7 +312,8 @@ function Subjects({ s, subjects, map, setEdit }) {
     <option value="" selected=${!cur}>自動（${g ? name(g) : 'なし'}）</option>
     ${subjects.map(sb => html`<option value=${sb.id} selected=${cur === sb.id}>${sb.name}</option>`)}
     <option value="none" selected=${cur === 'none'}>対象外</option></select>` }
-  return html`<div class="grid g-2">
+  return html`<${LifelogLearn} ll=${ll} subjects=${subjects} />
+  <div class="grid g-2">
     <${Card} title="テーマ（ロードマップの列）" sub="左から順に並びます。キーワードに合う LifeLog の項目は自動でこのテーマの実績になります"
       right=${html`<button class="btn small soft" onClick=${() => setEdit({ type: 'subject', value: {} })}><${Icon} name="plus" size="14" /> 追加</button>`}>
       ${!all.length ? html`<${Empty} icon="🎓" text="まだテーマがありません" action=${html`<button class="btn" onClick=${() => addPresets(s)}>Excel と同じ列で始める（${PRESET_SUBJECTS.join('・')}）</button>`} />` : html`

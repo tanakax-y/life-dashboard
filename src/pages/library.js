@@ -1,10 +1,12 @@
 // 本・心得・名言：読みたい本／読書記録、自分の心得、名言集
-import { html, useState, useMemo, todayKey, fmtDate, cls, groupBy } from '../lib.js'
-import { useStore, api } from '../store.js'
+import { html, useState, useMemo, todayKey, fmtDate, cls, groupBy, hours } from '../lib.js'
+import { useStore, api, useLifelog } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, Stars, useLocal, go, QuickAdd, InlineText } from '../ui.js'
 import { Icon } from '../icons.js'
 import { Columns, Meter } from '../charts.js'
 import { QUOTES, QUOTE_CATS, quoteOfDay } from '../quotes.js'
+import { useSpMaterials } from '../studyplus.js'
+import { isbnDigits, toIsbn13, toIsbn10, spBooks, spOfBook, READING_DAYS, llColumn, bookOfLifelog, cleanTitle } from '../links.js'
 
 export function Library({ sub }) {
   const s = useStore()
@@ -23,6 +25,8 @@ function Books({ s }) {
   const [st, setSt] = useLocal('lib.bookSt', 'doing')
   const [edit, setEdit] = useState(null)
   const books = s.ld_list_items.filter(i => i.list === 'book')
+  const sp = useSpMaterials()
+  const spList = useMemo(() => (sp.list ? spBooks(sp.list, books) : null), [sp.list, s.ld_list_items])
   const y = new Date().getFullYear()
   const readY = books.filter(b => b.status === 'done' && (b.done_at || '').startsWith(String(y)))
   const goal = Number(s.profile.settings?.bookGoal) || 24
@@ -48,6 +52,8 @@ function Books({ s }) {
       <//>
       <${Card} class="span2" title="月ごとの読了数"><${Columns} data=${months} height=${150} integer yFmt=${v => v} tipFmt=${d => html`<b>${d.label}</b><div>${d.value}冊</div>${readY.filter(b => Number(b.done_at.slice(5, 7)) === d.x + 1).map(b => html`<div class="muted">・${b.title}</div>`)}`} /><//>
     </div>
+    <${SpShelf} list=${spList} error=${sp.error} />
+    <${LifelogShelf} s=${s} books=${books} onAdd=${setEdit} />
     <div class="toolbar">
       <${Tabs} small tabs=${[['doing', `読書中 ${counts.doing}`], ['todo', `読みたい ${counts.todo}`], ['done', `読了 ${counts.done}`], ['all', 'すべて']]} value=${st} onChange=${setSt} />
       <span style="flex:1"></span><button class="btn" onClick=${() => setEdit({ status: st === 'all' ? 'todo' : st, priority: 2 })}><${Icon} name="plus" size="15" /> 本を追加</button>
@@ -84,6 +90,7 @@ function Books({ s }) {
         <b>${b.title}</b><small class="muted">${b.subtitle}${b.category && `・${b.category}`}</small>
         ${b.status === 'done' && html`<div class="bk-r"><${Stars} value=${b.rating} onChange=${r => api.update('ld_list_items', b.id, { rating: r })} /><small class="muted">${b.done_at ? fmtDate(b.done_at) : ''}</small></div>`}
         ${b.note && html`<p class="small bk-n">${b.note}</p>`}
+        <${SpLine} m=${spOfBook(b, spList)} />
         <div class="bk-a" onClick=${e => e.stopPropagation()}>
           ${actions(b)}
           ${b.priority === 1 && b.status === 'todo' && html`<${Pill}>優先<//>`}
@@ -92,6 +99,72 @@ function Books({ s }) {
       </div>
     </div>`)}</div>`}
     ${edit && html`<${BookModal} value=${edit} onClose=${() => setEdit(null)} />`}`
+}
+
+// ---- Studyplus の書籍（つなぎ 1）：教材コード ASIN… ＝ ISBN-10 で本棚の本とつなぐ ----
+const md = k => (k ? `${Number(k.slice(5, 7))}/${Number(k.slice(8, 10))}` : '')
+const ymd = k => (k ? `${k.slice(0, 4)}/${md(k)}` : '')
+const spText = m => `${hours(m.minutes)}${m.pages ? `・${Math.round(m.pages).toLocaleString()}ページ` : ''}・${m.days}日・${ymd(m.first_date)}〜${m.first_date === m.last_date ? '' : ymd(m.last_date)}`
+function SpLine({ m }) {
+  if (!m) return null
+  return html`<small class="muted bk-sp" title="Studyplus の記録">📊 ${spText(m)}${m.book?.status === 'doing' && !m.reading ? '・記録が止まっています' : ''}</small>`
+}
+// 本棚に入れる：表紙・著者は openBD から。読了は Studyplus の最後の記録の日を読み終えた日にする
+async function addSpBooks(ms, status) {
+  const meta = await openbdMeta(ms.map(m => m.isbn13).filter(Boolean))
+  await api.addMany('ld_list_items', ms.map(m => {
+    const x = meta.get(m.isbn13) || {}
+    return { list: 'book', title: String(m.material_title || '').normalize('NFKC'), subtitle: x.author || '', category: '', status, priority: 2, done_at: status === 'done' ? m.last_date : null, note: '', data: { isbn: m.isbn13, thumb: x.thumb || '', sp: m.material_key } }
+  }))
+}
+function SpShelf({ list, error }) {
+  const [open, setOpen] = useLocal('lib.spOpen', true)
+  const [more, setMore] = useState(false)
+  const [busy, setBusy] = useState('')
+  if (error) return html`<p class="neg small">Studyplus の記録を読めませんでした：${error}</p>`
+  if (!list?.length) return null
+  const reading = list.filter(m => m.reading && !m.book)
+  // 記録が止まった本：本棚にない本と、本棚では「読書中」のままの本（読了の候補。決めるのは自分）
+  const stopped = list.filter(m => !m.reading && (!m.book || m.book.status === 'doing'))
+  const inShelf = list.filter(m => m.book).length
+  const run = async (key, f) => { setBusy(key); try { await f() } finally { setBusy('') } }
+  const finish = m => (m.book ? api.update('ld_list_items', m.book.id, { status: 'done', done_at: m.last_date }) : run(m.material_key, () => addSpBooks([m], 'done')))
+  const row = (m, act) => html`<li class="sp-bk">
+    <div class="cover xs"><${Cover} srcs=${coverUrls(m.isbn13)} title=${m.material_title} key=${m.isbn13} /></div>
+    <div class="sp-bk-b"><b>${String(m.material_title).normalize('NFKC')}</b><small class="muted">${spText(m)}（${m.idle === 0 ? '今日' : `${m.idle}日前`}）${m.book ? '・本棚では読書中' : ''}</small></div>
+    <div class="sp-bk-a">${act}</div></li>`
+  const shown = more ? stopped : stopped.slice(0, 6)
+  const newStopped = stopped.filter(m => !m.book)
+  return html`<${Card} title="Studyplus の本" sub=${`Studyplus に記録した書籍 ${list.length}冊（本棚に入っているのは ${inShelf}冊）。本棚に入れると、本のカードに読書時間・ページ・読んだ期間が出ます`}
+    right=${html`<button class="btn small ghost" onClick=${() => setOpen(!open)}>${open ? 'たたむ' : 'ひらく'}</button>`}>
+    ${open && html`
+      ${reading.length > 0 && html`<h4 class="sub-h">読書中（最後の記録から${READING_DAYS}日以内）</h4>
+        <ul class="sp-bks">${reading.map(m => row(m, html`<button class="btn small soft" disabled=${!!busy} onClick=${() => run(m.material_key, () => addSpBooks([m], 'doing'))}>${busy === m.material_key ? '…' : '本棚に入れる'}</button>`))}</ul>`}
+      ${stopped.length > 0 && html`<h4 class="sub-h">記録が止まった本（読了の候補）${stopped.length}冊</h4>
+        <p class="hint">最後の記録から${READING_DAYS}日以上たった本です。読み終えたものは「読了」にしてください（読み終えた日は最後の記録の日）。</p>
+        <ul class="sp-bks">${shown.map(m => row(m, html`<button class="btn small soft" disabled=${!!busy} onClick=${() => finish(m)}>${busy === m.material_key ? '…' : '読了にする'}</button>`))}</ul>
+        <div class="row-end">
+          ${stopped.length > 6 && html`<button class="link small" onClick=${() => setMore(!more)}>${more ? '少なく表示' : `ほか ${stopped.length - 6}冊も見る`}</button>`}
+          <span style="flex:1"></span>
+          ${newStopped.length > 1 && html`<button class="btn small ghost" disabled=${!!busy} onClick=${() => { if (confirm(`本棚にない ${newStopped.length}冊を「読了」で本棚に入れます。読み終えた日は、それぞれ Studyplus の最後の記録の日にします。`)) run('all', () => addSpBooks(newStopped, 'done')) }}>${busy === 'all' ? '入れています…' : `本棚にない${newStopped.length}冊をまとめて読了で入れる`}</button>`}
+        </div>`}
+      ${!reading.length && !stopped.length && html`<p class="muted small">Studyplus の本は、すべて本棚に入っています。</p>`}`}
+  <//>`
+}
+// ---- LifeLog の「📕本棚」の列（つなぎ 2）：書名で本棚の本と照らし、まだない本は候補に ----
+function LifelogShelf({ s, books, onAdd }) {
+  const ll = useLifelog()
+  const skip = new Set(s.profile.settings?.linkSkip || [])
+  const todo = llColumn(ll, 'books').filter(i => !skip.has('ll:' + i.id) && !bookOfLifelog(i, books))
+  if (!todo.length) return null
+  return html`<${Card} title="LifeLog の本棚から" sub="LifeLog のタスクボード「📕本棚」にあって、まだこの本棚にない本です（LifeLog 側は変えません）">
+    <ul class="sp-bks">${todo.map(i => html`<li class="sp-bk">
+      <div class="sp-bk-b"><b>${cleanTitle(i.content)}</b><small class="muted">LifeLog に ${fmtDate(i.created_at.slice(0, 10))} 追加${i.done ? '・完了' : ''}</small></div>
+      <div class="sp-bk-a">
+        <button class="btn small soft" onClick=${() => onAdd({ title: cleanTitle(i.content), status: i.done ? 'done' : 'todo', priority: 2, data: { lifelog: i.id } })}>本棚に入れる</button>
+        <button class="link small" onClick=${() => api.setting('linkSkip', [...skip, 'll:' + i.id])}>入れない</button>
+      </div></li>`)}</ul>
+  <//>`
 }
 
 // ---- 並べ替え ----
@@ -113,24 +186,6 @@ const BOOK_SORTS = [
 // ---- 書誌検索・表紙・Amazon リンク ----
 // 検索は国立国会図書館サーチ（キー不要・日本語の本に強い）を主に、見つからなければ Google Books。
 // 表紙は openBD（ISBN から）→ Google Books の画像。Amazon は ISBN-10 の商品ページ、なければ書名検索。
-const isbnDigits = s => String(s || '').replace(/[^0-9Xx]/g, '').toUpperCase()
-function toIsbn13(s) {
-  const d = isbnDigits(s)
-  if (d.length === 13) return d
-  if (d.length !== 10) return ''
-  const b = '978' + d.slice(0, 9)
-  const sum = [...b].reduce((a, c, i) => a + Number(c) * (i % 2 ? 3 : 1), 0)
-  return b + ((10 - (sum % 10)) % 10)
-}
-function toIsbn10(s) {
-  const d = isbnDigits(s)
-  if (d.length === 10) return d
-  if (d.length !== 13 || !d.startsWith('978')) return ''
-  const b = d.slice(3, 12)
-  const sum = [...b].reduce((a, c, i) => a + Number(c) * (10 - i), 0)
-  const c = (11 - (sum % 11)) % 11
-  return b + (c === 10 ? 'X' : c)
-}
 // openBD（版元提供、新しめの本）→ Google Books（ISBN 指定の表紙）の順に試す
 export const coverUrls = isbn => { const i = toIsbn13(isbn); return i ? [`https://cover.openbd.jp/${i}.jpg`, `https://books.google.com/books/content?vid=ISBN${i}&printsec=frontcover&img=1&zoom=1`] : [] }
 export const bookCovers = b => [b.data?.thumb, ...coverUrls(b.data?.isbn)].filter(Boolean)
@@ -171,13 +226,25 @@ async function searchNdl(q) {
   }
   return out.sort((a, b) => !!b.isbn - !!a.isbn).slice(0, 10)
 }
+// 古い本は openBD の著者が「Akerlof,GeorgeA,1940- ほか」の形なので、生年を落として読める形に
+const who = a => /[ぁ-んァ-ン一-龥]{2}/.test(a.replace(/ほか/g, '')) ? a.replace(/／/g, ' ') : a.replace(/,\s*\d{4}-(\d{4})?/g, '').split(/\s+/).filter(Boolean).join('、').replace(/,/g, ' ')
+// たくさんの ISBN の著者・表紙をまとめて openBD から（Studyplus の本を本棚に入れるとき）。読めなくても止めない
+async function openbdMeta(isbns) {
+  const out = new Map()
+  for (let i = 0; i < isbns.length; i += 100) {
+    const part = isbns.slice(i, i + 100)
+    try {
+      const r = await fetch(`https://api.openbd.jp/v1/get?isbn=${part.join(',')}`, { signal: AbortSignal.timeout(20000) }).then(r => r.json())
+      ;(r || []).forEach((x, j) => { if (x?.summary) out.set(part[j], { author: who(x.summary.author || ''), thumb: x.summary.cover || '' }) })
+    } catch (e) { console.warn('openBD', e) }
+  }
+  return out
+}
 // ISBN なら openBD（速い・版元の書誌）
 async function searchOpenbd(q) {
   const i = toIsbn13(q)
   if (!i) return []
   const r = await fetch(`https://api.openbd.jp/v1/get?isbn=${i}`, { signal: AbortSignal.timeout(15000) }).then(r => r.json())
-  // 古い本は著者が「Akerlof,GeorgeA,1940- ほか」の形なので、生年を落として読める形に
-  const who = a => /[ぁ-んァ-ン一-龥]{2}/.test(a.replace(/ほか/g, '')) ? a.replace(/／/g, ' ') : a.replace(/,\s*\d{4}-(\d{4})?/g, '').split(/\s+/).filter(Boolean).join('、').replace(/,/g, ' ')
   return (r || []).filter(Boolean).map(x => ({ title: x.summary.title.replace(/\s*:\s*/, '　'), author: who(x.summary.author || ''),year: (x.summary.pubdate || '').slice(0, 4), publisher: x.summary.publisher || '', isbn: i, thumb: x.summary.cover || '' }))
 }
 async function searchGoogle(q) {
@@ -251,6 +318,19 @@ function BookModal({ value, onClose }) {
     onDelete=${!isNew ? () => api.remove('ld_list_items', value.id) : null} />`
 }
 
+// ---- LifeLog の「心構え・名言」の列（つなぎ 3）：読むだけ。残したいものは、ここの心得・名言にも保存できる ----
+function LifelogWords({ s, kind }) {
+  const ll = useLifelog()
+  const saved = new Set(s.ld_quotes.map(q => q.text.trim()))
+  const items = llColumn(ll, 'words').filter(i => !saved.has(i.content.trim()))
+  if (!items.length) return null
+  const label = kind === 'principle' ? '心得' : '名言'
+  return html`<${Card} title="LifeLog の「心構え・名言」" sub=${`LifeLog のタスクボードにある言葉です（LifeLog 側は変えません）。「${label}に保存」で、ここにも残せます`}>
+    <ul class="sp-bks">${items.map(i => html`<li class="sp-bk"><div class="sp-bk-b"><b>${i.content}</b><small class="muted">LifeLog に ${fmtDate(i.created_at.slice(0, 10))} 追加</small></div>
+      <div class="sp-bk-a"><button class="btn small soft" onClick=${() => api.add('ld_quotes', { kind, text: i.content.trim(), author: '', source: 'LifeLog', category: '', pinned: false, note: '' })}>${label}に保存</button></div></li>`)}</ul>
+  <//>`
+}
+
 function Principles({ s }) {
   const [edit, setEdit] = useState(null)
   const ps = s.ld_quotes.filter(q => q.kind === 'principle')
@@ -258,6 +338,7 @@ function Principles({ s }) {
   return html`
     <div class="toolbar"><span class="muted small">経験から得た自分のルール・教訓。ホームに毎日ひとつ表示されます（📌はよく表示）</span></div>
     <${QuickAdd} placeholder="例：迷ったら、10年後の自分が誇れるほうを選ぶ" onAdd=${text => api.add('ld_quotes', { kind: 'principle', text, author: '', source: '', category: '', pinned: false, note: '' })} button="心得を追加" />
+    <${LifelogWords} s=${s} kind="principle" />
     ${!ps.length ? html`<${Empty} icon="🧭" text="仕事・家族・お金・健康・生き方について、自分が大切にしているルールを書いてみましょう。" />` : html`
     <div class="grid g-2" style="margin-top:14px">${Object.entries(groups).map(([c, xs]) => html`<${Card} title=${c}>
       <ul class="pr-list">${xs.map(p => html`<li>
@@ -289,6 +370,7 @@ function Quotes({ s }) {
       <button class="btn" onClick=${() => setEdit({ kind: 'quote' })}><${Icon} name="plus" size="15" /> 言葉を追加</button>
     </div>
     <div class="chips">${[['all', 'すべて'], ...cats].map(([k, l]) => html`<button class=${cls('chip', cat === k && 'on')} onClick=${() => setCat(k)}>${l}</button>`)}</div>
+    ${view === 'mine' && html`<${LifelogWords} s=${s} kind="quote" />`}
     ${view === 'mine' && !mine.length && html`<${Empty} icon="💬" text="心に響いた言葉を保存しましょう。ホームの「今日の言葉」や名言コレクションから♡で保存できます。" />`}
     <div class="quotes">${pool.map(x => html`<div class=${cls('card qcard', x.id === today.id && 'today')}>
       <p>${x.text}</p><footer>— ${x.author}${x.source && html`<span class="muted">　${x.source}</span>`}</footer>

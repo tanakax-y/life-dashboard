@@ -1,7 +1,10 @@
 // 日記：タテ＝日（1/1〜12/31）、ヨコ＝年のマトリックス。過去の今日、どこで何をしていたか
 // 場所は写真の位置情報・Google タイムラインから取り込んだ「日別の居場所」。マスを押すとその日のメモを書ける
-import { html, useState, useEffect, useMemo, useRef, useLayoutEffect, pad, WD, todayKey, keyToDate, dayKey, ageInYear, cls, groupBy, isEnter } from '../lib.js'
-import { useStore } from '../store.js'
+import { html, useState, useEffect, useMemo, useRef, useLayoutEffect, pad, WD, todayKey, keyToDate, dayKey, ageInYear, cls, groupBy, isEnter, hours, round } from '../lib.js'
+import { useStore, useLifelog, useHealth, useFin } from '../store.js'
+import { useStudyplus } from '../studyplus.js'
+import { isDaily } from '../fin.js'
+import { healthOk } from '../analysis.js'
 import { Card, PageHead, Empty, Modal, Tabs, useLocal } from '../ui.js'
 import { Icon } from '../icons.js'
 import { tripTitle } from '../derived.js'
@@ -28,7 +31,8 @@ function dayInfo(ctx, k) {
   const r = ctx.days?.get(k), trips = ctx.trips.get(k), events = ctx.events[k], notes = ctx.notes?.get(k)
   const kind = dayKind(r, trips)
   const label = r?.place ? shortPlace(r.place) : trips ? shortPlace(trips[0].places?.[0]?.name || tripTitle(trips[0])) : r?.photos ? `📷 ${r.photos}` : ''
-  return { r, trips, events, notes, kind, label, memo: r?.memo || '', any: !!(r?.place || r?.photos || r?.memo || trips || events || notes) }
+  const lld = ctx.lld?.get(k)
+  return { r, trips, events, notes, lld, kind, label, memo: r?.memo || '', any: !!(r?.place || r?.photos || r?.memo || trips || events || notes) }
 }
 
 export function Diary({ sub }) {
@@ -41,7 +45,18 @@ export function Diary({ sub }) {
   const [md, setMd] = useState(today.slice(5))
   const trips = useMemo(() => tripsByDay(s.ld_trips), [s.ld_trips])
   const events = useMemo(() => groupBy(s.ld_events.filter(e => e.date && e.date <= today), e => e.date), [s.ld_events, today])
-  const ctx = { days: d.days, notes: d.notes, trips, events, birthday: s.profile.birthday, today }
+  const [color, setColor] = useLocal('diary.color', 'place')
+  // LifeLog のデイリー（日記のチェック・やったこと・その日の記録）を日付ごとに（つなぎ 14）。読むだけ・直近400日
+  const ll = useLifelog()
+  const lld = useMemo(() => {
+    if (!ll || ll.error) return null
+    const items = Object.fromEntries((ll.dailyItems || []).filter(i => !i.hidden).map(i => [i.id, i]))
+    const m = new Map()
+    for (const v of ll.dailyValues || []) { const it = items[v.item_id]; if (!it || v.value == null || v.value === '') continue; if (!m.has(v.day)) m.set(v.day, []); m.get(v.day).push({ it, value: v.value }) }
+    for (const xs of m.values()) xs.sort((a, b) => (a.it.position ?? 0) - (b.it.position ?? 0))
+    return m
+  }, [ll])
+  const ctx = { days: d.days, notes: d.notes, lld, trips, events, birthday: s.profile.birthday, today }
   const nowY = +today.slice(0, 4)
   // 列にする年：記録（場所・メモ・旅）のいちばん古い年から今年まで
   const first = useMemo(() => {
@@ -65,8 +80,8 @@ export function Diary({ sub }) {
       <button class="btn" onClick=${() => setImp(true)}>表を取り込む</button></div>`}
     ${d.days && html`
       <${OnThisDay} ctx=${ctx} md=${md} setMd=${setMd} first=${first} onOpen=${setOpen} />
-      <${Matrix} ctx=${ctx} years=${years} order=${order} setOrder=${setOrder} onOpen=${setOpen} onPickMd=${setMd}
-        stat=${`場所 ${placed.toLocaleString()}日・メモ ${memos.toLocaleString()}日`} />`}
+      ${(m => color === 'place' ? m(null) : html`<${MetricOf} color=${color} render=${m} />`)(metric => html`<${Matrix} ctx=${{ ...ctx, metric }} years=${years} order=${order} setOrder=${setOrder} onOpen=${setOpen} onPickMd=${setMd}
+        color=${color} setColor=${setColor} stat=${`場所 ${placed.toLocaleString()}日・メモ ${memos.toLocaleString()}日`} />`)}`}
     ${open && d.days && html`<${DayModal} date=${open} ctx=${ctx} onGo=${setOpen} onClose=${() => setOpen(null)} />`}
     ${imp && html`<${DiaryImport} onClose=${() => setImp(false)} />`}
   </div>`
@@ -103,8 +118,38 @@ function OnThisDay({ ctx, md, setMd, first, onOpen }) {
   </${Card}>`
 }
 
+/* ---------- マトリックスの色の切り替え（つなぎ 15）：場所のかわりに、その日の数字の多い・少ないで塗る ---------- */
+const COLORS = {
+  place: { label: '場所' },
+  study: { label: '勉強', hint: 'Studyplus の1日の勉強時間', fmt: m => hours(m), color: 'var(--s3)' },
+  spend: { label: '支出', hint: '明細の日々の支出（月まとめの取り込みは除く）', fmt: v => `${Math.round(v).toLocaleString()}円`, color: 'var(--s8)' },
+  steps: { label: '歩数', hint: 'ヘルスケアの歩数（直近400日）', fmt: v => `${Math.round(v).toLocaleString()}歩`, color: 'var(--s6)' },
+  sleep: { label: '睡眠', hint: 'ヘルスケアの睡眠時間（直近400日）', fmt: v => `${round(v, 1)}h`, color: 'var(--s7)' },
+}
+// 0 より大きい日を4段階に（四分位）。map：日付 → 値
+function levels(map, key) {
+  if (!map) return { key, loading: true }
+  const xs = [...map.values()].filter(v => v > 0).sort((a, b) => a - b)
+  const q = p => xs[Math.min(xs.length - 1, Math.floor(xs.length * p))]
+  const th = xs.length ? [q(0.25), q(0.5), q(0.75)] : []
+  return { key, map, th, n: xs.length, lv: v => (!(v > 0) ? 0 : 1 + th.filter(t => v > t).length) }
+}
+const StudyM = ({ render }) => { const sp = useStudyplus(); const m = useMemo(() => { if (!sp.daily) return null; const o = new Map(); for (const x of sp.daily) o.set(x.date, (o.get(x.date) || 0) + x.minutes); return o }, [sp.daily]); return render(levels(m, 'study')) }
+const SpendM = ({ render }) => {
+  const s = useStore(), ok = useFin()
+  const m = useMemo(() => { if (!ok) return null; const cm = Object.fromEntries(s.ld_fin_categories.map(c => [c.id, c])); const o = new Map(); for (const t of s.ld_fin_transactions) if (isDaily(t, cm)) o.set(t.date, (o.get(t.date) || 0) - Number(t.amount)); return o }, [ok, s.ld_fin_transactions, s.ld_fin_categories])
+  return render(levels(m, 'spend'))
+}
+const HealthM = ({ metric, render }) => { const h = useHealth(); const m = useMemo(() => { if (!h) return null; const o = new Map(); for (const x of h) if (x.metric === metric && healthOk(x)) o.set(x.day, Number(x.value)); return o }, [h, metric]); return render(levels(m, metric === 'steps' ? 'steps' : 'sleep')) }
+function MetricOf({ color, render }) {
+  if (color === 'study') return html`<${StudyM} render=${render} />`
+  if (color === 'spend') return html`<${SpendM} render=${render} />`
+  return html`<${HealthM} metric=${color === 'sleep' ? 'sleep_hours' : 'steps'} render=${render} />`
+}
+
 /* ---------- マトリックス（月ごとに、見えそうになったら描く） ---------- */
-function Matrix({ ctx, years, order, setOrder, onOpen, onPickMd, stat }) {
+function Matrix({ ctx, years, order, setOrder, onOpen, onPickMd, stat, color, setColor }) {
+  const M = ctx.metric, C = COLORS[color] || COLORS.place
   const wrap = useRef(null)
   const todayMd = ctx.today.slice(5), curM = +todayMd.slice(0, 2), nowY = +ctx.today.slice(0, 4)
   const scrollToEl = (el, smooth, above = 0) => {
@@ -126,12 +171,17 @@ function Matrix({ ctx, years, order, setOrder, onOpen, onPickMd, stat }) {
     <div class="dx-bar">
       <div class="chips">${MONTH_DAYS.map((_, i) => html`<button class=${cls('chip', i + 1 === curM && 'on')} onClick=${() => scrollToEl(wrap.current?.querySelector(`tbody[data-m="${i + 1}"]`), true)}>${i + 1}月</button>`)}
         <button class="btn ghost small" onClick=${() => toToday(true)}>今日へ</button></div>
-      <div class="dx-legend">${KINDS.map(([k, l]) => html`<span><i class=${cls('dx-sw', 'k-' + k)}></i>${l}</span>`)}
+      <div class="dx-legend">${!M ? KINDS.map(([k, l]) => html`<span><i class=${cls('dx-sw', 'k-' + k)}></i>${l}</span>`)
+        : M.loading ? html`<span>${C.label}を読み込み中…</span>`
+        : !M.n ? html`<span>${C.label}の記録がありません</span>`
+        : html`<span title=${C.hint}>${C.label}：少ない</span>${[1, 2, 3, 4].map(i => html`<span title=${i === 1 ? `〜${C.fmt(M.th[0])}` : i === 4 ? `${C.fmt(M.th[2])}〜` : `${C.fmt(M.th[i - 2])}〜${C.fmt(M.th[i - 1])}`}><i class=${cls('dx-sw', 'lv-' + i)} style=${{ '--mc': C.color }}></i></span>`)}<span>多い（${M.n.toLocaleString()}日）</span>`}
         <span><i class="dx-sw dot m"></i>メモあり</span><span><i class="dx-sw dot e"></i>出来事</span>
         <span><b class="dx-wd sat">土</b>土曜</span><span><b class="dx-wd sun">日</b>日曜</span><span><b class="dx-wd hol">祝</b>祝日</span></div>
     </div>
+    <div class="dx-colors"><span class="muted small">色</span><${Tabs} small tabs=${Object.entries(COLORS).map(([k, x]) => [k, x.label])} value=${color} onChange=${setColor} />
+      ${M && C.hint && html`<span class="muted small">${C.hint}。マスの濃さは、記録のある日の中での多い・少ない（4段階）</span>`}</div>
     <div class="dx-wrap" ref=${wrap} onClick=${onClick}>
-      <table class="dx">
+      <table class=${cls('dx', M && 'metric')} style=${M && C.color ? { '--mc': C.color } : null}>
         <thead><tr><th class="dx-d" title="日付を押すと、上の「過去の今日」がその日に変わります">日付</th>${years.map(y => html`<th class=${cls(y === nowY && 'now')}>${y}<small>${ageText(ctx.birthday, y) || ' '}</small></th>`)}</tr></thead>
         ${MONTH_DAYS.map((_, i) => html`<${MonthBody} key=${i} m=${i + 1} years=${years} ctx=${ctx} root=${wrap} eager=${Math.abs(i + 1 - curM) <= 1} rank=${Math.abs(i + 1 - curM)} />`)}
       </table>
@@ -170,9 +220,11 @@ function cell(ctx, y, md) {
   const wd = html`<b class=${cls('dx-wd', dc)}>${hol ? '祝' : wdOf(k)}</b>`
   if (k > ctx.today) return html`<td class="fut" title=${hol}>${wd}</td>`
   const x = dayInfo(ctx, k)
-  const tip = [`${y}/${+md.slice(0, 2)}/${+md.slice(3, 5)}(${wdOf(k)})${hol ? ' ' + hol : ''}`, x.r?.route || x.r?.place, x.trips && '✈ ' + x.trips.map(tripTitle).join('、'),
+  const M = ctx.metric?.map ? ctx.metric : null, C = M && COLORS[M.key], mv = M ? M.map.get(k) : undefined, lv = M ? M.lv(mv) : 0
+  const tip = [`${y}/${+md.slice(0, 2)}/${+md.slice(3, 5)}(${wdOf(k)})${hol ? ' ' + hol : ''}`, mv > 0 && `${C.label} ${C.fmt(mv)}`, x.r?.route || x.r?.place, x.trips && '✈ ' + x.trips.map(tripTitle).join('、'),
     x.events && '★ ' + x.events.map(e => e.title).join('、'), x.memo && '✎ ' + x.memo.slice(0, 120)].filter(Boolean).join('\n')
-  return html`<td data-d=${k} class=${cls(x.kind && 'k-' + x.kind, k === ctx.today && 'td-today')} title=${tip}>${wd}${x.label ? html`<span class="dx-p">${x.label}</span>` : x.memo ? html`<span class="dx-p dx-mt">${x.memo}</span>` : ''}${(x.memo || x.events) && html`<i class=${cls('dx-dot', x.memo ? 'm' : 'e')}></i>`}</td>`
+  const text = M && mv > 0 ? html`<span class="dx-p dx-v">${C.fmt(mv)}</span>` : x.label ? html`<span class="dx-p">${x.label}</span>` : x.memo ? html`<span class="dx-p dx-mt">${x.memo}</span>` : ''
+  return html`<td data-d=${k} class=${cls(M ? lv && 'lv-' + lv : x.kind && 'k-' + x.kind, M && !lv && 'lv-0', k === ctx.today && 'td-today')} title=${tip}>${wd}${text}${(x.memo || x.events) && html`<i class=${cls('dx-dot', x.memo ? 'm' : 'e')}></i>`}</td>`
 }
 
 /* ---------- その日：場所の詳しい記録・旅・出来事・LifeLog のメモと、自分のメモ ---------- */
@@ -213,10 +265,25 @@ function DayModal({ date, ctx, onGo, onClose }) {
     </div>
     ${x.trips && html`<div class="dx-x">${x.trips.map(t => html`<p>✈ <a class="link" href="#/past/travel">${tripTitle(t)}</a> <span class="muted small">${tripPeriod(t)}</span></p>`)}</div>`}
     ${x.events && html`<div class="dx-x">${x.events.map(e => html`<p>★ ${e.title}${e.note ? html` <span class="muted small">${e.note}</span>` : ''}</p>`)}</div>`}
+    ${x.lld && html`<${LifelogDay} xs=${x.lld} memo=${x.memo} />`}
     ${x.notes && html`<div class="dx-ll"><h4>LifeLog のメモ</h4>${x.notes.map(n => html`<p><span class="muted small">${new Date(n.created_at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}</span> ${n.content}</p>`)}</div>`}
     <div class="field" style="margin-top:14px"><label for="dx-memo">自分のメモ</label>
       <textarea id="dx-memo" rows="6" value=${text} onInput=${e => setText(e.target.value)} placeholder="この日のこと（誰と・何をした・思ったこと。写真を見て思い出したことを書き足しても）"
         onKeyDown=${async e => { if (isEnter(e) && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (await save()) onClose() } }}></textarea>
       <span class="muted small">Ctrl + Enter でも保存できます。場所の記録（取り込み）を取り込み直しても、メモは消えません</span></div>
   </${Modal}>`
+}
+
+// その日の LifeLog のデイリー（つなぎ 14）：チェックしたこと・時刻や文の記録。「日記」にチェックしてここにメモがない日は、書き足せることを伝える
+const llDone = v => v != null && v !== '' && v !== '0' && v !== '-' && !(Number(v) === 0 && !isNaN(Number(v)))
+function LifelogDay({ xs, memo }) {
+  const checks = xs.filter(x => x.it.kind === 'check' || x.it.kind === 'habit')
+  const done = checks.filter(x => llDone(x.value)), rest = xs.filter(x => !checks.includes(x) && x.value !== '-')
+  const diary = checks.find(x => /日記/.test(x.it.name) && llDone(x.value))
+  if (!done.length && !rest.length) return null
+  return html`<div class="dx-ll"><h4>LifeLog のデイリー</h4>
+    ${diary && !memo && html`<p class="small">LifeLog で「${diary.it.name}」にチェックしています。下の「自分のメモ」に書くと、このマトリックスに残ります</p>`}
+    ${done.length > 0 && html`<p><span class="muted small">できたこと</span> ${done.map(x => x.it.name).join('・')}${checks.length > done.length ? html` <span class="muted small">（${done.length}/${checks.length}）</span>` : ''}</p>`}
+    ${rest.map(x => html`<p><span class="muted small">${x.it.name}</span> ${x.value}${x.it.unit ? x.it.unit : ''}</p>`)}
+  </div>`
 }

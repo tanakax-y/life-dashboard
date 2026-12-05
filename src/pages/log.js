@@ -6,6 +6,8 @@ import { Icon } from '../icons.js'
 import { StackedColumns, LineChart, Columns, CellGrid, Meter, Donut, compact } from '../charts.js'
 import { DIMS, dimOf, weekList, dimHoursPerWeek, healthOk } from '../analysis.js'
 import { useLogSummary } from '../derived.js'
+import { useStudyplusWindow } from '../studyplus.js'
+import { subjectOf, spSubject } from '../learn.js'
 import { Phone } from './log-phone.js'
 
 // ヘルスケアの指標。名前は iPhone のショートカットが送る名前（docs/iphone-health.md）。
@@ -151,6 +153,7 @@ function Habits({ s, sum, range }) {
   const yWeeks = weekList(53)
   const cal = [0, 1, 2, 3, 4, 5, 6].map(d => ({ label: '月火水木金土日'[d], cells: yWeeks.map(w => { const k = dayKey(addDays(keyToDate(w), d)); const vs = items.map(h => sum.vals[h.id]?.[k]).filter(v => v != null && v !== '-'); const r = vs.length ? vs.filter(sum.isDone).length / vs.length : null; return { key: k, v: k > dayKey(new Date()) ? null : r, title: `${fmtDate(k)} ${r == null ? '記録なし' : Math.round(r * 100) + '%'}` } }) }))
   return html`
+    <${SpEvidence} s=${s} sum=${sum} />
     <${Card} title="習慣の記録" sub="緑＝達成・灰＝未達成・斜線＝休み。右端は直近4週の達成率（目標回数に対して）" right=${html`<${Tabs} small tabs=${[[4, '4週'], [8, '8週'], [12, '12週']]} value=${wk} onChange=${setWk} />`}>
       <div class="tbl-wrap"><${CellGrid} rows=${rows} cols=${days} colLabel=${(k, i) => (keyToDate(k).getDay() === 1 ? `${keyToDate(k).getMonth() + 1}/${keyToDate(k).getDate()}` : '')} cell=${wk > 8 ? 11 : 14} /></div>
     <//>
@@ -236,5 +239,34 @@ function MealBalance({ data }) {
       return html`<li><i style=${{ background: p.color }}></i><span>${p.label} ${Math.round(p.g)}g<small class="muted">　目安 ${p.range[0]}〜${p.range[1]}%</small></span><b>${Math.round(r)}%</b><small class=${ok ? 'muted' : ''} style=${ok ? '' : 'font-weight:700'}>${ok ? '目安内' : r < p.range[0] ? '少なめ' : '多め'}</small></li>`
     })}</ul>
     ${act.length > 0 && html`<p class="small muted" style="margin-top:10px">同じ日の活動エネルギー 平均 ${Math.round(avg(act)).toLocaleString()}kcal</p>`}
+  <//>`
+}
+
+/* ---------- 習慣の裏付け（つなぎ 9）：LifeLog のデイリーと Studyplus の教材を学びのテーマでつなぐ。直近4週 ---------- */
+function SpEvidence({ s, sum }) {
+  const w = useStudyplusWindow()
+  const subjects = s.ld_learn_subjects.filter(x => !x.archived), map = s.profile.settings?.learnMap || {}
+  const ll = s.lifelog
+  const rows = useMemo(() => {
+    if (!w.recs || !ll || ll.error || !subjects.length) return null
+    const days = Array.from({ length: 28 }, (_, i) => dayKey(addDays(new Date(), i - 27))), from = days[0]
+    const sp = {}
+    for (const r of w.recs) { if (r.date < from || !(r.duration_sec > 0)) continue; const sb = spSubject(r, subjects, map); if (sb) (sp[sb] ||= new Set()).add(r.date) }
+    const items = (ll.dailyItems || []).filter(i => !i.hidden && (i.kind === 'check' || i.kind === 'habit' || i.is_habit))
+    const by = {}
+    for (const i of items) { const sb = subjectOf('i', i, subjects, map); if (sb && sp[sb]) (by[sb] ||= []).push(i) }
+    return Object.entries(by).map(([sb, its]) => {
+      const did = new Set(days.filter(k => its.some(i => sum.isDone((sum.vals[i.id] || {})[k]))))
+      const rest = k => its.every(i => (sum.vals[i.id] || {})[k] === '-')
+      const spd = sp[sb]
+      return { sb: subjects.find(x => x.id === sb), its, did: did.size, sp: spd.size, both: [...spd].filter(k => did.has(k)).length, spOnly: [...spd].filter(k => !did.has(k) && !rest(k)).sort(), llOnly: [...did].filter(k => !spd.has(k)).length }
+    }).sort((a, b) => b.sp - a.sp)
+  }, [w.recs, ll, subjects, map, sum])
+  if (!rows || !rows.length) return null
+  const md = k => `${Number(k.slice(5, 7))}/${Number(k.slice(8))}`
+  return html`<${Card} title="習慣の裏付け（Studyplus）" sub="LifeLog の習慣と Studyplus の教材を、学びのテーマでつなぎます（直近4週）。テーマの対応は 学び → テーマと連携 で変えられます">
+    <div class="tbl-wrap"><table class="tbl small"><thead><tr><th>テーマ</th><th>LifeLog の習慣</th><th class="num">チェックした日</th><th class="num">Studyplus の日</th><th class="num">両方</th><th class="num">Studyplus だけ</th></tr></thead>
+      <tbody>${rows.map(r => html`<tr><td><${Pill} color=${r.sb.color}>${r.sb.name}<//></td><td>${r.its.map(i => i.name).join('・')}</td><td class="num">${r.did}日</td><td class="num">${r.sp}日</td><td class="num">${r.both}日</td><td class="num">${r.spOnly.length}日</td></tr>`)}</tbody></table></div>
+    ${rows.filter(r => r.spOnly.length).map(r => html`<p class="small">${r.sb.name}：${r.spOnly.slice(-6).map(md).join('・')}${r.spOnly.length > 6 ? ` ほか${r.spOnly.length - 6}日` : ''} は Studyplus に記録がありますが、LifeLog の習慣（${r.its.map(i => i.name).join('・')}）にチェックがありません。<span class="muted">つけ忘れかもしれません</span></p>`)}
   <//>`
 }
