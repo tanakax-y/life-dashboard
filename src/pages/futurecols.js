@@ -1,7 +1,7 @@
 // 未来年表の「自分で足す列」と「秘密の列」
 // ・自分で足す列：名前を付けて足し、年ごとに自由に書ける。出来事・旅行・家族の列と一緒に表示のオンオフができる（プロフィールの settings に保存）
 // ・秘密の列：年表の「年」の見出しを素早く5回押すと、パスワードを聞かれる。中身はパスワードで暗号化して保存するので、
-//   データベースを見ても読めない（パスワードを忘れると誰にも戻せない）。開いた状態は、ページを読み込み直すか🔒を押すまで
+//   データベースを見ても読めない（パスワードを忘れると誰にも戻せない）。開いた状態は、ページを読み込み直すか🔒を押すか、もう一度「年」を5回押すまで
 import { html, useState, useRef, uuid, isEnter, cls } from '../lib.js'
 import { api, toast } from '../store.js'
 import { Modal } from '../ui.js'
@@ -33,7 +33,7 @@ export async function saveSecret(sec, payload) {
   return { ...sec, payload }
 }
 
-// 「年」の見出しを 2.5 秒以内に5回押すと呼ぶ
+// 「年」の見出しを 2.5 秒以内に5回押すと呼ぶ（閉じているときは開く、開いているときは閉じる）
 export function useSecretTaps(onUnlock) {
   const taps = useRef([])
   return () => {
@@ -69,7 +69,7 @@ export function UnlockModal({ box, onOpen, onClose }) {
   return html`<${Modal} title=${isNew ? '秘密の列をつくる' : '🔒'} onClose=${onClose}
     footer=${html`<button class="btn ghost" onClick=${onClose}>やめる</button><button class="btn" disabled=${busy} onClick=${submit}>${busy ? '…' : isNew ? 'つくる' : '開く'}</button>`}>
     <div class="form">
-      ${isNew && html`<p class="hint full" style="margin:0">中身はこのパスワードで暗号化して保存します。<b>パスワードを忘れると誰にも戻せません</b>。次からは「年」の見出しを素早く5回押すと開けます。</p>
+      ${isNew && html`<p class="hint full" style="margin:0">中身はこのパスワードで暗号化して保存します。<b>パスワードを忘れると誰にも戻せません</b>。次からは「年」の見出しを素早く5回押すと開けます（開いているときに5回押すと閉じます）。</p>
         <div class="field full"><label>列の名前</label><input value=${name} onInput=${e => setName(e.target.value)} /></div>`}
       <div class="field full"><label>パスワード</label><input type="password" autocomplete=${isNew ? 'new-password' : 'current-password'} value=${pw} onInput=${e => setPw(e.target.value)} onKeyDown=${key} /></div>
       ${isNew && html`<div class="field full"><label>もう一度</label><input type="password" autocomplete="new-password" value=${pw2} onInput=${e => setPw2(e.target.value)} onKeyDown=${key} /></div>`}

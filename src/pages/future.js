@@ -46,7 +46,7 @@ function Timeline({ s, onEdit, onTrip }) {
   const [colsOpen, setColsOpen] = useState(false)
   const [sec, setSec0] = useState(secretMem.v), setSec = v => { secretMem.v = v; setSec0(v) }
   const [unlock, setUnlock] = useState(false)
-  const taps = useSecretTaps(() => { if (!sec) setUnlock(true) })
+  const taps = useSecretTaps(() => { if (sec) setSec(null); else setUnlock(true) }) // 開いていれば閉じる、閉じていればパスワードを聞く
   const secCols = sec ? sec.payload.cols.filter(c => !(sec.payload.hide || []).includes(c.id)) : []
   const saveCell = (id, y, v) => api.setting('tl_cells', { ...cells, [id]: { ...(cells[id] || {}), [y]: v || undefined } })
   const saveSecCell = async (id, y, v) => {
