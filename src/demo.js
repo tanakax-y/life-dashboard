@@ -296,7 +296,14 @@ function demoLifelog(R) {
   }
   const memoTexts = ['朝の散歩で頭がすっきり。企画のアイデアが浮かんだ', '長女が自転車に乗れた！', '会議を15分短くするだけで午後が楽になる', '英語のシャドーイング、少しずつ口が回るように', '父と電話。元気そうでよかった', '疲れているときほど早く寝る', '振り返り：今週は家族との時間が少なかった', 'AIで議事録を自動化したら30分浮いた', '長男が初めて「ありがとう」と言った', '読書メモ：第2領域の時間を先に確保する']
   const memos = memoTexts.map((content, i) => ({ id: uuid(), content, created_at: addDays(today, -i * 4 - 1).toISOString() }))
-  return { actions, logs, dailyItems, dailyValues, items, memos }
+  // たばこの本数（LifeLog の tb_smokes。1本＝1行）。直近60日、少しずつ減っている設定
+  const smokes = []
+  for (let d = 60; d >= 0; d--) {
+    const n = Math.max(0, Math.round(6 - (60 - d) / 20 + (R() - 0.5) * 3))
+    for (let i = 0; i < n; i++) { const t = addDays(today, -d); t.setHours(8 + Math.floor(R() * 14), Math.floor(R() * 60)); if (t < new Date()) smokes.push({ id: uuid(), at: t.toISOString() }) }
+  }
+  smokes.sort((x, y) => (x.at < y.at ? -1 : 1))
+  return { actions, logs, dailyItems, dailyValues, items, memos, smokes }
 }
 function demoHealth(R) {
   const out = []; const today = startOfDay(new Date())

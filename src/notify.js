@@ -10,6 +10,7 @@ import { autoMilestones } from './sim.js'
 import { tripEvents } from './derived.js'
 import { healthOk } from './analysis.js'
 import { go } from './ui.js'
+import { SOURCE, staleNotice, lastDayOf } from './sources.js'
 
 // どのテーブルが、どのボードのデータか（「更新あり」の印をつける先）
 const TABLE_PAGE = {
@@ -25,12 +26,10 @@ const CREATED_ONLY = new Set(['ld_world_events'])
 // 種類（設定でオン・オフできる単位）
 export const RULES = [
   ['new', '更新あり', '前に見たあとで、自動の取り込み・別の端末から入ったデータ'],
-  ['balances', '月初の残高', '今月の残高（Moneytree）がまだ記録されていない'],
-  ['health', 'ヘルスケア', 'iPhone からの送信が3日以上止まっている'],
-  ['studyplus', 'Studyplus', '学習の記録が4日以上ない'],
-  ['lifelog', 'LifeLog', '時間の記録が2日以上ない'],
-  ['world', '世の中の予定', '毎朝の自動更新が止まっている'],
-  ['kakei', '家計', '家計の明細が1週間以上入っていない'],
+  ...['balances', 'health', 'studyplus', 'lifelog', 'world', 'kakei'].map(id => {
+    const x = SOURCE[id]
+    return [id, x.label, x.monthly ? '前の月の末日の記録が、月の2日になってもない' : `データが${x.stale}日以上届いていない（${x.when}）`]
+  }),
   ['wheel', 'ライフバランス', '自己評価が30日以上前のまま'],
   ['learnplan', '学びの予定', '今月の予定がまだ空'],
   ['overdue', '期限切れ', '期限を過ぎた目標・行動計画・やりたいこと、見直し日を過ぎたリスク'],
@@ -123,37 +122,19 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
     if (days.size) add({ kind: 'new', rule: 'new', page: 'health', key: 'new:health', title: 'ヘルスケアのデータが届きました', text: `${days.size}日分（${[...days].sort().slice(-1).map(md)}まで）`, count: days.size, go: ['health'] })
   }
 
-  /* 更新漏れ（一度も使っていないものは知らせない） */
+  /* 更新漏れ（取り込み元の一覧 sources.js から。一度も使っていないもの・まだ読み込んでいないものは知らせない） */
   const ym = today.slice(0, 7)
-  if (s.ld_accounts.length && s.ld_balances.length) {
-    // 月初（1日の自動実行）に「前の月の末日」付けで記録する。前月末の記録がなく、2日以降なら知らせる
-    const last = maxBy(s.ld_balances, b => b.as_of)
-    const pm = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 1, 0) // 前の月の末日
-    const prevEnd = `${pm.getFullYear()}-${String(pm.getMonth() + 1).padStart(2, '0')}-${String(pm.getDate()).padStart(2, '0')}`
-    if (last && last < prevEnd && Number(today.slice(8)) >= 2) add({ kind: 'stale', rule: 'balances', page: 'money', key: `stale:balances:${prevEnd}`, title: `${pm.getMonth() + 1}月末の残高がまだです`, text: `毎月1日の自動記録（Moneytree）が動いていないかもしれません。Moneytree にログインして、タスクを「今すぐ実行」してください（最後の記録：${fmtDate(last)}）`, go: ['money', 'bs'] })
+  const lastOf = {
+    balances: s.ld_accounts.length ? maxBy(s.ld_balances, b => b.as_of) : '',
+    health: health?.length ? maxBy(health.filter(healthOk), h => h.day) : '',
+    studyplus: sp?.recs?.length ? maxBy(sp.recs, r => r.date) : '',
+    lifelog: ll?.logs?.length ? maxBy(ll.logs, l => l.started_at) : '',
+    world: maxBy(s.ld_world_events.filter(SOURCE.world.keep), ts),
+    kakei: s.finReady ? maxBy(s.ld_fin_transactions, x => x.date) : '',
   }
-  if (health?.length) {
-    const last = maxBy(health.filter(healthOk), h => h.day)
-    if (last && ago(last) >= 3) add({ kind: 'stale', rule: 'health', page: 'health', key: `stale:health:${last}`, title: `ヘルスケアのデータが${ago(last) - 1}日届いていません`, text: `最後は${md(last)}の分です。iPhone のショートカットの自動実行を確かめてください（ロック中は送れません）`, go: ['health'] })
-  }
-  if (sp?.recs?.length) {
-    const last = maxBy(sp.recs, r => r.date)
-    if (last && ago(last) >= 4) add({ kind: 'stale', rule: 'studyplus', page: 'learn', key: `stale:studyplus:${last}`, title: `Studyplus の記録が${ago(last)}日ありません`, text: `最後は${md(last)}です。勉強していない日が続いているか、毎朝の取り込みが止まっています`, go: ['learn'] })
-  }
-  if (ll?.logs?.length) {
-    const last = maxBy(ll.logs, l => l.started_at)
-    const d = last ? ago(dayKey(new Date(last))) : 0
-    if (d >= 2) add({ kind: 'stale', rule: 'lifelog', page: 'log', key: `stale:lifelog:${dayKey(new Date(last))}`, title: `LifeLog の記録が${d}日ありません`, text: `最後は${md(dayKey(new Date(last)))}です`, go: ['log', 'time'] })
-  }
-  const auto = s.ld_world_events.filter(e => e.source === 'auto')
-  if (auto.length) {
-    const last = maxBy(auto, ts)
-    const d = last ? ago(dayKey(new Date(last))) : 0
-    if (d >= 2) add({ kind: 'stale', rule: 'world', page: 'world', key: `stale:world:${dayKey(new Date(last))}`, title: `世の中の予定の自動更新が${d}日止まっています`, text: '毎朝4時の自動更新（claude.ai のルーティン）を確かめてください', go: ['world'] })
-  }
-  if (s.finReady && s.ld_fin_transactions.length) {
-    const last = maxBy(s.ld_fin_transactions, x => x.date)
-    if (last && ago(last) >= 7) add({ kind: 'stale', rule: 'kakei', page: 'money', key: `stale:kakei:${last}`, title: `家計の明細が${ago(last)}日入っていません`, text: `最後は${md(last)}です。取り込みを確かめてください`, go: ['money', 'tx'] })
+  for (const [id, v] of Object.entries(lastOf)) {
+    const n = v && staleNotice(SOURCE[id], lastDayOf(SOURCE[id], v), today)
+    if (n) add(n)
   }
   if (s.ld_wheel.length) {
     const last = maxBy(s.ld_wheel, w => w.day)
@@ -259,7 +240,7 @@ export function NoticePanel({ list, uid, onClose }) {
               <button class="icon-btn ntf-x" onClick=${() => dismiss(uid, n)} title=${n.kind === 'new' ? '既読にする' : n.kind === 'stale' ? `${SNOOZE_DAYS}日後にまた知らせる` : 'このお知らせを消す'} aria-label="閉じる">✕</button>
             </li>`)}</ul></div>`)}
       </div>
-      ${!setup && groups.length > 0 && html`<footer class="ntf-f muted small">✕ で閉じると、更新漏れは${SNOOZE_DAYS}日後にまた知らせます。</footer>`}
+      ${!setup && html`<footer class="ntf-f muted small">${groups.length > 0 && `✕ で閉じると、更新漏れは${SNOOZE_DAYS}日後にまた知らせます。`}<button class="link small" onClick=${() => { onClose(); go('settings', 'sources') }}>取り込み元の状態（データ連携）›</button></footer>`}
     </section>
   </div>`
 }

@@ -13,11 +13,13 @@ export const DIMS = {
   chores: { label: '家事・準備', color: 'var(--s4)' },
   move: { label: '移動', color: 'var(--s2)' },
   leisure: { label: '余暇・趣味', color: 'var(--s8)' },
+  smoke: { label: 'たばこ', color: 'var(--text2)' },
   life: { label: '生活（食事・身支度）', color: 'var(--muted2)' },
   other: { label: 'その他', color: 'var(--muted2)' },
 }
 const GUESS = [
-  ['sleep', /睡眠|寝|仮眠|sleep|😴|🛌/i],
+  ['smoke', /タバコ|たばこ|煙草|喫煙|🚬/i],
+  ['sleep',/睡眠|寝|仮眠|sleep|😴|🛌/i],
   ['family', /家族|子ども|子供|育児|娘|息子|妻|夫|family|👶|👪|👨‍👩|❤/i],
   ['growth', /勉強|学習|読書|レトロ|振り返り|英語|資格|study|自己投資|日記|📚|📖|🌀/i],
   ['health', /運動|筋トレ|ウォーキング|ジム|ラン|散歩|ヨガ|健康|🏃|💪|🚶/i],

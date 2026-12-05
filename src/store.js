@@ -136,15 +136,25 @@ class Remote {
   // LifeLog（tb_）のデータは読むだけ
   async lifelog(fromDate) {
     const from = fromDate.toISOString(), fromK = dayKey(fromDate)
-    const [actions, logs, dailyItems, dailyValues, items, memos] = await Promise.all([
+    const [actions, logs, dailyItems, dailyValues, items, memos, smokes] = await Promise.all([
       fetchAll(() => sb.from('tb_actions').select('*').order('position')),
       fetchAll(() => sb.from('tb_logs').select('id,action_id,started_at,ended_at').gte('started_at', from).order('started_at')),
       fetchAll(() => sb.from('tb_daily_items').select('*').order('position')),
       fetchAll(() => sb.from('tb_daily_values').select('item_id,day,value').gte('day', fromK).order('day')),
       fetchAll(() => sb.from('tb_items').select('id,content,done,done_at,created_at,due,category_id,column_id').order('created_at')),
       fetchAll(() => sb.from('tb_memos').select('id,content,created_at').gte('created_at', from).order('created_at', { ascending: false })),
+      // たばこの本数（LifeLog が 2026-12-05 から記録。1本＝1行）。古い LifeLog にはないので、読めなくても止めない
+      fetchAll(() => sb.from('tb_smokes').select('id,at').gte('at', from).order('at')).catch(() => []),
     ])
-    return { actions, logs, dailyItems, dailyValues, items, memos }
+    return { actions, logs, dailyItems, dailyValues, items, memos, smokes }
+  }
+  // 取り込み元ごとの「最後のデータ」と件数（設定 → データ連携）
+  async sourceStatus(x) {
+    let q = sb.from(x.table).select(x.col, { count: 'exact' }).not(x.col, 'is', null)
+    if (x.where) q = x.where(q)
+    const { data, count, error } = await q.order(x.col, { ascending: false }).limit(1)
+    if (error) throw error
+    return { last: data[0]?.[x.col] || null, count: count ?? 0 }
   }
   async health(fromDate) {
     return fetchAll(() => sb.from('health_metrics_daily').select('day,metric,value,unit,source,updated_at').gte('day', dayKey(fromDate)).order('day'))
@@ -177,7 +187,12 @@ class Local {
     if (!raw) { const { buildDemo } = await import('./demo.js'); raw = JSON.stringify(buildDemo()); localStorage.setItem(DEMO_KEY, raw) }
     const d = JSON.parse(raw)
     // あとから増えた画面のテーブルは、前から使っているデモにもサンプルを足す
-    if (TABLES.some(t => !(t in d))) { const { buildDemo } = await import('./demo.js'); const fresh = buildDemo(); for (const t of TABLES) if (!(t in d)) d[t] = fresh[t] || []; localStorage.setItem(DEMO_KEY, JSON.stringify(d)) }
+    if (TABLES.some(t => !(t in d)) || (d.lifelog && !d.lifelog.smokes)) {
+      const { buildDemo } = await import('./demo.js'); const fresh = buildDemo()
+      for (const t of TABLES) if (!(t in d)) d[t] = fresh[t] || []
+      if (d.lifelog && !d.lifelog.smokes) d.lifelog.smokes = fresh.lifelog.smokes || []
+      localStorage.setItem(DEMO_KEY, JSON.stringify(d))
+    }
     return d
   }
   async write(f) { const d = await this.db(); f(d); localStorage.setItem(DEMO_KEY, JSON.stringify(d)) }
@@ -197,7 +212,13 @@ class Local {
   async upsertBalances(rows) {
     await this.write(d => { for (const r of rows) { const i = d.ld_balances.findIndex(b => b.account_id === r.account_id && b.as_of === r.as_of); if (i >= 0) d.ld_balances[i] = { ...d.ld_balances[i], ...r }; else d.ld_balances.push({ id: uuid(), ...r }) } })
   }
-  async lifelog(fromDate) { const d = await this.db(); const f = fromDate.toISOString(); const l = d.lifelog; return { ...l, logs: l.logs.filter(x => x.started_at >= f), memos: l.memos.filter(x => x.created_at >= f) } }
+  async lifelog(fromDate) { const d = await this.db(); const f = fromDate.toISOString(); const l = d.lifelog; return { ...l, logs: l.logs.filter(x => x.started_at >= f), memos: l.memos.filter(x => x.created_at >= f), smokes: (l.smokes || []).filter(x => x.at >= f) } }
+  async sourceStatus(x) {
+    const d = await this.db()
+    const rows = { health_metrics_daily: d.health, tb_logs: d.lifelog?.logs, tb_smokes: d.lifelog?.smokes, ld_studyplus_records: d.studyplus_records, ld_diary_days: d.diary_days }[x.table] ?? d[x.table] ?? []
+    const ok = rows.filter(r => r[x.col] != null && (!x.keep || x.keep(r)))
+    return { last: ok.reduce((m, r) => (r[x.col] > m ? r[x.col] : m), '') || null, count: ok.length }
+  }
   async health(fromDate) { const d = await this.db(); const k = dayKey(fromDate); return d.health.filter(h => h.day >= k) }
   async upsertHealth(rows) { await this.write(d => { for (const r of rows) { const i = d.health.findIndex(h => h.day === r.day && h.metric === r.metric); if (i >= 0) d.health[i] = r; else d.health.push(r) } }) }
   async listTokens(t = 'health_ingest_tokens') { const d = await this.db(); return d[TOKEN_KEY[t]] || [] }
