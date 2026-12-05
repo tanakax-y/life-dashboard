@@ -156,6 +156,7 @@ function buildBase() {
     lifelog: demoLifelog(R), health: demoHealth(R), tokens: [],
     ld_world_events: demoWorld(), worldTokens: [],
     ld_insurance_policies: demoPolicies(risks),
+    ld_value_work: demoValueWork(),
   }
   return Object.assign(out, buildFinDemo(out))
 }
@@ -307,6 +308,11 @@ function demoHealth(R) {
     out.push({ day, metric: 'resting_hr', value: Math.round(58 + R() * 8), unit: 'bpm', source: 'demo' })
     if (d % 2 === 0) out.push({ day, metric: 'weight_kg', value: Math.round(w * 10) / 10, unit: 'kg', source: 'demo' })
     out.push({ day, metric: 'active_kcal', value: Math.round(250 + R() * 350), unit: 'kcal', source: 'demo' })
+    out.push({ day, metric: 'heart_rate', value: Math.round(72 + R() * 10), unit: 'bpm', source: 'demo' })
+    out.push({ day, metric: 'walking_speed_kmh', value: Math.round((4.5 + R() * 0.8) * 10) / 10, unit: 'km/h', source: 'demo' })
+    // 歩行両脚支持時間は 0〜1 で届く形（表示で % に直るかの確認）
+    out.push({ day, metric: 'double_support_pct', value: Math.round((0.27 + R() * 0.04) * 1000) / 1000, unit: '%', source: 'demo' })
+    if (d % 2 === 0) out.push({ day, metric: 'body_fat_pct', value: Math.round((26 + R()) * 10) / 10, unit: '%', source: 'demo' })
     // 食事（あすけん がヘルスケアに書き込んだ形）。つけ忘れの日もある
     if (d <= 90 && R() > 0.15) {
       const p = 60 + R() * 35, f = 50 + R() * 35, c = 220 + R() * 110
@@ -532,7 +538,9 @@ function demoWorld() {
     w(8, 'learn', '（例）生成 AI 活用セミナー（オンライン）', { start_time: '19:00', end_time: '20:30', location: 'オンライン', importance: 1 }),
     w(25, 'learn', '（例）宇宙ビジネス展示会', { end_date: k(27), location: '東京ビッグサイト', summary: '衛星データ・ロケットの展示' }),
     w(18, 'people', '友人Aの誕生日', { start_date: `1985-${k(18).slice(5)}`, recur: 'yearly', source: 'manual', external_key: null }),
-    w(33, 'people', 'いとこの結婚式', { start_time: '11:00', location: '横浜', source: 'manual', external_key: null, importance: 3 }),
+    w(33, 'people', 'いとこの結婚式', { start_time: '11:00', location: '横浜', source: 'manual', external_key: null, importance: 3, countdown: true }),
+    w(-20, 'mine', '給料日', { start_date: `${k(0).slice(0, 7)}-25`, recur: 'monthly', source: 'manual', external_key: null, countdown: true }),
+    w(-20, 'mine', '家計の締め・月次の振り返り', { start_date: `${k(0).slice(0, 7)}-01`, recur: 'monthly_end', source: 'manual', external_key: null, countdown: true }),
   ]
 }
 
@@ -588,4 +596,117 @@ export function buildPhoneDemo() {
     ld_mobile_data_months.push({ id: uuid(), month: dayKey(m), used_gb: Math.round((6 + R() * 6) * trip * 10) / 10, cap_gb: 20, memo: trip > 1 ? '夏の旅行でテザリング' : '' })
   }
   return { phoneDaily, phoneEvents, ld_screen_time_weeks, ld_mobile_data_months }
+}
+
+// 日記（架空の居場所とメモ）。場所は直近5年分、その前の2年は「写真だけ」の日がまばらにある。旅の記録の日は、その旅の場所にする
+export function buildDiaryDemo(d = {}) {
+  const R = rng(1201), pick = a => a[Math.floor(R() * a.length)]
+  const today = startOfDay(new Date()), Y = today.getFullYear(), todayK = dayKey(today)
+  const HOME = '東京都杉並区', WORK = '東京都港区'
+  const NEAR = ['東京都新宿区', '東京都渋谷区', '東京都世田谷区', '東京都武蔵野市', '東京都中野区', '東京都練馬区', '東京都三鷹市', '神奈川県川崎市中原区']
+  const FAR = [['神奈川県鎌倉市', 48], ['埼玉県秩父市', 62], ['千葉県木更津市', 50], ['山梨県南都留郡富士河口湖町', 85], ['栃木県日光市', 118], ['静岡県熱海市', 92]]
+  const PREF = { 14: '神奈川県', 27: '大阪府', 47: '沖縄県' }
+  const tripDays = new Map()
+  for (const t of d.ld_trips || []) {
+    if (t.status !== 'done' || !t.start_date) continue
+    for (let x = new Date(t.start_date + 'T00:00'), i = 0; dayKey(x) <= (t.end_date || t.start_date) && i < 30; x = addDays(x, 1), i++) {
+      const p = t.places?.[Math.min(i, (t.places?.length || 1) - 1)]
+      if (p) tripDays.set(dayKey(x), `${PREF[Number(p.pref)] || ''}${p.name}`)
+    }
+  }
+  // 海外（架空）：4年前の秋にパリ
+  const paris = new Date(Y - 4, 9, 12)
+  for (let i = 0; i < 5; i++) tripDays.set(dayKey(addDays(paris, i)), 'フランス・Paris（Ile-de-France）')
+  const rows = []
+  for (let x = new Date(Y - 6, 0, 1); dayKey(x) <= todayK; x = addDays(x, 1)) {
+    const k = dayKey(x), y = x.getFullYear(), wd = x.getDay(), r = R()
+    if (y < Y - 4) { if (r < 0.12) rows.push({ date: k, photos: 1 + Math.floor(R() * 8), source: '写真のみ（位置情報なし）' }); continue }
+    const src = y >= Y - 2 ? 'タイムライン＋写真' : '写真の位置情報'
+    const trip = tripDays.get(k)
+    if (trip) { rows.push({ date: k, place: trip, route: trip, far_km: trip.startsWith('フランス') ? 9700 : 60 + Math.round(R() * 900), far_place: trip, transport: trip.startsWith('フランス') ? '飛行機・電車・徒歩' : '電車・徒歩', photos: 20 + Math.floor(R() * 80), source: src }); continue }
+    if (r < 0.1) continue // 記録のない日
+    if (wd >= 1 && wd <= 5 && r < 0.78) rows.push({ date: k, place: WORK, route: `${HOME} → ${WORK}`, home_work: '自宅・職場', far_km: 11, transport: '電車・徒歩', photos: Math.floor(R() * 3), source: src })
+    else if (wd >= 1 && wd <= 5) rows.push({ date: k, place: HOME, route: HOME, home_work: '自宅', far_km: Math.round(R() * 2), transport: '徒歩', photos: Math.floor(R() * 2), source: src })
+    else if (r < 0.2) { const [p, km] = pick(FAR); rows.push({ date: k, place: p, route: `${HOME} → ${p}`, far_km: km, far_place: p, transport: pick(['車', '電車・徒歩']), photos: 10 + Math.floor(R() * 50), source: src }) }
+    else { const p = pick(NEAR); rows.push({ date: k, place: p, route: `${HOME} → ${p}`, home_work: '自宅', far_km: 3 + Math.round(R() * 15), transport: pick(['徒歩', '電車・徒歩', '自転車']), photos: 2 + Math.floor(R() * 20), source: src }) }
+  }
+  const MEMOS = [
+    '長女の運動会。リレーで2人抜いて、本人より自分が泣きそうだった', '在宅勤務。昼休みに近所の公園を一周。銀杏が黄色い',
+    '久しぶりに大学の友人と飲む。転職の話を聞いて刺激を受けた', '朝から雨。家で読書。読みかけの本を最後まで読んだ',
+    '新しいプロジェクトのキックオフ。緊張したけど、なんとか話せた', '家族で鎌倉。大仏の中に入れると知って長男が大喜び',
+    '健康診断。体重が去年より2kg減っていた。ランニングの成果？', '初めて10km走れた。ペースは遅いけど、完走できたのがうれしい',
+    'パートナーと二人で映画。久しぶりにゆっくり話せた', '仕事でミス。上司に相談して、なんとか収まった。次は確認を2回',
+    '大掃除。押し入れから昔の写真が出てきて、手が止まる', '資格試験の申し込みをした。あと3か月、毎朝30分',
+    '父と電話。声が元気でほっとした', '長男が自転車の補助輪なしで乗れた', '一日中、子どもと公園。夕焼けがきれいだった',
+    '同期の送別会。また一緒に働けたらいいね、と話した',
+  ]
+  const memoOn = (k, text) => { const i = rows.findIndex(r => r.date === k); if (i >= 0) rows[i].memo = text; else rows.push({ date: k, memo: text }) }
+  MEMOS.forEach((m, i) => { const k = dayKey(addDays(today, -(9 + i * 53 + Math.floor(R() * 20)))); memoOn(k, m) })
+  // 「過去の今日」に出るように、今日と同じ月日にもいくつか
+  const md = todayK.slice(5)
+  if (md !== '02-29') {
+    memoOn(`${Y - 1}-${md}`, '朝いちばんに散歩。去年の今ごろは何をしていたかな、と思った')
+    memoOn(`${Y - 2}-${md}`, '子どもたちと初めてのプラネタリウム。長女は最後まで起きていた')
+    memoOn(`${Y - 4}-${md}`, '新しいチームに異動して1か月。少しずつ慣れてきた')
+  }
+  memoOn(dayKey(addDays(today, -1)), '仕事のあと、久しぶりにジムへ。体が重い')
+  return rows.sort((a, b) => a.date.localeCompare(b.date))
+}
+
+// 価値観ワーク（架空）。夢・目標 → 価値観ワークの見本。デモのビジョン・価値観（家族・誠実・好奇心・健康・貢献）とそろえてある
+function demoValueWork() {
+  const now = new Date(), Y = now.getFullYear()
+  let pos = 0
+  const row = (kind, title, body, data, extra = {}) => ({ id: uuid(), kind, title, body, data, position: ++pos, ...extra })
+  return [
+    row('model', '祖父', '町の小さな工務店を営みながら、頼まれごとを断らなかった。誰にでも同じ態度で接し、約束の時間に遅れたことがない。', { who: 'near', wwtd: '目の前の人の役に立つことを、まず一つやる。損得は後で考える', values: ['誠実', '貢献', '信頼'] }),
+    row('model', '前職の上司（Kさん）', '失敗した部下を責めず「次はどうする？」と聞く人だった。そのうえで、自分は誰よりも勉強していた。', { who: 'near', wwtd: '任せて、待つ。自分は学び続ける背中を見せる', values: ['思いやり', '成長', '学び'] }),
+    row('model', '伊能忠敬', '50歳で家業を譲ってから天文学を学び、日本地図をつくった。始めるのに遅すぎることはないと教えてくれる。', { who: 'famous', wwtd: '年齢を理由にせず、いまから学び始める', values: ['好奇心', '挑戦', '学び'] }),
+    row('values', '', '', {
+      picked: ['家族', '誠実', '好奇心', '健康', '貢献', '信頼', '学び', '成長', '挑戦', '思いやり', '自由', 'ユーモア', '感謝', 'バランス', '経済的自由', '冒険'],
+      kept: ['家族', '誠実', '好奇心', '健康', '貢献', '学び', '挑戦', '信頼', '自由', 'ユーモア'],
+      notes: {
+        家族: { meaning: '家族との時間と約束を、仕事と同じ重さで守る', live: 3 },
+        誠実: { meaning: '言ったことはやる。できないことは早めに言う', live: 4 },
+        好奇心: { meaning: '知らないことを面白がって、まず触ってみる', live: 4 },
+        健康: { meaning: '眠る・動く・食べるを整えて、長く走れる体でいる', live: 2 },
+        貢献: { meaning: '自分の経験で、誰かの挑戦を後押しする', live: 3 },
+      },
+    }),
+    row('interview', '自分', '', { rel: 'self', date: dayKey(addDays(now, -50)), insight: '', values: [], answers: {
+      strength: '段取りと、数字で整理すること', alive: '新しいことを調べて、人に説明しているとき', value: '約束を守ること', thanks: '', grow: '抱え込みすぎる', future: '独立して、小さな会社の経営を手伝っている' } }),
+    row('interview', 'パートナー', '', { rel: 'family', date: dayKey(addDays(now, -45)), insight: '「人の話を聞いているときがいちばん楽しそう」は意外だった。自分では説明する側だと思っていた', values: ['家族', '好奇心', 'つながり'], answers: {
+      strength: '最後まで投げ出さないところ。子どもにも同じように接してくれる', alive: '誰かの相談に乗って、一緒に考えているとき', value: '家族との約束。あと、ちゃんと説明すること', thanks: '仕事に復帰するとき、毎朝の送りを全部引き受けてくれた', grow: '疲れているのに「大丈夫」と言うところ', future: '若い人の相談に乗っていそう' } }),
+    row('interview', '大学時代の友人', '', { rel: 'friend', date: dayKey(addDays(now, -38)), insight: '「面白がる力」と言われた。好奇心は昔から変わっていないらしい', values: ['好奇心', '冒険'], answers: {
+      strength: 'なんでも面白がる力', alive: '旅先で、知らない店に入っていくとき', value: '筋を通すこと', thanks: '転職のとき、夜中まで話を聞いてくれた', grow: '', future: '何か新しいことを始めていそう' } }),
+    row('circle', '毎朝30分の英語', '', { ring: 'influence', action: '6時に起きて、オーバーラッピングを1本' }),
+    row('circle', '子どもの話を最後まで聞く', '', { ring: 'influence', action: '夕食のときはスマホを別の部屋に置く' }),
+    row('circle', '健康診断の再検査を受ける', '', { ring: 'influence', action: '' }),
+    row('circle', '会社の業績・方針', '', { ring: 'concern' }),
+    row('circle', '景気と金利の先行き', '', { ring: 'concern' }),
+    row('circle', '親の体調', '', { ring: 'concern' }),
+    row('circle', 'AI で仕事がどう変わるか', '', { ring: 'concern' }),
+    row('eulogy', '', '', {
+      funeral: {
+        family: '忙しくても、家族との約束は必ず守る人でした。子どもたちの「やってみたい」を、いつも一番に面白がってくれました',
+        friend: 'いつも何かに夢中で、会うたびに新しい話を聞かせてくれた。困ったときに、黙って話を聞いてくれる友人でした',
+        work: '若い人の挑戦を、最後まで信じて任せてくれる人でした。彼のおかげで、今の自分があるという人がたくさんいます',
+        community: '',
+      },
+      epitaph: '人の挑戦を、いちばん近くで応援した人',
+      gap: '家族の言葉は書けたのに、いまは平日ほとんど子どもと話せていない。地域の人のスピーチは何も浮かばなかった',
+    }),
+    row('role', 'パートナー', '', { ideal: 'いちばんの相談相手で、お互いの挑戦を応援し合う', goal: '月に1回、ふたりだけで食事に行く' }),
+    row('role', '親', '', { ideal: '子どもが何でも話せる、いちばんの味方でいる', goal: '毎週土曜の朝は子どもと公園に行く' }),
+    row('role', '仕事での役割', '', { ideal: 'メンバーの挑戦を任せて、待って、支えるリーダー', goal: 'メンバー全員と隔週で1on1を続ける' }),
+    row('role', '子ども（親との関係）', '', { ideal: '両親が安心して暮らせるよう、近況をこまめに知っておく', goal: '' }),
+    row('role', '自分自身（刃を研ぐ）', '', { ideal: '学び続け、健康で、機嫌よくいる', goal: '' }),
+    row('sharpen', '', '', { body: '週3回のウォーキング、23時には寝る', mind: '月2冊の読書と、毎朝の英語', spirit: '日曜の夜に1週間をふりかえる', social: '月1回は友人と会う' }),
+    ...[['締め切り直前の資料づくり', 1], ['子どもの急な発熱の対応', 1], ['毎朝の英語', 2], ['週末の家族の時間', 2], ['メンバーとの1on1', 2], ['ウォーキング', 2], ['定例会議の半分', 3], ['すぐ返さなくてよいメール', 3], ['寝る前の動画', 4], ['なんとなくのネットサーフィン', 4]]
+      .map(([t, q]) => row('matrix', t, '', { q })),
+    row('share', '', '', { now: { 1: 35, 2: 15, 3: 30, 4: 20 }, ideal: { 1: 25, 2: 40, 3: 20, 4: 15 }, note: '寝る前の動画をやめて、その30分を読書と英語に。定例会議は半分に減らせないか提案する' }),
+    row('mission', '', '私は、家族・誠実・好奇心・健康・貢献を大切にし、学び続けて人の挑戦を面白がれる人であり続ける。\n自分の経験と知恵で、関わる人の挑戦を後押しする。\n迷ったときは、10年後の自分が誇れるほうを選ぶ。',
+      { be: '学び続けて、人の挑戦を面白がれる人', do: '自分の経験と知恵で、関わる人の挑戦を後押しする', base: '10年後の自分が誇れるほう' }),
+    row('mission_v', `${Y - 1}-12-30`, '家族を大切にし、仕事で成果を出し、健康でいる。', {}, { created_at: `${Y - 1}-12-30T03:00:00.000Z` }),
+  ]
 }

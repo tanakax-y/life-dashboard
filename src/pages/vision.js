@@ -1,10 +1,11 @@
-// 夢・目標：ビジョンと価値観・ライフバランス（人生の輪）・目標・やりたいことリスト
+// 夢・目標：ビジョンと価値観・価値観ワーク（values.js）・ライフバランス（人生の輪）・目標・やりたいことリスト
 import { html, useState, useMemo, todayKey, fmtDate, untilText, keyToDate, ageAt, cls, round, avg } from '../lib.js'
 import { useStore, api } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, InlineText, useLocal, go, Modal } from '../ui.js'
 import { Icon } from '../icons.js'
 import { Radar, Meter, LineChart } from '../charts.js'
 import { WHEEL } from '../analysis.js'
+import { ValuesWork } from './values.js'
 
 const HORIZON = [['life', '人生'], ['10y', '10年'], ['3y', '3年'], ['1y', '今年'], ['q', '今期（3ヶ月）']]
 const AREAS = [['family', '家族'], ['work', '仕事'], ['money', 'お金'], ['health', '健康'], ['growth', '学び・成長'], ['people', '人間関係'], ['fun', '遊び・趣味'], ['purpose', '生きがい・貢献']]
@@ -17,8 +18,9 @@ export function Vision({ sub }) {
   const t = sub || tab
   return html`<div class="page">
     <${PageHead} title="夢・目標" sub="どう生きたいか（ビジョン）から、今期やることまでを一本の線でつなぐ" />
-    <${Tabs} tabs=${[['vision', 'ビジョン・価値観'], ['wheel', 'ライフバランス'], ['goals', '目標'], ['bucket', 'やりたいこと']]} value=${t} onChange=${k => { setTab(k); if (sub) go('vision') }} />
+    <${Tabs} tabs=${[['vision', 'ビジョン・価値観'], ['values', '価値観ワーク'], ['wheel', 'ライフバランス'], ['goals', '目標'], ['bucket', 'やりたいこと']]} value=${t} onChange=${k => { setTab(k); if (sub) go('vision') }} />
     ${t === 'vision' && html`<${VisionTab} s=${s} />`}
+    ${t === 'values' && html`<${ValuesWork} s=${s} />`}
     ${t === 'wheel' && html`<${Wheel} s=${s} />`}
     ${t === 'goals' && html`<${Goals} s=${s} />`}
     ${t === 'bucket' && html`<${Bucket} s=${s} />`}
@@ -35,13 +37,13 @@ function VisionTab({ s }) {
     <${Card} class="span2 vision-card" title="ビジョン（どんな人生を送りたいか）" sub="10年後・20年後、どんな毎日を送り、誰とどんな関係でいたいか">
       <${InlineText} class="big" value=${p.vision} onSave=${x => api.saveProfile({ vision: x })} placeholder="クリックして書く（例：家族が笑って過ごせる毎日をつくりながら、学び続け、誰かの役に立つ仕事を楽しむ）" />
     <//>
-    <${Card} title="ミッション（何のために）">
+    <${Card} title="ミッション（何のために）" right=${html`<button class="link" onClick=${() => go('vision', 'values')}>価値観ワークでまとめる →</button>`}>
       <${InlineText} value=${p.mission} onSave=${x => api.saveProfile({ mission: x })} placeholder="自分は何によって人の役に立ちたいか" />
     <//>
     <${Card} title="今年のテーマ">
       <${InlineText} multiline=${false} value=${p.annual_theme} onSave=${x => api.saveProfile({ annual_theme: x })} placeholder="一言で（例：整える、そして挑む）" />
     <//>
-    <${Card} title="大切にしている価値観" sub="迷ったときの判断軸">
+    <${Card} title="大切にしている価値観" sub="迷ったときの判断軸" right=${html`<button class="link" onClick=${() => go('vision', 'values')}>価値観ワークで見つける →</button>`}>
       <div class="tags">${vals.map(x => html`<span class="val">${x}<button onClick=${() => api.saveProfile({ core_values: vals.filter(y => y !== x) })} aria-label="削除">✕</button></span>`)}</div>
       <div class="quick" style="margin-top:10px"><input value=${v} placeholder="例：誠実・好奇心・家族" onInput=${e => setV(e.target.value)} onKeyDown=${e => e.key === 'Enter' && !e.isComposing && addV()} /><button class="btn soft" onClick=${addV}>追加</button></div>
     <//>

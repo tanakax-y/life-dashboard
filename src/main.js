@@ -7,12 +7,14 @@ import { Icon } from './icons.js'
 import { Home } from './pages/home.js'
 import { Future } from './pages/future.js'
 import { Past } from './pages/past.js'
+import { Diary } from './pages/diary.js'
 import { World } from './pages/world.js'
 import { Vision } from './pages/vision.js'
 import { Library } from './pages/library.js'
 import { Money } from './pages/money.js'
 import { Risk } from './pages/risk.js'
 import { LogPage } from './pages/log.js'
+import { Health } from './pages/health.js'
 import { Learn } from './pages/learn.js'
 import { Career } from './pages/career.js'
 import { Settings } from './pages/settings.js'
@@ -22,6 +24,7 @@ export const PAGES = [
   { id: 'home', label: 'ホーム', icon: 'home', C: Home, group: 'いま' },
   { id: 'future', label: '未来年表', icon: 'future', C: Future, group: '時間' },
   { id: 'past', label: '振り返り・棚卸', icon: 'past', C: Past, group: '時間' },
+  { id: 'diary', label: '日記', icon: 'diary', C: Diary, group: '時間' },
   { id: 'world', label: '世の中の予定', icon: 'globe', C: World, group: '時間' },
   { id: 'vision', label: '夢・目標', icon: 'star', C: Vision, group: '自分' },
   { id: 'library', label: '本・心得・名言', icon: 'book', C: Library, group: '自分' },
@@ -30,6 +33,7 @@ export const PAGES = [
   { id: 'money', label: 'お金・CF', icon: 'money', C: Money, group: 'ツイン' },
   { id: 'risk', label: 'リスク・DD', icon: 'shield', C: Risk, group: 'ツイン' },
   { id: 'log', label: 'ログ分析', icon: 'pulse', C: LogPage, group: 'ツイン' },
+  { id: 'health', label: '健康', icon: 'heart', C: Health, group: 'ツイン' },
   { id: 'settings', label: '設定', icon: 'gear', C: Settings, group: '' },
 ]
 const MOBILE = ['home', 'future', 'money', 'log']
