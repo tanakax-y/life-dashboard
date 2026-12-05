@@ -25,7 +25,8 @@ const kcal = (v: number, u: string) => u === 'kj' ? v / 4.184 : v
 const km = (v: number, u: string) => u === 'm' ? v / 1000 : u === 'mi' ? v * 1.609344 : v
 const cm = (v: number, u: string) => u === 'm' ? v * 100 : u === 'in' ? v * 2.54 : v
 const kg = (v: number, u: string) => u === 'lb' ? v * 0.45359237 : v
-const pct = (v: number) => v <= 1 ? v * 100 : v
+// 単位が % なら そのまま（0.6% のような小さい値を 60% にしない）。単位なしの 0〜1 だけ 100 倍する
+const pct = (v: number, u = '') => u.includes('%') ? v : v <= 1 ? v * 100 : v
 const kmh = (v: number, u: string) => u === 'm/s' ? v * 3.6 : u === 'mi/hr' ? v * 1.609344 : v
 const HAE: Record<string, Conv> = {
   step_count: ['steps', same], walking_running_distance: ['walking_km', km], active_energy: ['active_kcal', kcal],
