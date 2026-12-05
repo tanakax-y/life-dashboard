@@ -1,4 +1,4 @@
--- 未適用。適用したら、この行を「適用済み（日付, Supabase プロジェクト aowozgaddvxfrmxvhdms）。記録用の写し。」に直す。
+-- 適用済み（2026-12-06, Supabase プロジェクト aowozgaddvxfrmxvhdms）。記録用の写し。
 -- LifeDashboard「ログ分析 → スマホ」：iPhone のスクリーンタイムとモバイル通信量。
 -- iOS ではスクリーンタイムも通信量も自動では読めないので、次の3つで集める
 --   1) ld_phone_app_events … ショートカットの個人用オートメーション（アプリを開いた／閉じた）から Edge Function phone-ingest が書く。1行＝1回の開く・閉じる

@@ -35,6 +35,13 @@ export const SOURCES = [
     how: 'claude.ai の定期タスク → world-ingest', when: '毎朝 4:00',
     fix: '毎朝4時の自動更新（claude.ai の定期タスク）を確かめてください',
     go: ['world'], setup: ['world', 'auto', '世の中の予定 → 自動更新'] },
+  // スマホ：週・月の手入力は、お知らせ（notify.js の screentime・mobiledata）が週・月の区切りで見る
+  { id: 'screentime', label: 'スクリーンタイム（週）', table: 'ld_screen_time_weeks', col: 'week_start',
+    how: '週1回の手入力（iPhone の設定 → スクリーンタイム）', when: '毎週', go: ['log', 'phone'] },
+  { id: 'phoneapps', label: 'アプリの開閉', table: 'ld_phone_app_events', col: 'at', ts: true,
+    how: 'iPhone のショートカット → phone-ingest', when: '随時', go: ['log', 'phone'], setup: ['log', 'phone', 'ログ分析 → スマホ'] },
+  { id: 'mobiledata', label: 'モバイル通信量', table: 'ld_mobile_data_months', col: 'month',
+    how: '月1回の手入力（携帯会社のアプリ）', when: '毎月', go: ['log', 'phone'] },
   { id: 'diary', label: '日記の場所', table: 'ld_diary_days', col: 'date',
     how: 'タイムライン・写真の位置情報の取り込み', when: '随時', go: ['diary'] },
 ]

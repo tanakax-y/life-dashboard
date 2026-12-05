@@ -229,7 +229,7 @@ class Local {
   async lifelog(fromDate) { const d = await this.db(); const f = fromDate.toISOString(); const l = d.lifelog; return { ...l, logs: l.logs.filter(x => x.started_at >= f), memos: l.memos.filter(x => x.created_at >= f), smokes: (l.smokes || []).filter(x => x.at >= f) } }
   async sourceStatus(x) {
     const d = await this.db()
-    const rows = { health_metrics_daily: d.health, tb_logs: d.lifelog?.logs, tb_smokes: d.lifelog?.smokes, ld_studyplus_records: d.studyplus_records, ld_diary_days: d.diary_days }[x.table] ?? d[x.table] ?? []
+    const rows = { health_metrics_daily: d.health, tb_logs: d.lifelog?.logs, tb_smokes: d.lifelog?.smokes, ld_studyplus_records: d.studyplus_records, ld_diary_days: d.diary_days, ld_phone_app_events: d.phoneEvents }[x.table] ?? d[x.table] ?? []
     const ok = rows.filter(r => r[x.col] != null && (!x.keep || x.keep(r)))
     return { last: ok.reduce((m, r) => (r[x.col] > m ? r[x.col] : m), '') || null, count: ok.length }
   }
