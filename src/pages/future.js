@@ -6,6 +6,7 @@ import { Icon } from '../icons.js'
 import { LifeWeeks, Meter } from '../charts.js'
 import { autoMilestones, schoolStage, EVENT_CATS, remainingTimes, lifeStages, financialAssetsAt } from '../sim.js'
 import { useSim, tripEvents } from '../derived.js'
+import { careerMilestones } from '../career.js'
 import { EventModal, PersonModal, PeopleIssues } from './common.js'
 import { TripModal } from './travel.js'
 import { ColumnsModal, UnlockModal, CellText, secretMem, saveSecret, useSecretTaps } from './futurecols.js'
@@ -66,10 +67,8 @@ function Timeline({ s, onEdit, onTrip }) {
     // 自動の節目（同じ日に自分で登録した出来事があればそちらだけ）
     const auto = showAuto ? autoMilestones(p, people).filter(a => a.date >= fromK && !own.some(e => e.date === a.date)).map(a => ({ ...a, kind: 'auto' })) : []
     const career = []
-    for (const c of s.ld_career) {
-      if (c.start_date && c.start_date >= fromK) career.push({ id: 'cs:' + c.id, date: c.start_date, title: `${c.org}${c.role ? '・' + c.role : ''}`, category: 'career', kind: 'career', note: c.summary })
-      if (c.end_date && c.end_date >= fromK) career.push({ id: 'ce:' + c.id, date: c.end_date, title: `${c.org} 退職`, category: 'career', kind: 'career' })
-    }
+    // 経歴：入社・異動・退職、入学・卒業（同じ会社名で続く役割は異動。退職は会社を離れたときだけ）
+    for (const m of careerMilestones(s.ld_career)) if (m.date >= fromK) career.push({ id: m.id, date: m.date, title: m.title, category: m.category, kind: 'career', note: m.note })
     const trips = tripEvents(s.ld_trips).filter(e => e.date >= fromK)
     return [...own, ...auto, ...career, ...trips]
   }, [s.ld_events, s.ld_career, s.ld_trips, p, people, showAuto, fromK])

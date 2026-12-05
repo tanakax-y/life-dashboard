@@ -53,7 +53,10 @@ function buildBase() {
     ev(`${ago(60)}-10-01`, '夫婦で世界一周', 'travel', null, { cost: 600 }),
   ]
   const career = [
-    { id: id(), start_date: `${ago(22)}-04-01`, end_date: `${ago(30)}-03-31`, org: '大手メーカー', role: '営業 → 企画', summary: '法人営業として大手顧客を担当。後半は新規事業の企画。', achievements: '担当エリア売上 前年比120%を3年連続／新規事業の立ち上げ（社内表彰）', learnings: '顧客の課題から逆算する。数字で語る。', skills: ['法人営業', '事業企画', '交渉'], satisfaction: 6 },
+    { id: id(), kind: 'edu', start_date: `${ago(15)}-04-01`, end_date: `${ago(18)}-03-31`, org: '県立高校', role: '普通科', summary: 'サッカー部（2年で退部）。数学が得意', achievements: '', learnings: '', skills: [], satisfaction: null },
+    { id: id(), kind: 'edu', start_date: `${ago(18)}-04-01`, end_date: `${ago(22)}-03-31`, org: '私立大学', role: '経済学部 経営学科', summary: 'ゼミで中小企業の事業承継を研究', achievements: '学園祭の実行委員長／簿記3級', learnings: '', skills: ['会計の基礎'], satisfaction: null },
+    { id: id(), start_date: `${ago(22)}-04-01`, end_date: `${ago(26)}-09-30`, org: '大手メーカー', role: '法人営業部', summary: '法人営業として大手顧客を担当。', achievements: '担当エリア売上 前年比120%を3年連続', learnings: '顧客の課題から逆算する。数字で語る。', skills: ['法人営業', '交渉'], satisfaction: 6 },
+    { id: id(), start_date: `${ago(26)}-10-01`, end_date: `${ago(30)}-03-31`, org: '大手メーカー', role: '経営企画部（新規事業）', summary: '社内公募で異動。新規事業の企画と事業計画づくり。', achievements: '新規事業の立ち上げ（社内表彰）', learnings: '小さく試して、数字で判断する。', skills: ['事業企画'], satisfaction: 7 },
     { id: id(), start_date: `${ago(30)}-04-01`, end_date: `${ago(37)}-03-31`, org: 'コンサルティング会社', role: 'コンサルタント', summary: '業務改革・M&A後の統合（PMI）プロジェクト。', achievements: 'PMI プロジェクトを5件リード／財務デューデリジェンスの支援', learnings: '構造化して考える。最悪のシナリオから備える。', skills: ['財務分析', 'PMI', 'プロジェクト管理', '資料作成'], satisfaction: 7 },
     { id: id(), start_date: `${ago(37)}-04-01`, end_date: null, org: '事業会社（現職）', role: '経営企画マネージャー', summary: '中期経営計画・新規事業投資の評価。', achievements: '中計の策定／新規事業3件の投資判断', learnings: 'チームで成果を出す。任せる勇気。', skills: ['経営企画', 'マネジメント', 'AI活用'], satisfaction: 7 },
   ]
