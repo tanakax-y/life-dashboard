@@ -96,6 +96,12 @@ TABLES.push('ld_value_work')
 ORDER.ld_value_work = 'position'
 HAS_UPDATED.add('ld_value_work')
 
+// スマホ（ログ分析）：スクリーンタイムの週の値と、モバイル通信量の月の値（どちらも手入力）。
+// アプリの開閉の記録（ld_phone_app_events）は行が多いので、スマホのタブを開いたときに日 × アプリの集計だけを読む
+TABLES.push('ld_screen_time_weeks', 'ld_mobile_data_months')
+Object.assign(ORDER, { ld_screen_time_weeks: 'week_start', ld_mobile_data_months: 'month' })
+HAS_UPDATED.add('ld_screen_time_weeks').add('ld_mobile_data_months')
+
 // Supabase は1回で最大1000行なので、ページを分けて全部取る
 async function fetchAll(make) {
   const out = []
@@ -162,6 +168,14 @@ class Remote {
   async upsertHealth(rows) {
     const { error } = await sb.from('health_metrics_daily').upsert(rows.map(r => ({ ...r, user_id: this.userId, updated_at: nowIso() })), { onConflict: 'user_id,day,metric' }); if (error) throw error
   }
+  // アプリの開閉：日（日本時間）× アプリの使用時間（DB の関数 ld_phone_usage で集計）と、最近受け取った記録
+  async phone(days = 400) {
+    const [daily, recent] = await Promise.all([
+      fetchAll(() => sb.rpc('ld_phone_usage', { p_days: days }).order('day').order('app')),
+      sb.from('ld_phone_app_events').select('app,event,at').order('at', { ascending: false }).limit(12).then(({ data, error }) => { if (error) throw error; return data }),
+    ])
+    return { daily, recent }
+  }
   async listTokens(t = 'health_ingest_tokens') { const { data, error } = await sb.from(t).select('token_hash,label,created_at,last_used_at').order('created_at'); if (error) throw error; return data }
   async addToken(token_hash, label, t = 'health_ingest_tokens') { const { error } = await sb.from(t).insert({ token_hash, label, user_id: this.userId }); if (error) throw error }
   async removeToken(token_hash, t = 'health_ingest_tokens') { const { error } = await sb.from(t).delete().eq('token_hash', token_hash); if (error) throw error }
@@ -221,6 +235,13 @@ class Local {
   }
   async health(fromDate) { const d = await this.db(); const k = dayKey(fromDate); return d.health.filter(h => h.day >= k) }
   async upsertHealth(rows) { await this.write(d => { for (const r of rows) { const i = d.health.findIndex(h => h.day === r.day && h.metric === r.metric); if (i >= 0) d.health[i] = r; else d.health.push(r) } }) }
+  async phone(days = 400) {
+    let d = await this.db()
+    // スマホの機能より前に作ったデモには開閉の記録がないので、そこだけ足す
+    if (!d.phoneDaily) { const { buildPhoneDemo } = await import('./demo.js'); const p = buildPhoneDemo(); await this.write(x => { x.phoneDaily = p.phoneDaily; x.phoneEvents = p.phoneEvents }); d = await this.db() }
+    const from = dayKey(addDays(new Date(), -days))
+    return { daily: d.phoneDaily.filter(r => r.day >= from), recent: d.phoneEvents || [] }
+  }
   async listTokens(t = 'health_ingest_tokens') { const d = await this.db(); return d[TOKEN_KEY[t]] || [] }
   async addToken(token_hash, label, t = 'health_ingest_tokens') { await this.write(d => { (d[TOKEN_KEY[t]] ||= []).push({ token_hash, label, created_at: nowIso(), last_used_at: null }) }) }
   async removeToken(h, t = 'health_ingest_tokens') { await this.write(d => { d[TOKEN_KEY[t]] = (d[TOKEN_KEY[t]] || []).filter(x => x.token_hash !== h) }) }
@@ -260,7 +281,7 @@ export function toast(msg, kind = 'info') { S.toast = { msg, kind, id: Math.rand
 const fail = e => { console.error(e); toast(net.offline ? 'オフラインのため保存できません。電波が戻ってからもう一度どうぞ' : '保存に失敗しました: ' + (e?.message || e), 'error') }
 
 export async function start(backend) {
-  S.backend = backend; S.ready = false; S.error = null; S.lifelog = null; S.health = null
+  S.backend = backend; S.ready = false; S.error = null; S.lifelog = null; S.health = null; S.phone = null; S.phoneLoading = false
   S.finReady = false; S.finLoading = false; S.finError = null; for (const t of FIN_TABLES) S[t] = []
   emit()
   try {
@@ -376,5 +397,17 @@ export function useLifelog() {
   }, [s.ready, s.lifelog])
   return s.lifelog
 }
-export function reloadLifelog() { S.lifelog = null; S.health = null; emit() }
+export function reloadLifelog() { S.lifelog = null; S.health = null; S.phone = null; emit() }
 export function useHealth() { useLifelog(); return S.health }
+
+// アプリの開閉の集計は、スマホのタブを開いたときに読む（読めなかったときは error）
+export function usePhone() {
+  const s = useStore()
+  useEffect(() => {
+    if (!s.ready || s.phone || s.phoneLoading) return
+    S.phoneLoading = true
+    S.backend.phone(400).catch(e => ({ daily: [], recent: [], error: e.message || String(e) }))
+      .then(p => { S.phone = p; S.phoneLoading = false; emit() })
+  }, [s.ready, s.phone])
+  return s.phone
+}

@@ -3,7 +3,7 @@
 //   更新漏れ … 毎日・毎月の記録が止まっている、期限を過ぎたもの
 //   もうすぐ … 近い予定・誕生日・試験・期限・保険の満了など
 // 「見た」記録と「閉じた」記録はこの端末に保存する。種類ごとのオン・オフは設定（プロフィール）に保存して、どの端末でも同じにする
-import { html, useState, useEffect, useRef, todayKey, keyToDate, daysBetween, dayKey, fmtDate, cls, hashStr } from './lib.js'
+import { html, useState, useEffect, useRef, todayKey, keyToDate, daysBetween, dayKey, addDays, fmtDate, cls, hashStr } from './lib.js'
 import { useStore, useLifelog, ensureFin, api } from './store.js'
 import { useStudyplusWindow } from './studyplus.js'
 import { autoMilestones } from './sim.js'
@@ -19,6 +19,7 @@ const TABLE_PAGE = {
   ld_risks: 'risk', ld_insurance_policies: 'risk', ld_world_events: 'world',
   ld_accounts: 'money', ld_balances: 'money', ld_cf_plans: 'money', ld_fin_transactions: 'money', ld_asset_months: 'money',
   ld_learn_subjects: 'learn', ld_learn_entries: 'learn', ld_learn_memos: 'learn',
+  ld_screen_time_weeks: 'log', ld_mobile_data_months: 'log',
 }
 // 世の中の予定は毎朝すべての行の updated_at が新しくなるので、新しく増えた行（created_at）だけを数える
 const CREATED_ONLY = new Set(['ld_world_events'])
@@ -32,6 +33,8 @@ export const RULES = [
   }),
   ['wheel', 'ライフバランス', '自己評価が30日以上前のまま'],
   ['learnplan', '学びの予定', '今月の予定がまだ空'],
+  ['screentime', 'スクリーンタイム', '週1回の手入力が先週の分まで入っていない'],
+  ['mobiledata', 'モバイル通信量', '先月の通信量がまだ入っていない'],
   ['overdue', '期限切れ', '期限を過ぎた目標・行動計画・やりたいこと、見直し日を過ぎたリスク'],
   ['events', '近い予定', '7日以内の予定・旅・節目'],
   ['birthdays', '誕生日', '7日以内の家族・大切な人の誕生日'],
@@ -104,7 +107,7 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
     const n = (s[t] || []).filter(r => { const x = f(r); return x > since && x < loadedAt }).length
     if (n) (fresh[pg] ||= []).push([t, n])
   }
-  const newText = { ld_world_events: '新しい予定', ld_balances: '残高の記録', ld_fin_transactions: '家計の明細', ld_learn_entries: '学びのマス', ld_events: '出来事', ld_trips: '旅の記録', ld_career_items: 'キャリアの記録', ld_quotes: '言葉・心得', ld_risks: 'リスク', ld_goals: '目標', ld_insurance_policies: '保険' }
+  const newText = { ld_world_events: '新しい予定', ld_balances: '残高の記録', ld_fin_transactions: '家計の明細', ld_learn_entries: '学びのマス', ld_events: '出来事', ld_trips: '旅の記録', ld_career_items: 'キャリアの記録', ld_quotes: '言葉・心得', ld_risks: 'リスク', ld_goals: '目標', ld_insurance_policies: '保険', ld_screen_time_weeks: 'スクリーンタイム', ld_mobile_data_months: '通信量' }
   for (const [pg, list] of Object.entries(fresh)) {
     const total = list.reduce((a, [, n]) => a + n, 0)
     const what = list.map(([t, n]) => `${newText[t] || '記録'} ${n}件`).join('・')
@@ -143,6 +146,18 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
   if (s.ld_learn_subjects.length && s.ld_learn_entries.length) {
     const has = s.ld_learn_entries.some(e => (e.month || '').slice(0, 7) === ym)
     if (!has) add({ kind: 'stale', rule: 'learnplan', page: 'learn', key: `stale:learnplan:${ym}`, title: `${Number(ym.slice(5))}月の学びの予定がまだ空です`, text: 'ロードマップに今月やることを入れておきましょう', go: ['learn'] })
+  }
+  // スクリーンタイム（週1回の手入力）：前に入れた週の次の週が終わって1週間たっても入っていない（日曜はじまりなら日曜、月曜はじまりなら月曜に知らせる）
+  if (s.ld_screen_time_weeks?.length) {
+    const last = maxBy(s.ld_screen_time_weeks, r => r.week_start)
+    const n = last ? Math.floor((ago(last) - 7) / 7) : 0
+    if (n >= 1) add({ kind: 'stale', rule: 'screentime', page: 'log', key: `stale:screentime:${last}`, title: n === 1 ? 'スクリーンタイムの先週の分がまだです' : `スクリーンタイムが${n}週分入っていません`, text: `${md(dayKey(addDays(keyToDate(last), 7)))}からの週がまだです。設定 → スクリーンタイム の「週」の画面を見て入れましょう`, go: ['log', 'phone'] })
+  }
+  // モバイル通信量（月1回の手入力）：先月の分がまだ
+  if (s.ld_mobile_data_months?.length) {
+    const last = maxBy(s.ld_mobile_data_months, r => r.month).slice(0, 7)
+    const pm = dayKey(new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 2, 1)).slice(0, 7)
+    if (last && last < pm) add({ kind: 'stale', rule: 'mobiledata', page: 'log', key: `stale:mobiledata:${pm}`, title: `${Number(pm.slice(5))}月の通信量がまだです`, text: `携帯会社のアプリ（マイページ）で先月のデータ利用量を見て入れましょう（最後の記録：${Number(last.slice(0, 4))}年${Number(last.slice(5))}月）`, go: ['log', 'phone'] })
   }
   const overdue = [
     [s.ld_goals.filter(g => g.status === 'active' && g.target_date && g.target_date < today), '目標', 'vision', 'goals'],

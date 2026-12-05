@@ -1096,6 +1096,21 @@ textarea.full-w { width: 100%; }
 .tbl.wi td { padding: 4px 6px; vertical-align: middle; }
 .tbl.wi .cell-in { min-width: 0; }
 
+/* ログ分析 → スマホ */
+.ph-bar { margin: 4px 0 2px; }
+.ph-list li { grid-template-columns: minmax(80px, 1.2fr) 60px minmax(40px, 1fr) 44px 58px; }
+.ph-list li small:last-child { text-align: right; }
+.ph-hm input { width: 72px; flex: none; }
+.ph-app { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-top: 6px; }
+.ph-recent li { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.ph-recent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-open { color: var(--good); font-weight: 600; } .ph-close { color: var(--muted); font-weight: 600; }
+.ph-entries .sub-h { margin-top: 0; }
+@media (max-width: 560px) {
+  .ph-app { grid-template-columns: 1fr; gap: 4px; margin-top: 10px; }
+  .ph-list li { grid-template-columns: minmax(70px, 1fr) 52px minmax(30px, .8fr) 40px 52px; gap: 6px; }
+}
+
 /* ---------- 夢・目標 → 価値観ワーク ---------- */
 .vw { display: flex; flex-direction: column; gap: 16px; }
 .vw-intro p { font-size: 13.5px; line-height: 1.75; color: var(--text2); }
