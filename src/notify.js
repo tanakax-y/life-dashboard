@@ -126,8 +126,11 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
   /* 更新漏れ（一度も使っていないものは知らせない） */
   const ym = today.slice(0, 7)
   if (s.ld_accounts.length && s.ld_balances.length) {
+    // 月初（1日の自動実行）に「前の月の末日」付けで記録する。前月末の記録がなく、2日以降なら知らせる
     const last = maxBy(s.ld_balances, b => b.as_of)
-    if (last && last.slice(0, 7) < ym) add({ kind: 'stale', rule: 'balances', page: 'money', key: `stale:balances:${ym}`, title: `${Number(ym.slice(5))}月の残高がまだです`, text: `Moneytree を見て、月初の残高を記録しましょう（最後の記録：${fmtDate(last)}）`, go: ['money', 'bs'] })
+    const pm = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 1, 0) // 前の月の末日
+    const prevEnd = `${pm.getFullYear()}-${String(pm.getMonth() + 1).padStart(2, '0')}-${String(pm.getDate()).padStart(2, '0')}`
+    if (last && last < prevEnd && Number(today.slice(8)) >= 2) add({ kind: 'stale', rule: 'balances', page: 'money', key: `stale:balances:${prevEnd}`, title: `${pm.getMonth() + 1}月末の残高がまだです`, text: `毎月1日の自動記録（Moneytree）が動いていないかもしれません。Moneytree にログインして、タスクを「今すぐ実行」してください（最後の記録：${fmtDate(last)}）`, go: ['money', 'bs'] })
   }
   if (health?.length) {
     const last = maxBy(health.filter(healthOk), h => h.day)
