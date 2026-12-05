@@ -896,6 +896,76 @@ textarea.full-w { width: 100%; }
 .pref-c.on { outline: 2px solid var(--text); outline-offset: 1px; }
 @media (max-width: 900px) { .japan-layout { grid-template-columns: minmax(0, 1fr); } }
 
+/* ---------- 日記（タテ＝日、ヨコ＝年） ---------- */
+/* 色分け：--kb はマスの地の色、--kc は線の色 */
+.k-far { --kb: color-mix(in oklab, var(--s2) 17%, var(--surface)); --kc: var(--s2); }
+.k-abroad { --kb: color-mix(in oklab, var(--s7) 19%, var(--surface)); --kc: var(--s7); }
+.k-near { --kb: color-mix(in oklab, var(--s1) 7%, var(--surface)); --kc: var(--s1); }
+.k-photo { --kb: var(--surface); --kc: var(--muted2); }
+.dx-otd { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.dx-oc { display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: left; padding: 10px 12px 10px 14px; border-radius: 11px; background: var(--kb, var(--surface2)); box-shadow: inset 3px 0 0 var(--kc, var(--border2)), 0 0 0 1px var(--border); }
+.dx-oc:hover { filter: brightness(.98); }
+.dx-oc.now { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 2px var(--accent); }
+.dx-oc-h { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--muted); }
+.dx-oc-h b { font-size: 14px; color: var(--text); }
+.dx-oc-p { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dx-oc-m { font-size: 12.5px; color: var(--text2); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.dx-oc-x { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dx-bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.dx-bar .chip { padding: 3px 9px; }
+.dx-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--text2); }
+.dx-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.dx-sw { width: 12px; height: 12px; border-radius: 3px; background: var(--kb); box-shadow: inset 0 0 0 1px var(--border2); }
+.dx-sw.dot { width: 7px; height: 7px; border-radius: 50%; box-shadow: none; }
+.dx-wrap { overflow: auto; max-height: calc(100dvh - 190px); min-height: 320px; border: 1px solid var(--border); border-radius: 10px; overscroll-behavior: contain; }
+.dx { border-collapse: separate; border-spacing: 0; font-size: 11.5px; }
+.dx th, .dx td { height: 34px; box-sizing: border-box; border-bottom: 1px solid var(--grid); border-right: 1px solid var(--grid); }
+.dx thead th { position: sticky; top: 0; z-index: 3; height: 40px; background: var(--surface); font-size: 12px; font-weight: 700; text-align: center; line-height: 1.15; border-bottom: 1px solid var(--border2); }
+.dx thead th small { display: block; font-size: 10.5px; color: var(--muted); font-weight: 600; }
+.dx thead th.now { color: var(--accent-ink); }
+.dx .dx-d { position: sticky; left: 0; z-index: 2; background: var(--surface); width: 52px; min-width: 52px; padding: 0 8px 0 4px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text2); white-space: nowrap; cursor: pointer; box-shadow: 1px 0 0 var(--border2); }
+.dx thead .dx-d { z-index: 4; cursor: default; }
+.dx td { width: 92px; min-width: 92px; max-width: 92px; padding: 0 8px 0 3px; position: relative; overflow: hidden; white-space: nowrap; background: var(--kb, var(--surface)); cursor: pointer; }
+.dx td:hover { box-shadow: inset 0 0 0 2px var(--accent); }
+.dx .dx-p { display: inline-block; vertical-align: middle; max-width: calc(100% - 15px); overflow: hidden; text-overflow: ellipsis; }
+/* 曜日：マスの左に1文字。土曜は青、日曜は赤、祝日は赤地の「祝」 */
+.dx-wd { display: inline-block; vertical-align: middle; width: 13px; margin-right: 2px; font-size: 10px; font-weight: 600; text-align: center; color: var(--muted2); font-style: normal; }
+.dx-wd.sat, .dx-w.sat { color: var(--s1); }
+.dx-wd.sun, .dx-w.sun, .dx-w.hol { color: var(--critical); }
+.dx-wd.hol { color: #fff; background: var(--critical); border-radius: 3px; line-height: 14px; }
+.dx td.fut .dx-wd:not(.hol), .dx td.na .dx-wd { opacity: .55; }
+.dx td.fut .dx-wd.hol { opacity: .6; }
+.dx-legend .dx-wd { margin: 0; }
+.dx .dx-mt { color: var(--text2); font-style: italic; }
+.dx td.k-photo { color: var(--muted); }
+.dx-dot, .dx-sw.dot { background: var(--accent); }
+.dx-dot { position: absolute; top: 4px; right: 3px; width: 6px; height: 6px; border-radius: 50%; }
+.dx-dot.e, .dx-sw.dot.e { background: var(--s4); }
+.dx td.na { background: var(--rest); cursor: default; }
+.dx td.fut { background: var(--surface2); cursor: default; }
+.dx td.na:hover, .dx td.fut:hover, .dx tr.dx-mh td:hover, .dx-ph td:hover { box-shadow: none; }
+.dx tr.dx-mh th, .dx tr.dx-mh td { height: 26px; background: var(--surface2); font-size: 12px; font-weight: 700; color: var(--text); cursor: default; }
+.dx-ph th, .dx-ph td { vertical-align: top; padding-top: 4px; cursor: default; }
+.dx tr.today th.dx-d { color: var(--accent-ink); background: var(--accent-weak); box-shadow: inset 3px 0 0 var(--accent), 1px 0 0 var(--border2); }
+.dx td.td-today { box-shadow: inset 0 0 0 2px var(--accent); }
+.dx-nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.dx-info { padding: 10px 12px; border-radius: 10px; background: var(--kb, var(--surface2)); box-shadow: inset 3px 0 0 var(--kc, var(--border2)); }
+.dx-pl b { font-size: 15px; }
+.dx-route { color: var(--text2); margin-top: 2px; }
+.dx-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin-top: 8px; font-size: 12.5px; }
+.dx-facts dt { color: var(--muted); }
+.dx-x, .dx-ll { margin-top: 10px; font-size: 13.5px; }
+.dx-ll h4 { margin-bottom: 4px; }
+.dx-ll p { white-space: pre-wrap; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.dx-ll p:last-child { border: 0; }
+#dx-memo + span { display: block; margin-top: 4px; }
+@media (max-width: 900px) {
+  .dx-wrap { max-height: calc(100dvh - 170px); }
+  .dx td { width: 78px; min-width: 78px; max-width: 78px; padding: 0 6px 0 2px; font-size: 11px; }
+  .dx .dx-d { width: 44px; min-width: 44px; padding: 0 6px 0 2px; }
+  .dx-otd { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* ---------- 家計・毎日の支出・資産の計画と実績・取り込み ---------- */
 .month-nav { display: inline-flex; align-items: center; gap: 6px; } .month-nav b { min-width: 7.5em; text-align: center; font-size: 15px; }
 .nowrap { white-space: nowrap; } .pos { color: var(--good-ink); } td.sat { color: var(--s1); }

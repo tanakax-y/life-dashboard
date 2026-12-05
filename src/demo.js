@@ -553,6 +553,61 @@ function demoPolicies(risks) {
   ]
 }
 
+// 日記（架空の居場所とメモ）。場所は直近5年分、その前の2年は「写真だけ」の日がまばらにある。旅の記録の日は、その旅の場所にする
+export function buildDiaryDemo(d = {}) {
+  const R = rng(1201), pick = a => a[Math.floor(R() * a.length)]
+  const today = startOfDay(new Date()), Y = today.getFullYear(), todayK = dayKey(today)
+  const HOME = '東京都杉並区', WORK = '東京都港区'
+  const NEAR = ['東京都新宿区', '東京都渋谷区', '東京都世田谷区', '東京都武蔵野市', '東京都中野区', '東京都練馬区', '東京都三鷹市', '神奈川県川崎市中原区']
+  const FAR = [['神奈川県鎌倉市', 48], ['埼玉県秩父市', 62], ['千葉県木更津市', 50], ['山梨県南都留郡富士河口湖町', 85], ['栃木県日光市', 118], ['静岡県熱海市', 92]]
+  const PREF = { 14: '神奈川県', 27: '大阪府', 47: '沖縄県' }
+  const tripDays = new Map()
+  for (const t of d.ld_trips || []) {
+    if (t.status !== 'done' || !t.start_date) continue
+    for (let x = new Date(t.start_date + 'T00:00'), i = 0; dayKey(x) <= (t.end_date || t.start_date) && i < 30; x = addDays(x, 1), i++) {
+      const p = t.places?.[Math.min(i, (t.places?.length || 1) - 1)]
+      if (p) tripDays.set(dayKey(x), `${PREF[Number(p.pref)] || ''}${p.name}`)
+    }
+  }
+  // 海外（架空）：4年前の秋にパリ
+  const paris = new Date(Y - 4, 9, 12)
+  for (let i = 0; i < 5; i++) tripDays.set(dayKey(addDays(paris, i)), 'フランス・Paris（Ile-de-France）')
+  const rows = []
+  for (let x = new Date(Y - 6, 0, 1); dayKey(x) <= todayK; x = addDays(x, 1)) {
+    const k = dayKey(x), y = x.getFullYear(), wd = x.getDay(), r = R()
+    if (y < Y - 4) { if (r < 0.12) rows.push({ date: k, photos: 1 + Math.floor(R() * 8), source: '写真のみ（位置情報なし）' }); continue }
+    const src = y >= Y - 2 ? 'タイムライン＋写真' : '写真の位置情報'
+    const trip = tripDays.get(k)
+    if (trip) { rows.push({ date: k, place: trip, route: trip, far_km: trip.startsWith('フランス') ? 9700 : 60 + Math.round(R() * 900), far_place: trip, transport: trip.startsWith('フランス') ? '飛行機・電車・徒歩' : '電車・徒歩', photos: 20 + Math.floor(R() * 80), source: src }); continue }
+    if (r < 0.1) continue // 記録のない日
+    if (wd >= 1 && wd <= 5 && r < 0.78) rows.push({ date: k, place: WORK, route: `${HOME} → ${WORK}`, home_work: '自宅・職場', far_km: 11, transport: '電車・徒歩', photos: Math.floor(R() * 3), source: src })
+    else if (wd >= 1 && wd <= 5) rows.push({ date: k, place: HOME, route: HOME, home_work: '自宅', far_km: Math.round(R() * 2), transport: '徒歩', photos: Math.floor(R() * 2), source: src })
+    else if (r < 0.2) { const [p, km] = pick(FAR); rows.push({ date: k, place: p, route: `${HOME} → ${p}`, far_km: km, far_place: p, transport: pick(['車', '電車・徒歩']), photos: 10 + Math.floor(R() * 50), source: src }) }
+    else { const p = pick(NEAR); rows.push({ date: k, place: p, route: `${HOME} → ${p}`, home_work: '自宅', far_km: 3 + Math.round(R() * 15), transport: pick(['徒歩', '電車・徒歩', '自転車']), photos: 2 + Math.floor(R() * 20), source: src }) }
+  }
+  const MEMOS = [
+    '長女の運動会。リレーで2人抜いて、本人より自分が泣きそうだった', '在宅勤務。昼休みに近所の公園を一周。銀杏が黄色い',
+    '久しぶりに大学の友人と飲む。転職の話を聞いて刺激を受けた', '朝から雨。家で読書。読みかけの本を最後まで読んだ',
+    '新しいプロジェクトのキックオフ。緊張したけど、なんとか話せた', '家族で鎌倉。大仏の中に入れると知って長男が大喜び',
+    '健康診断。体重が去年より2kg減っていた。ランニングの成果？', '初めて10km走れた。ペースは遅いけど、完走できたのがうれしい',
+    'パートナーと二人で映画。久しぶりにゆっくり話せた', '仕事でミス。上司に相談して、なんとか収まった。次は確認を2回',
+    '大掃除。押し入れから昔の写真が出てきて、手が止まる', '資格試験の申し込みをした。あと3か月、毎朝30分',
+    '父と電話。声が元気でほっとした', '長男が自転車の補助輪なしで乗れた', '一日中、子どもと公園。夕焼けがきれいだった',
+    '同期の送別会。また一緒に働けたらいいね、と話した',
+  ]
+  const memoOn = (k, text) => { const i = rows.findIndex(r => r.date === k); if (i >= 0) rows[i].memo = text; else rows.push({ date: k, memo: text }) }
+  MEMOS.forEach((m, i) => { const k = dayKey(addDays(today, -(9 + i * 53 + Math.floor(R() * 20)))); memoOn(k, m) })
+  // 「過去の今日」に出るように、今日と同じ月日にもいくつか
+  const md = todayK.slice(5)
+  if (md !== '02-29') {
+    memoOn(`${Y - 1}-${md}`, '朝いちばんに散歩。去年の今ごろは何をしていたかな、と思った')
+    memoOn(`${Y - 2}-${md}`, '子どもたちと初めてのプラネタリウム。長女は最後まで起きていた')
+    memoOn(`${Y - 4}-${md}`, '新しいチームに異動して1か月。少しずつ慣れてきた')
+  }
+  memoOn(dayKey(addDays(today, -1)), '仕事のあと、久しぶりにジムへ。体が重い')
+  return rows.sort((a, b) => a.date.localeCompare(b.date))
+}
+
 // 価値観ワーク（架空）。夢・目標 → 価値観ワークの見本。デモのビジョン・価値観（家族・誠実・好奇心・健康・貢献）とそろえてある
 function demoValueWork() {
   const now = new Date(), Y = now.getFullYear()
