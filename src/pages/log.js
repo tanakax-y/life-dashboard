@@ -1,4 +1,4 @@
-// ログ分析：LifeLog（時間・習慣・タスク・メモ）とヘルスケアを俯瞰する
+// ログ分析：LifeLog（時間・習慣・タスク・メモ）・ヘルスケア・スマホ（スクリーンタイムと通信量）を俯瞰する
 import { html, useState, useMemo, dayKey, keyToDate, addDays, startOfWeek, round, avg, cls, fmtDate, WD, hours, pct, daysBetween } from '../lib.js'
 import { useStore, api, useLifelog, useHealth, reloadLifelog } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, useLocal, go, Stat } from '../ui.js'
@@ -6,6 +6,7 @@ import { Icon } from '../icons.js'
 import { StackedColumns, LineChart, Columns, CellGrid, Meter, Donut, compact } from '../charts.js'
 import { DIMS, dimOf, weekList, dimHoursPerWeek, healthOk } from '../analysis.js'
 import { useLogSummary } from '../derived.js'
+import { Phone } from './log-phone.js'
 
 export const METRICS = {
   steps: { label: '歩数', unit: '歩', fmt: v => Math.round(v).toLocaleString(), color: 'var(--s6)' },
@@ -34,13 +35,14 @@ export function LogPage({ sub }) {
   return html`<div class="page">
     <${PageHead} title="ログ分析" sub="LifeLog で毎日つけている記録を、週・月・年の単位で振り返る"
       right=${html`<${Tabs} small tabs=${[[4, '4週'], [12, '12週'], [26, '半年'], [52, '1年']]} value=${range} onChange=${setRange} /><button class="icon-btn" onClick=${reloadLifelog} title="LifeLog から読み直す"><${Icon} name="refresh" /></button>`} />
-    <${Tabs} tabs=${[['time', '時間の使い方'], ['habit', '習慣'], ['task', 'タスク・メモ'], ['health', 'ヘルスケア']]} value=${t} onChange=${k => { setTab(k); if (sub) go('log') }} />
+    <${Tabs} tabs=${[['time', '時間の使い方'], ['habit', '習慣'], ['task', 'タスク・メモ'], ['health', 'ヘルスケア'], ['phone', 'スマホ']]} value=${t} onChange=${k => { setTab(k); if (sub) go('log') }} />
     ${ll?.error && html`<div class="card errbox"><b>LifeLog のデータを読めませんでした</b><p>${ll.error}</p></div>`}
     ${!ll && html`<div class="loading">LifeLog を読み込み中…</div>`}
     ${sum && t === 'time' && html`<${Time} s=${s} sum=${sum} range=${range} />`}
     ${sum && t === 'habit' && html`<${Habits} s=${s} sum=${sum} range=${range} />`}
     ${sum && t === 'task' && html`<${Tasks} s=${s} sum=${sum} range=${range} />`}
     ${ll && t === 'health' && html`<${Health} health=${health} range=${range} />`}
+    ${t === 'phone' && html`<${Phone} s=${s} sum=${sum} range=${range} />`}
   </div>`
 }
 

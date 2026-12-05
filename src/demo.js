@@ -4,7 +4,7 @@ import { defaultPlan } from './sim.js'
 import { defaultCategoryRows, DEFAULT_ITEMS, genPlan } from './fin.js'
 import { CHECKS, scoreCheck } from './career.js'
 
-export function buildDemo() { const base = buildBase(); return { ...base, ...demoLearn(base), ld_career_items: demoCareer(base) } }
+export function buildDemo() { const base = buildBase(); return { ...base, ...demoLearn(base), ld_career_items: demoCareer(base), ...buildPhoneDemo() } }
 function buildBase() {
   const R = rng(7)
   const now = new Date(), Y = now.getFullYear()
@@ -545,4 +545,47 @@ function demoPolicies(risks) {
     { ...base, id: uuid(), name: '医療保険（終身）', insurer: 'サンプル損保', type: 'medical', insured: '本人', beneficiary: '本人', death_benefit: null, hospital_daily: 5000, other_benefits: '入院日額5,000円・手術10万円・先進医療特約', premium: 2900, premium_freq: 'monthly', paid_until: '2046-03-31', coverage_end: null, surrender_value: null, risk_ids: rid(/病気・ケガ|健康寿命/) },
     { ...base, id: uuid(), name: '火災保険・地震保険（自宅）', insurer: 'サンプル損保', type: 'earthquake', insured: '自宅', beneficiary: '本人', death_benefit: null, hospital_daily: null, other_benefits: '建物2,000万円・家財500万円・地震保険は火災の50%・個人賠償責任特約1億円', premium: 48000, premium_freq: 'yearly', paid_until: null, coverage_end: `${new Date().getFullYear() + 1}-03-31`, surrender_value: null, risk_ids: rid(/地震|事故・賠償/) },
   ]
+}
+
+// スマホ（ログ分析）のサンプル：アプリの開閉の記録（日 × アプリに集計したもの）・スクリーンタイムの週の値・モバイル通信量。すべて架空の値
+// 週の値は日曜はじまり。いちばん最近の週はまだ入れていない設定（お知らせと、開閉の記録で補う表示を見られるように）
+export function buildPhoneDemo() {
+  const R = rng(31), today = startOfDay(new Date())
+  const APPS = [['YouTube', 42, 9], ['X', 28, 22], ['Instagram', 22, 14], ['LINE', 18, 30], ['TikTok', 12, 5]]
+  const phoneDaily = []
+  for (let d = 120; d >= 0; d--) {
+    const day = addDays(today, -d), wd = day.getDay(), weekend = wd === 0 || wd === 6
+    const busy = d < 21 ? 1.25 : 1 // 直近3週間は忙しく、夜にスマホを見る時間が増えた設定
+    const part = d === 0 ? 0.6 : 1  // 今日はまだ途中
+    for (const [app, base, opens] of APPS) {
+      const m = base * (weekend ? 1.5 : 1) * busy * part * (0.6 + R() * 0.8)
+      if (m < 2) continue
+      phoneDaily.push({ day: dayKey(day), app, minutes: Math.round(m * 10) / 10, opens: Math.max(1, Math.round(opens * part * (0.6 + R() * 0.8))) })
+    }
+  }
+  // 最近受け取った記録（新しい順）
+  const phoneEvents = []
+  let t = new Date(); t.setMinutes(t.getMinutes() - 7)
+  for (const [app, len, gap] of [['LINE', 2, 25], ['X', 6, 40], ['YouTube', 18, 70], ['Instagram', 4, 15], ['LINE', 1, 30], ['X', 5, 0]]) {
+    phoneEvents.push({ app, event: 'close', at: t.toISOString() })
+    t = new Date(t.getTime() - len * 6e4); phoneEvents.push({ app, event: 'open', at: t.toISOString() })
+    t = new Date(t.getTime() - gap * 6e4)
+  }
+  // スクリーンタイムの週の値（手入力の形）
+  const sun = addDays(today, -today.getDay())
+  const ld_screen_time_weeks = []
+  for (let i = 17; i >= 2; i--) {
+    const ws = addDays(sun, -7 * i), busy = i <= 4 ? 1.2 : 1
+    const daily = (250 + R() * 70) * busy
+    const apps = [['YouTube', 0.2], ['X', 0.14], ['Safari', 0.12], ['Instagram', 0.1], ['LINE', 0.09]].map(([name, r]) => ({ name, min: Math.round(daily * 7 * r * (0.85 + R() * 0.3)) }))
+    ld_screen_time_weeks.push({ id: uuid(), week_start: dayKey(ws), total_min: Math.round(daily * 7), apps, pickups: Math.round(85 + R() * 30), notifications: Math.round(70 + R() * 50), memo: i === 3 ? '出張の週。移動中に動画を見すぎた' : '' })
+  }
+  // モバイル通信量（月の値）。20GB の架空のプラン、旅行の月は多め
+  const ld_mobile_data_months = []
+  for (let i = 13; i >= 1; i--) {
+    const m = new Date(today.getFullYear(), today.getMonth() - i, 1)
+    const trip = m.getMonth() === 7 ? 1.8 : 1
+    ld_mobile_data_months.push({ id: uuid(), month: dayKey(m), used_gb: Math.round((6 + R() * 6) * trip * 10) / 10, cap_gb: 20, memo: trip > 1 ? '夏の旅行でテザリング' : '' })
+  }
+  return { phoneDaily, phoneEvents, ld_screen_time_weeks, ld_mobile_data_months }
 }

@@ -28,7 +28,7 @@
 | キャリア | まとめ（キャリアの軸・進め方・質問票の結果・ジョブ・カード風のまとめ）／経歴（職歴・ライフライン・資格・棚卸の問い）／スキル（保有スキル・ポータブルスキル・社会人基礎力・人生100年時代の3つの視点、不足を学びのロードマップへ）／自分を知る（人生と働く目的・アイデンティティ・キャリア構成インタビュー・Will/Can/Must・キャリア・アンカー・興味のタイプ RIASEC・価値観カード）／適応力（キャリア・アダプタビリティ・見えない資産・偶然を活かす力）／キャリア資産（社内／社外 × ワーク／ライフ）／在りたい姿・計画（3〜5年後・変えたいこと・What/Why/How の行動計画を目標や年表へ）／セカンドキャリア（案ごとの段階と手取り → お金の前提で試算・案の比較・役割のバランス・必要なスキルとの差・移る準備 4S・節目を年表へ）。質問はどれも出典の考え方を参考にした独自の言い回し |
 | お金・CF | バランスシート／キャッシュフロー（教育費・出来事の費用込み）／モンテカルロ（1,000通り）＋what-if／前提の編集／家計（分類 × 年・月）／毎日の支出（1日の目標・日残・月残）／資産の計画と実績（NISA・一般・現金・DC・持株会）／取り込み（Excel・MoneyForward ME・SBI証券・Gmail） |
 | リスク・DD | ライフDD（自動所見と総合評価）／リスク台帳（ヒートマップ）／ストレステスト |
-| ログ分析 | LifeLog の時間・習慣・タスク・メモ、ヘルスケアの推移 |
+| ログ分析 | LifeLog の時間・習慣・タスク・メモ、ヘルスケアの推移／スマホ（スクリーンタイムの週の推移・アプリ別の時間・時間の使い方と並べる・モバイル通信量の月ごとの推移と契約容量の線） |
 | 設定 | プロフィール・家族・LifeLog 連携（アクションの分類）・ヘルスケア連携・JSON 書き出し |
 
 アイデアの一覧と今後の候補は [docs/IDEAS.md](docs/IDEAS.md)。
@@ -41,6 +41,7 @@
 - Studyplus：`ld_studyplus_records`（1行＝1回の記録。主キー user_id + record_id、date・start_time は日本時間、duration_sec は秒）と、ビュー `ld_studyplus_daily`（日別 × 教材の集計。security_invoker なので RLS はそのまま）。学び → 取り込み で studyplus_records_all.csv を選ぶと、ログイン中のユーザーで upsert（同じ record_id は上書き）。教材とテーマの対応づけは keywords と `learnMap` の `s:教材コード`。CSV のコメントは個人的な内容を含むので、リポジトリには置かない
 - キャリア：`ld_career_items`（kind で種類を分け、中身は data。sheet＝ワークシートの答え（title がシート名）、check＝質問票の回答（data.day・answers・scores。同じ日に答え直すと上書き）、asset＝キャリア資産、action＝行動計画、change＝変えたいこと、scenario＝セカンドキャリアの案）。職歴 `ld_career`・スキル `ld_skills`・Will/Can/Must と棚卸の問い（`ld_profile.settings` の `wcm`・`reflect`）は、これまでの場所のまま
 - ヘルスケア：`health_metrics_daily`（1日×指標で1行）、`health_ingest_tokens`（取り込みキーのハッシュ）
+- スマホ：`ld_phone_app_events`（アプリを開いた・閉じた時刻。1行＝1回。Edge Function `phone-ingest` が書く）と、関数 `ld_phone_usage(p_days)`（開いてから閉じるまでを日 × アプリの使用時間に集計。security invoker なので RLS はそのまま）、`ld_screen_time_weeks`（スクリーンタイムの週の値の手入力。total_min は週の合計・分、apps はよく使ったアプリの週の合計）、`ld_mobile_data_months`（モバイル通信量の月1回の手入力。month は月初、cap_gb は契約の容量、空は無制限・段階制）。目標・プランのメモ・料金が変わる境目は `ld_profile.settings.phone`
 - どのテーブルも RLS で「自分の行だけ」。スキーマは [supabase/migrations](supabase/migrations) に写しあり
 - 金額の単位は**万円**
 - 家計：`ld_fin_categories`（分類。番号 0001 など）、`ld_fin_transactions`（明細。**円**で支出はマイナス。`external_id` で取り込みの重複を防ぐ。`item` は毎日の支出の項目）、`ld_fin_settings`（1日の目標・項目・自動分類ルール・科目の対応など。1人1行）
@@ -66,6 +67,19 @@
    食事の指標は `diet_kcal`・`protein_g`・`fat_g`・`carbs_g`・`fiber_g`（ログ分析 → ヘルスケア の「食事」に PFC バランスと推移）
 6. 値が 0 の日は「記録なし」として扱う（測っていない日・食事をつけていない日。エクササイズの0分だけは0として数える）。
    受け口の `UNITS` にない指標は単位が空で保存されるが、画面の単位は `src/pages/log.js` の `METRICS` を使う
+
+## iPhone のスクリーンタイム・通信量（ログ分析 → スマホ）
+
+1. iOS ではスクリーンタイムも通信量も自動では読めないので、週1回のスクリーンタイムの数字と月1回の通信量は画面から手入力する（スクリーンタイムの週の値があれば、開閉の記録より優先して見せる）
+2. 主なアプリの開閉は、ショートカットの個人用オートメーション（アプリ → 開いている／閉じている → すぐに実行）で
+   `POST https://aowozgaddvxfrmxvhdms.supabase.co/functions/v1/phone-ingest`（ヘッダ `x-ingest-token` はヘルスケア連携と同じキー）に送る。本文の例：`{"text":"YouTube 開いた"}`。
+   アプリ名が「テスト」のものは保存せず、受け取れたことだけを返す。作り方は [docs/iphone-screen-time.md](docs/iphone-screen-time.md)（実機ではまだ確かめていない）
+3. Edge Function `phone-ingest` は JWT 検証をオフでデプロイする：
+   ```
+   supabase functions deploy phone-ingest --no-verify-jwt
+   ```
+4. 開いてから、同じアプリが閉じるか、ほかのアプリを開くまでを1回として数える。閉じたが届かない回は30分、届いた回も3時間で打ち切る。主なアプリだけの近い値
+5. お知らせ：スクリーンタイムが先週の分まで入っていない（`screentime`）、先月の通信量がまだ（`mobiledata`）
 
 ## 家計・資産の取り込み
 

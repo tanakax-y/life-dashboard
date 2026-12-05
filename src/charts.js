@@ -95,13 +95,13 @@ export function LineChart({ series = [], areas = [], height = 220, xFmt = String
 
 /* ---------------- 縦棒（マイナスも可） ----------------
    data: [{ x, label, value, color? }] */
-export function Columns({ data = [], height = 200, yFmt = compact, xFmt, tipFmt, color = 'var(--s1)', negColor = 'var(--s8)', every, refX = [], integer = false }) {
+export function Columns({ data = [], height = 200, yFmt = compact, xFmt, tipFmt, color = 'var(--s1)', negColor = 'var(--s8)', every, refX = [], refY = [], integer = false }) {
   const [ref, w] = useWidth()
   const [hv, setHv] = useState(null)
   if (!data.length) return html`<div ref=${ref} class="empty-chart">データがまだありません</div>`
   const M = { l: 44, r: 10, t: 10, b: 26 }
   const vals = data.map(d => d.value || 0)
-  const mx = Math.max(0, ...vals)
+  const mx = Math.max(0, ...vals, ...refY.map(r => r.y))
   // 件数など整数の値は、目盛りも整数だけにする
   const ticks = integer && mx <= 5 ? Array.from({ length: Math.max(1, Math.ceil(mx)) + 1 }, (_, i) => i)
     : niceTicks(Math.min(0, ...vals), mx, height < 160 ? 3 : 4).filter(t => !integer || Number.isInteger(t))
@@ -126,6 +126,7 @@ export function Columns({ data = [], height = 200, yFmt = compact, xFmt, tipFmt,
       ${ticks.map(t => html`<g><line x1=${M.l} x2=${w - M.r} y1=${Y(t)} y2=${Y(t)} class=${t === 0 ? 'axis0' : 'grid'} /><text x=${M.l - 6} y=${Y(t) + 4} class="tick" text-anchor="end">${yFmt(t)}</text></g>`)}
       ${data.map((d, i) => (i % step === 0 ? html`<text x=${M.l + i * bw + bw / 2} y=${height - 6} class="tick" text-anchor="middle">${xFmt ? xFmt(d) : d.label}</text>` : null))}
       ${refX.map(r => { const i = data.findIndex(d => d.x === r.x); return i < 0 ? null : html`<g><line x1=${M.l + i * bw + bw / 2} x2=${M.l + i * bw + bw / 2} y1=${M.t} y2=${M.t + ih} class="ref" /><text x=${M.l + i * bw + bw / 2 + 4} y=${M.t + 10} class="tick">${r.label}</text></g>` })}
+      ${refY.map(r => html`<g><line x1=${M.l} x2=${w - M.r} y1=${Y(r.y)} y2=${Y(r.y)} class="ref" /><text x=${w - M.r} y=${Y(r.y) - 4} class="tick" text-anchor="end">${r.label}</text></g>`)}
       ${data.map(col)}
       ${data.map((d, i) => html`<rect x=${M.l + i * bw} y=${M.t} width=${bw} height=${ih} fill="transparent" onMouseMove=${e => { const r = e.currentTarget.ownerSVGElement.getBoundingClientRect(); setHv({ i, px: M.l + i * bw + bw / 2, py: e.clientY - r.top }) }} />`)}
     </svg>
