@@ -3,7 +3,7 @@ import { html, useEffect, useMemo, dayKey, addDays, keyToDate, round, avg, fmtDa
 import { useHealth, useStore, reloadLifelog, useFin } from '../store.js'
 import { Tabs, PageHead, Stat, Card, useLocal, go } from '../ui.js'
 import { Icon } from '../icons.js'
-import { Spark, Columns, LineChart, compact } from '../charts.js'
+import { Spark, Columns, GroupedColumns, compact } from '../charts.js'
 import { healthOk, dimOf, DIMS, learnPerWeek, learnWeekHours, weekList } from '../analysis.js'
 import { useLogSummary, useExerciseTime } from '../derived.js'
 import { Health as HealthCharts, METRICS, healthNorm } from './log.js'
@@ -111,7 +111,7 @@ function SleepCompare({ sum, data, range }) {
   const last = dayList(14), both = last.filter(k => hk[k] != null && lg[k] != null)
   const diff = both.length ? avg(both.map(k => hk[k] - lg[k])) : null
   const far = both.filter(k => Math.abs(hk[k] - lg[k]) >= 1.5).reverse().slice(0, 3)
-  const pts = o => days.filter(k => o[k] != null).map(k => ({ x: keyToDate(k).getTime(), y: o[k], d: k }))
+  const rows = days.filter(k => hk[k] != null || lg[k] != null).map(k => ({ x: k, label: short(k), values: { hk: hk[k], lg: lg[k] } }))
   const a = o => { const xs = last.filter(k => o[k] != null).map(k => o[k]); return xs.length ? `${round(avg(xs), 1)}h` : '—' }
   return html`<${Card} id="h-sleep" title="眠る：睡眠時間" sub="ヘルスケアの睡眠時間と、LifeLog の「睡眠」に分類したアクション（起きた日に数える）">
     <div class="stats tight">
@@ -119,9 +119,9 @@ function SleepCompare({ sum, data, range }) {
       <${Stat} label="LifeLog（14日平均）" value=${a(lg)} />
       ${diff != null && html`<${Stat} label="2つの差" value=${`${diff >= 0 ? '+' : '−'}${round(Math.abs(diff), 1)}h`} sub=${`両方ある${both.length}日で、${diff >= 0 ? 'ヘルスケア' : 'LifeLog'}のほうが長い`} />`}
     </div>
-    <${LineChart} height=${170} series=${[{ name: 'ヘルスケア', color: 'var(--s7)', points: pts(hk) }, { name: 'LifeLog', color: 'var(--s3)', points: pts(lg) }]}
-      xFmt=${v => short(dayKey(new Date(v)))} yFmt=${v => `${round(v, 1)}h`}
-      tipFmt=${x => { const k = dayKey(new Date(x)); return html`<b>${fmtDate(k)}</b><div>ヘルスケア ${hk[k] != null ? `${round(hk[k], 1)}h` : '—'}</div><div>LifeLog ${lg[k] != null ? `${round(lg[k], 1)}h` : '—'}</div>` }} />
+    <${GroupedColumns} height=${170} keys=${[{ key: 'hk', label: 'ヘルスケア', color: 'var(--s7)' }, { key: 'lg', label: 'LifeLog', color: 'var(--s3)' }]} rows=${rows}
+      yFmt=${v => `${round(v, 1)}h`}
+      tipFmt=${r => { const k = r.x; return html`<b>${fmtDate(k)}</b><div>ヘルスケア ${hk[k] != null ? `${round(hk[k], 1)}h` : '—'}</div><div>LifeLog ${lg[k] != null ? `${round(lg[k], 1)}h` : '—'}</div>` }} />
     ${far.length > 0 && html`<p class="small muted">差が1.5時間以上の日：${far.map(k => `${short(k)}（ヘルスケア ${round(hk[k], 1)}h・LifeLog ${round(lg[k], 1)}h）`).join('、')}。つけ忘れ・つけ間違いがないか見てください</p>`}
   <//>`
 }

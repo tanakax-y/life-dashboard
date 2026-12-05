@@ -134,6 +134,39 @@ export function Columns({ data = [], height = 200, yFmt = compact, xFmt, tipFmt,
   </div></div>`
 }
 
+/* ---------------- 並べた縦棒（1つの x に系列ごとの棒を横に並べる） ----------------
+   keys: [{key,label,color}], rows: [{ x, label, values:{key:v} }] */
+export function GroupedColumns({ keys, rows, height = 200, yFmt = compact, tipFmt, every }) {
+  const [ref, w] = useWidth()
+  const [hv, setHv] = useState(null)
+  if (!rows.length) return html`<div ref=${ref} class="empty-chart">データがまだありません</div>`
+  const M = { l: 44, r: 10, t: 10, b: 26 }
+  const vals = rows.flatMap(r => keys.map(k => r.values[k.key])).filter(v => v != null && isFinite(v))
+  const ticks = niceTicks(0, Math.max(1, ...vals), height < 160 ? 3 : 4)
+  const y1 = ticks[ticks.length - 1]
+  const iw = w - M.l - M.r, ih = height - M.t - M.b
+  const bw = iw / rows.length, gap = Math.min(4, bw * 0.2)
+  const bar = Math.max(1, Math.min(14, (bw - gap) / keys.length))
+  const Y = v => M.t + (1 - v / y1) * ih
+  const step = every || Math.max(1, Math.ceil(rows.length / Math.max(2, Math.floor(iw / 54))))
+  return html`<div class="chart" ref=${ref}>
+    ${keys.length > 1 && html`<${Legend} items=${keys.map(k => ({ label: k.label, color: k.color }))} />`}
+    <div style="position:relative">
+    <svg width=${w} height=${height} onMouseLeave=${() => setHv(null)}>
+      ${ticks.map(t => html`<g><line x1=${M.l} x2=${w - M.r} y1=${Y(t)} y2=${Y(t)} class=${t === 0 ? 'axis0' : 'grid'} /><text x=${M.l - 6} y=${Y(t) + 4} class="tick" text-anchor="end">${yFmt(t)}</text></g>`)}
+      ${rows.map((r, i) => {
+        const x0 = M.l + i * bw + (bw - bar * keys.length) / 2
+        const bars = keys.map((k, j) => { const v = r.values[k.key]; if (v == null || v <= 0) return null; const top = Y(v), h = Y(0) - top; return h > 0.5 ? html`<rect x=${x0 + j * bar} y=${top} width=${Math.max(1, bar - 1)} height=${h} rx=${Math.min(2, bar / 3)} fill=${k.color} opacity=${hv && hv.i !== i ? 0.55 : 1} />` : null })
+        return html`<g>${bars}${i % step === 0 && html`<text x=${M.l + i * bw + bw / 2} y=${height - 6} class="tick" text-anchor="middle">${r.label}</text>`}
+          <rect x=${M.l + i * bw} y=${M.t} width=${bw} height=${ih} fill="transparent" onMouseMove=${e => { const b = e.currentTarget.ownerSVGElement.getBoundingClientRect(); setHv({ i, px: M.l + i * bw + bw / 2, py: e.clientY - b.top }) }} /></g>`
+      })}
+    </svg>
+    ${hv && html`<${Tip} x=${hv.px} y=${hv.py} w=${w}>${tipFmt ? tipFmt(rows[hv.i]) : html`<b>${rows[hv.i].label}</b>
+      ${keys.map(k => { const v = rows[hv.i].values[k.key]; return html`<div><i style=${{ background: k.color }}></i>${k.label}: ${v != null ? yFmt(v) : '—'}</div>` })}`}<//>`}
+    </div>
+  </div>`
+}
+
 /* ---------------- 積み上げ縦棒 ----------------
    keys: [{key,label,color}], rows: [{label, values:{key:v}}] */
 export function StackedColumns({ keys, rows, height = 220, yFmt = v => `${round(v, 1)}h`, tipTitle = r => r.label, every }) {
