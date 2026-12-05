@@ -538,7 +538,9 @@ function demoWorld() {
     w(8, 'learn', '（例）生成 AI 活用セミナー（オンライン）', { start_time: '19:00', end_time: '20:30', location: 'オンライン', importance: 1 }),
     w(25, 'learn', '（例）宇宙ビジネス展示会', { end_date: k(27), location: '東京ビッグサイト', summary: '衛星データ・ロケットの展示' }),
     w(18, 'people', '友人Aの誕生日', { start_date: `1985-${k(18).slice(5)}`, recur: 'yearly', source: 'manual', external_key: null }),
-    w(33, 'people', 'いとこの結婚式', { start_time: '11:00', location: '横浜', source: 'manual', external_key: null, importance: 3 }),
+    w(33, 'people', 'いとこの結婚式', { start_time: '11:00', location: '横浜', source: 'manual', external_key: null, importance: 3, countdown: true }),
+    w(-20, 'mine', '給料日', { start_date: `${k(0).slice(0, 7)}-25`, recur: 'monthly', source: 'manual', external_key: null, countdown: true }),
+    w(-20, 'mine', '家計の締め・月次の振り返り', { start_date: `${k(0).slice(0, 7)}-01`, recur: 'monthly_end', source: 'manual', external_key: null, countdown: true }),
   ]
 }
 

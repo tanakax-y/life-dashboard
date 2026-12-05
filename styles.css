@@ -1244,3 +1244,15 @@ select.vw-mv-sel { width: auto; padding: 2px 4px; font-size: 11.5px; border-radi
   .vw-share-r > span { grid-column: 1 / -1; }
   .vw-share-r.head > span, .vw-share-r.tot > span { display: none; }
 }
+/* カウントダウン（世の中の予定） */
+.wv-cd { font-size: 15px; filter: grayscale(1); opacity: .45; }
+.wv-cd.on, .wv-cd:hover { filter: none; opacity: 1; }
+.wv-cd-grid { margin-top: 6px; }
+.wv-cd-card { border-top: 3px solid var(--c); display: flex; flex-direction: column; gap: 4px; }
+.wv-cd-card.soon { background: color-mix(in oklab, var(--c) 7%, var(--surface)); }
+.wv-cd-top { display: flex; align-items: center; gap: 6px; }
+.wv-cd-title { font-weight: 700; line-height: 1.4; }
+.wv-cd-title a { color: inherit; }
+.wv-cd-big { display: flex; align-items: baseline; gap: 4px; margin-top: 4px; }
+.wv-cd-big b { font-size: 34px; line-height: 1; color: var(--c); font-variant-numeric: tabular-nums; }
+.wv-cd-big span { color: var(--text2); font-size: 13px; }

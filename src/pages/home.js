@@ -9,6 +9,7 @@ import { autoMilestones, EVENT_CATS } from '../sim.js'
 import { twinScores, ddFindings, SEV, dimHoursPerWeek, avgSleep, weekList, DIMS, dimOf, overallRating, learnPerWeek, learnWeekHours } from '../analysis.js'
 import { useSim, useLogSummary, tripEvents, useLearnTime, useExerciseTime } from '../derived.js'
 import { PeopleIssues } from './common.js'
+import { countdownItems, WORLD_CATS } from './world.js'
 
 export function Home() {
   const s = useStore()
@@ -134,13 +135,15 @@ function Countdown({ s }) {
   const list = useMemo(() => {
     const auto = autoMilestones(s.profile, s.ld_people)
     const trips = tripEvents(s.ld_trips).filter(e => e.trip.status === 'plan')
-    return [...s.ld_events, ...auto, ...trips].filter(e => e.date >= today).sort((a, b) => (a.date > b.date ? 1 : -1)).slice(0, 6)
-  }, [s.ld_events, s.profile, s.ld_people, s.ld_trips])
-  return html`<${Card} title="カウントダウン" right=${html`<button class="link" onClick=${() => go('future', 'countdown')}>未来年表へ</button>`}>
-    ${!list.length ? html`<${Empty} icon="⏳" text="未来の予定・夢の時期を登録すると、ここに「あと何日」が出ます。" />` : html`<ul class="cd">
+    // 世の中の予定で ⏳ をつけたもの（毎月のルーティンは次の1回）
+    const world = countdownItems(s, { important: false }).map(e => ({ ...e, world: true, person_id: null }))
+    return [...s.ld_events, ...auto, ...trips, ...world].filter(e => e.date >= today).sort((a, b) => (a.date > b.date ? 1 : -1)).slice(0, 8)
+  }, [s.ld_events, s.profile, s.ld_people, s.ld_trips, s.ld_world_events])
+  return html`<${Card} title="カウントダウン" right=${html`<button class="link" onClick=${() => go('world', 'cd')}>世の中の予定</button><button class="link" onClick=${() => go('future', 'countdown')}>未来年表へ</button>`}>
+    ${!list.length ? html`<${Empty} icon="⏳" text="未来の予定・夢の時期を登録すると、ここに「あと何日」が出ます。世の中の予定の ⏳ や毎月のルーティンも出せます。" />` : html`<ul class="cd">
       ${list.map(e => { const d = daysBetween(new Date(), keyToDate(e.date)); const person = s.ld_people.find(x => x.id === e.person_id); return html`<li>
-        <span class="cd-dot" style=${{ background: person?.color || EVENT_CATS[e.category]?.color || 'var(--s1)' }}></span>
-        <div class="cd-t"><b>${e.title}</b><small class="muted">${fmtDateW(e.date)}${e.auto ? '・自動' : ''}</small></div>
+        <span class="cd-dot" style=${{ background: person?.color || (e.world ? WORLD_CATS[e.category]?.color : EVENT_CATS[e.category]?.color) || 'var(--s1)' }}></span>
+        <div class="cd-t"><b>${e.title}</b><small class="muted">${fmtDateW(e.date)}${e.auto ? '・自動' : ''}${e.world ? (e.recurKind?.startsWith('monthly') ? '・毎月' : '・世の中の予定') : ''}</small></div>
         <div class="cd-n"><b>${d.toLocaleString()}</b><small>日</small><span class="muted">${untilText(e.date)}</span></div>
       </li>` })}
     </ul>`}
