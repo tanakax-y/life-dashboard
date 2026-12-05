@@ -8,6 +8,7 @@ import { tripTitle } from '../derived.js'
 import { tripPeriod } from './travel.js'
 import { useDiary, saveMemo, shortPlace, shortRoute, dayKind, tripsByDay } from '../diary.js'
 import { DiaryImport } from './diary-import.js'
+import { holidayName } from '../holidays.js'
 
 const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 const ROW = 34, MH = 26 // 行の高さ（まだ描いていない月の高さに使う。styles.css の .dx と同じ）
@@ -18,6 +19,8 @@ const KINDS = [['far', '遠出（自宅から30km超・旅）'], ['abroad', '海
 const shiftMd = (md, n) => { const d = new Date(2024, +md.slice(0, 2) - 1, +md.slice(3, 5) + n); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}` }
 const mdText = md => `${+md.slice(0, 2)}月${+md.slice(3, 5)}日`
 const wdOf = k => WD[keyToDate(k).getDay()]
+// 曜日の色：土曜は青、日曜・祝日は赤
+const dayCls = k => { const w = keyToDate(k).getDay(); return holidayName(k) ? 'hol' : w === 0 ? 'sun' : w === 6 ? 'sat' : '' }
 const ageText = (birthday, y) => { const a = ageInYear(birthday, y); return a != null && a >= 0 ? `${a}歳` : '' }
 
 // そのマスの中身（場所・旅・出来事・メモ・LifeLog のメモ）
@@ -87,7 +90,7 @@ function OnThisDay({ ctx, md, setMd, first, onOpen }) {
       ${!isToday && html`<button class="btn ghost small" onClick=${() => setMd(ctx.today.slice(5))}>今日</button>`}
       <button class="icon-btn" aria-label="次の日" onClick=${() => setMd(shiftMd(md, 1))}><${Icon} name="chev" /></button>`}>
     ${items.length ? html`<div class="dx-otd">${shown.map(x => html`<button class=${cls('dx-oc', 'k-' + (x.kind || 'none'), x.k === ctx.today && 'now')} onClick=${() => onOpen(x.k)}>
-        <span class="dx-oc-h"><b>${x.y}年</b>${wdOf(x.k)}曜${ageText(ctx.birthday, x.y) && html`<span>${ageText(ctx.birthday, x.y)}</span>`}${x.k === ctx.today && html`<span class="pill">今日</span>`}</span>
+        <span class="dx-oc-h"><b>${x.y}年</b><span class=${cls('dx-w', dayCls(x.k))}>${wdOf(x.k)}曜${holidayName(x.k) && '・' + holidayName(x.k)}</span>${ageText(ctx.birthday, x.y) && html`<span>${ageText(ctx.birthday, x.y)}</span>`}${x.k === ctx.today && html`<span class="pill">今日</span>`}</span>
         ${x.r?.place ? html`<span class="dx-oc-p" title=${x.r.route || x.r.place}>${shortRoute(x.r.route) || shortPlace(x.r.place)}</span>`
           : x.label ? html`<span class="dx-oc-p">${x.label}</span>` : html`<span class="dx-oc-p muted">場所の記録なし</span>`}
         ${x.memo ? html`<span class="dx-oc-m">${x.memo}</span>` : x.k === ctx.today && html`<span class="dx-oc-m muted">押すと今日のメモを書けます</span>`}
@@ -124,7 +127,8 @@ function Matrix({ ctx, years, order, setOrder, onOpen, onPickMd, stat }) {
       <div class="chips">${MONTH_DAYS.map((_, i) => html`<button class=${cls('chip', i + 1 === curM && 'on')} onClick=${() => scrollToEl(wrap.current?.querySelector(`tbody[data-m="${i + 1}"]`), true)}>${i + 1}月</button>`)}
         <button class="btn ghost small" onClick=${() => toToday(true)}>今日へ</button></div>
       <div class="dx-legend">${KINDS.map(([k, l]) => html`<span><i class=${cls('dx-sw', 'k-' + k)}></i>${l}</span>`)}
-        <span><i class="dx-sw dot m"></i>メモあり</span><span><i class="dx-sw dot e"></i>出来事</span></div>
+        <span><i class="dx-sw dot m"></i>メモあり</span><span><i class="dx-sw dot e"></i>出来事</span>
+        <span><b class="dx-wd sat">土</b>土曜</span><span><b class="dx-wd sun">日</b>日曜</span><span><b class="dx-wd hol">祝</b>祝日</span></div>
     </div>
     <div class="dx-wrap" ref=${wrap} onClick=${onClick}>
       <table class="dx">
@@ -161,11 +165,14 @@ function MonthBody({ m, years, ctx, root, eager, rank }) {
 function cell(ctx, y, md) {
   if (!validDay(y, md)) return html`<td class="na"></td>`
   const k = `${y}-${md}`
-  if (k > ctx.today) return html`<td class="fut"></td>`
+  const hol = holidayName(k), dc = dayCls(k)
+  // 曜日はマスの左に1文字（祝日は「祝」）。これからの日にも出す
+  const wd = html`<b class=${cls('dx-wd', dc)}>${hol ? '祝' : wdOf(k)}</b>`
+  if (k > ctx.today) return html`<td class="fut" title=${hol}>${wd}</td>`
   const x = dayInfo(ctx, k)
-  const tip = [`${y}/${+md.slice(0, 2)}/${+md.slice(3, 5)}(${wdOf(k)})`, x.r?.route || x.r?.place, x.trips && '✈ ' + x.trips.map(tripTitle).join('、'),
+  const tip = [`${y}/${+md.slice(0, 2)}/${+md.slice(3, 5)}(${wdOf(k)})${hol ? ' ' + hol : ''}`, x.r?.route || x.r?.place, x.trips && '✈ ' + x.trips.map(tripTitle).join('、'),
     x.events && '★ ' + x.events.map(e => e.title).join('、'), x.memo && '✎ ' + x.memo.slice(0, 120)].filter(Boolean).join('\n')
-  return html`<td data-d=${k} class=${cls(x.kind && 'k-' + x.kind, k === ctx.today && 'td-today')} title=${tip}>${x.label ? html`<span class="dx-p">${x.label}</span>` : x.memo ? html`<span class="dx-p dx-mt">${x.memo}</span>` : ''}${(x.memo || x.events) && html`<i class=${cls('dx-dot', x.memo ? 'm' : 'e')}></i>`}</td>`
+  return html`<td data-d=${k} class=${cls(x.kind && 'k-' + x.kind, k === ctx.today && 'td-today')} title=${tip}>${wd}${x.label ? html`<span class="dx-p">${x.label}</span>` : x.memo ? html`<span class="dx-p dx-mt">${x.memo}</span>` : ''}${(x.memo || x.events) && html`<i class=${cls('dx-dot', x.memo ? 'm' : 'e')}></i>`}</td>`
 }
 
 /* ---------- その日：場所の詳しい記録・旅・出来事・LifeLog のメモと、自分のメモ ---------- */
@@ -186,7 +193,8 @@ function DayModal({ date, ctx, onGo, onClose }) {
   const age = ageText(ctx.birthday, y)
   const facts = r && [['自宅・職場', r.home_work], ['移動', r.transport], ['最遠', r.far_place ? `${shortPlace(r.far_place)}${r.far_km != null ? `（${Math.round(r.far_km).toLocaleString()}km）` : ''}` : r.far_km >= 1 ? `自宅から${Math.round(r.far_km).toLocaleString()}km` : ''],
     ['写真', r.photos ? `${r.photos}枚` : ''], ['根拠', r.source]].filter(f => f[1])
-  return html`<${Modal} title=${`${y}年${mdText(md)}（${wdOf(date)}）${age ? '・' + age : ''}`} onClose=${() => closeRef.current()} footer=${html`
+  const hol = holidayName(date)
+  return html`<${Modal} title=${`${y}年${mdText(md)}（${wdOf(date)}${hol ? '・' + hol : ''}）${age ? '・' + age : ''}`} onClose=${() => closeRef.current()} footer=${html`
     ${date === ctx.today ? html`<span class="pill">今日</span>` : ''}
     <span style="flex:1"></span>
     <button class="btn ghost" onClick=${close}>閉じる</button>

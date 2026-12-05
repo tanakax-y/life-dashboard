@@ -925,9 +925,17 @@ textarea.full-w { width: 100%; }
 .dx thead th.now { color: var(--accent-ink); }
 .dx .dx-d { position: sticky; left: 0; z-index: 2; background: var(--surface); width: 52px; min-width: 52px; padding: 0 8px 0 4px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text2); white-space: nowrap; cursor: pointer; box-shadow: 1px 0 0 var(--border2); }
 .dx thead .dx-d { z-index: 4; cursor: default; }
-.dx td { width: 84px; min-width: 84px; max-width: 84px; padding: 0 9px 0 6px; position: relative; overflow: hidden; white-space: nowrap; background: var(--kb, var(--surface)); cursor: pointer; }
+.dx td { width: 92px; min-width: 92px; max-width: 92px; padding: 0 8px 0 3px; position: relative; overflow: hidden; white-space: nowrap; background: var(--kb, var(--surface)); cursor: pointer; }
 .dx td:hover { box-shadow: inset 0 0 0 2px var(--accent); }
-.dx .dx-p { display: block; overflow: hidden; text-overflow: ellipsis; }
+.dx .dx-p { display: inline-block; vertical-align: middle; max-width: calc(100% - 15px); overflow: hidden; text-overflow: ellipsis; }
+/* 曜日：マスの左に1文字。土曜は青、日曜は赤、祝日は赤地の「祝」 */
+.dx-wd { display: inline-block; vertical-align: middle; width: 13px; margin-right: 2px; font-size: 10px; font-weight: 600; text-align: center; color: var(--muted2); font-style: normal; }
+.dx-wd.sat, .dx-w.sat { color: var(--s1); }
+.dx-wd.sun, .dx-w.sun, .dx-w.hol { color: var(--critical); }
+.dx-wd.hol { color: #fff; background: var(--critical); border-radius: 3px; line-height: 14px; }
+.dx td.fut .dx-wd:not(.hol), .dx td.na .dx-wd { opacity: .55; }
+.dx td.fut .dx-wd.hol { opacity: .6; }
+.dx-legend .dx-wd { margin: 0; }
 .dx .dx-mt { color: var(--text2); font-style: italic; }
 .dx td.k-photo { color: var(--muted); }
 .dx-dot, .dx-sw.dot { background: var(--accent); }
@@ -953,7 +961,7 @@ textarea.full-w { width: 100%; }
 #dx-memo + span { display: block; margin-top: 4px; }
 @media (max-width: 900px) {
   .dx-wrap { max-height: calc(100dvh - 170px); }
-  .dx td { width: 70px; min-width: 70px; max-width: 70px; padding: 0 8px 0 4px; font-size: 11px; }
+  .dx td { width: 78px; min-width: 78px; max-width: 78px; padding: 0 6px 0 2px; font-size: 11px; }
   .dx .dx-d { width: 44px; min-width: 44px; padding: 0 6px 0 2px; }
   .dx-otd { grid-template-columns: minmax(0, 1fr); }
 }
