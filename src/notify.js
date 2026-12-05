@@ -41,7 +41,7 @@ export const RULES = [
 ]
 export const KINDS = { stale: { label: '更新漏れ', icon: '!' }, new: { label: '更新あり', icon: '●' }, info: { label: 'もうすぐ', icon: '◷' } }
 
-const PAGE_LABEL = { future: '未来年表', past: '振り返り・棚卸', world: '世の中の予定', vision: '夢・目標', library: '本・心得・名言', learn: '学び', career: 'キャリア', money: 'お金・CF', risk: 'リスク・DD', log: 'ログ分析' }
+const PAGE_LABEL = { future: '未来年表', past: '振り返り・棚卸', world: '世の中の予定', vision: '夢・目標', library: '本・心得・名言', learn: '学び', career: 'キャリア', money: 'お金・CF', risk: 'リスク・DD', log: 'ログ分析', health: '健康' }
 
 /* ---------- この端末に保存する記録（ログインしている人ごと） ---------- */
 const keyOf = (uid, k) => `ld:notify.${k}:${uid || 'none'}`
@@ -117,10 +117,10 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
     const days = new Set(sp.recs.filter(r => r.imported_at && r.imported_at > since).map(r => r.date))
     if (days.size) add({ kind: 'new', rule: 'new', page: 'learn', key: 'new:learn:sp', title: 'Studyplus の記録が取り込まれました', text: `${days.size}日分`, count: days.size, go: ['learn'] })
   }
-  if (page !== 'log' && health?.length) {
-    const since = seen.log || start
+  if (page !== 'health' && health?.length) {
+    const since = seen.health || start
     const days = new Set(health.filter(h => h.updated_at && h.updated_at > since && h.updated_at < loadedAt).map(h => h.day))
-    if (days.size) add({ kind: 'new', rule: 'new', page: 'log', key: 'new:log:health', title: 'ヘルスケアのデータが届きました', text: `${days.size}日分（${[...days].sort().slice(-1).map(md)}まで）`, count: days.size, go: ['log', 'health'] })
+    if (days.size) add({ kind: 'new', rule: 'new', page: 'health', key: 'new:health', title: 'ヘルスケアのデータが届きました', text: `${days.size}日分（${[...days].sort().slice(-1).map(md)}まで）`, count: days.size, go: ['health'] })
   }
 
   /* 更新漏れ（一度も使っていないものは知らせない） */
@@ -131,7 +131,7 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
   }
   if (health?.length) {
     const last = maxBy(health.filter(healthOk), h => h.day)
-    if (last && ago(last) >= 3) add({ kind: 'stale', rule: 'health', page: 'log', key: `stale:health:${last}`, title: `ヘルスケアのデータが${ago(last) - 1}日届いていません`, text: `最後は${md(last)}の分です。iPhone のショートカットの自動実行を確かめてください（ロック中は送れません）`, go: ['log', 'health'] })
+    if (last && ago(last) >= 3) add({ kind: 'stale', rule: 'health', page: 'health', key: `stale:health:${last}`, title: `ヘルスケアのデータが${ago(last) - 1}日届いていません`, text: `最後は${md(last)}の分です。iPhone のショートカットの自動実行を確かめてください（ロック中は送れません）`, go: ['health'] })
   }
   if (sp?.recs?.length) {
     const last = maxBy(sp.recs, r => r.date)

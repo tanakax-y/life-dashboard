@@ -1,5 +1,5 @@
 // ログ分析：LifeLog（時間・習慣・タスク・メモ）とヘルスケアを俯瞰する
-import { html, useState, useMemo, dayKey, keyToDate, addDays, startOfWeek, round, avg, cls, fmtDate, WD, hours, pct, daysBetween } from '../lib.js'
+import { html, useState, useMemo, useEffect, dayKey, keyToDate, addDays, startOfWeek, round, avg, cls, fmtDate, WD, hours, pct, daysBetween } from '../lib.js'
 import { useStore, api, useLifelog, useHealth, reloadLifelog } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, useLocal, go, Stat } from '../ui.js'
 import { Icon } from '../icons.js'
@@ -68,21 +68,21 @@ export function healthNorm(k, ys) {
 export function LogPage({ sub }) {
   const s = useStore()
   const ll = useLifelog()
-  const health = useHealth()
   const sum = useLogSummary(s)
   const [tab, setTab] = useLocal('log.tab', 'time')
-  const t = sub || tab
+  // ヘルスケアは「健康」ボードに移った。古いリンク（#/log/health）や前回のタブはそちらへ
+  const t0 = sub || tab, t = t0 === 'health' ? 'time' : t0
+  useEffect(() => { if (sub === 'health') go('health') }, [sub])
   const [range, setRange] = useLocal('log.range', 12)
   return html`<div class="page">
-    <${PageHead} title="ログ分析" sub="LifeLog で毎日つけている記録を、週・月・年の単位で振り返る"
+    <${PageHead} title="ログ分析" sub="LifeLog で毎日つけている記録を、週・月・年の単位で振り返る（ヘルスケアは「健康」へ）"
       right=${html`<${Tabs} small tabs=${[[4, '4週'], [12, '12週'], [26, '半年'], [52, '1年']]} value=${range} onChange=${setRange} /><button class="icon-btn" onClick=${reloadLifelog} title="LifeLog から読み直す"><${Icon} name="refresh" /></button>`} />
-    <${Tabs} tabs=${[['time', '時間の使い方'], ['habit', '習慣'], ['task', 'タスク・メモ'], ['health', 'ヘルスケア']]} value=${t} onChange=${k => { setTab(k); if (sub) go('log') }} />
+    <${Tabs} tabs=${[['time', '時間の使い方'], ['habit', '習慣'], ['task', 'タスク・メモ']]} value=${t} onChange=${k => { setTab(k); if (sub) go('log') }} />
     ${ll?.error && html`<div class="card errbox"><b>LifeLog のデータを読めませんでした</b><p>${ll.error}</p></div>`}
     ${!ll && html`<div class="loading">LifeLog を読み込み中…</div>`}
     ${sum && t === 'time' && html`<${Time} s=${s} sum=${sum} range=${range} />`}
     ${sum && t === 'habit' && html`<${Habits} s=${s} sum=${sum} range=${range} />`}
     ${sum && t === 'task' && html`<${Tasks} s=${s} sum=${sum} range=${range} />`}
-    ${ll && t === 'health' && html`<${Health} health=${health} range=${range} />`}
   </div>`
 }
 
@@ -185,7 +185,7 @@ function Tasks({ s, sum, range }) {
     <//>`
 }
 
-function Health({ health, range }) {
+export function Health({ health, range }) {
   const from = dayKey(addDays(new Date(), -range * 7))
   const data = (health || []).filter(h => h.day >= from && healthOk(h))
   const has = k => data.some(h => h.metric === k)
