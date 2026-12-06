@@ -6,7 +6,7 @@ import { Icon } from '../icons.js'
 import { Spark, Columns, GroupedColumns, compact } from '../charts.js'
 import { healthOk, dimOf, DIMS, learnPerWeek, learnWeekHours, weekList } from '../analysis.js'
 import { useLogSummary, useExerciseTime } from '../derived.js'
-import { Health as HealthCharts, METRICS, healthNorm } from './log.js'
+import { Health as HealthCharts, METRICS, healthNorm, healthGoals, goalMet } from './log.js'
 
 // 上に大きく出す項目（データがあるものだけ）
 const TOP = ['steps', 'sleep_hours', 'active_kcal', 'resting_hr', 'weight_kg', 'diet_kcal']
@@ -16,14 +16,16 @@ export function Health({ sub }) {
   useEffect(() => { if (sub) setTimeout(() => document.getElementById('h-' + sub)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120) }, [sub, !!health])
   const [range, setRange] = useLocal('health.range', 12)
   const data = (health || []).filter(healthOk)
+  const goals = healthGoals(useStore())
   const tiles = TOP.filter(k => data.some(h => h.metric === k)).map(k => {
     const M = METRICS[k], from = dayKey(addDays(new Date(), -28))
     const raw = data.filter(h => h.metric === k && h.day >= from)
     if (!raw.length) return null
     const n = healthNorm(k, raw.map(h => Number(h.value))), ys = raw.map(h => n(Number(h.value)))
-    const last = raw[raw.length - 1], a7 = avg(ys.slice(-7))
-    return html`<${Stat} label=${M.label} value=${`${M.fmt(ys[ys.length - 1])}${M.unit}`}
-      sub=${`${fmtDate(last.day)}・7日平均 ${M.fmt(a7)}${M.unit}`} spark=${html`<${Spark} values=${ys} color=${M.color} />`} />`
+    const last = raw[raw.length - 1], a7 = avg(ys.slice(-7)), g = goals[k]
+    const met = g != null ? `・目標 ${M.fmt(g)}${M.unit}（7日で${ys.slice(-7).filter(y => goalMet(k, y, g)).length}回）` : ''
+    return html`<${Stat} label=${M.label} value=${`${M.fmt(ys[ys.length - 1])}${M.unit}`} onClick=${() => document.getElementById('hm-' + k)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+      sub=${`${fmtDate(last.day)}・7日平均 ${M.fmt(a7)}${M.unit}${met}`} spark=${html`<${Spark} values=${ys} color=${M.color} />`} />`
   }).filter(Boolean)
   return html`<div class="page">
     <${PageHead} title="健康" sub="iPhone のヘルスケアから毎日届く記録。データのある項目だけが出ます"

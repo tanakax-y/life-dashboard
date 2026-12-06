@@ -12,22 +12,23 @@ import { Phone } from './log-phone.js'
 
 // ヘルスケアの指標。名前は iPhone のショートカットが送る名前（docs/iphone-health.md）。
 // g = 表示する見出し、d = 小数の桁、z = 0 を軸に含めない（体重・心拍など）、pct = 0〜1 で届いたら % に直す
+// bar = 1日の合計なので棒グラフ（食事はすべて棒）、lo = 目標は「これ以下」（体重など。ほかは「これ以上」）
 export const HEALTH_GROUPS = [['act', '活動'], ['heart', '心臓・呼吸'], ['walk', '歩き方'], ['sleep', '睡眠'], ['body', '体の測定値'], ['meal', '食事・栄養'], ['mind', '心']]
-const mk = (g, label, unit, d, color, o = {}) => ({ g, label, unit, color, fmt: v => d ? round(v, d) : Math.round(v).toLocaleString(), noZero: !!o.z, pct: !!o.pct, meal: g === 'meal' })
+const mk = (g, label, unit, d, color, o = {}) => ({ g, label, unit, color, fmt: v => d ? round(v, d) : Math.round(v).toLocaleString(), noZero: !!o.z, pct: !!o.pct, meal: g === 'meal', bar: !!o.bar || g === 'meal', lo: !!o.lo })
 export const METRICS = {
-  steps: mk('act', '歩数', '歩', 0, 'var(--s6)'),
-  walking_km: mk('act', 'ウォーキング＋ランニングの距離', 'km', 1, 'var(--s6)'),
-  active_kcal: mk('act', 'アクティブエネルギー', 'kcal', 0, 'var(--s2)'),
+  steps: mk('act', '歩数', '歩', 0, 'var(--s6)', { bar: 1 }),
+  walking_km: mk('act', 'ウォーキング＋ランニングの距離', 'km', 1, 'var(--s6)', { bar: 1 }),
+  active_kcal: mk('act', 'アクティブエネルギー', 'kcal', 0, 'var(--s2)', { bar: 1 }),
   basal_kcal: mk('act', '安静時消費エネルギー', 'kcal', 0, 'var(--s2)', { z: 1 }),
-  flights: mk('act', '上った階数', '階', 0, 'var(--s3)'),
-  exercise_min: mk('act', 'エクササイズ時間', '分', 0, 'var(--s3)'),
-  stand_min: mk('act', 'スタンド時間', '分', 0, 'var(--s3)'),
+  flights: mk('act', '上った階数', '階', 0, 'var(--s3)', { bar: 1 }),
+  exercise_min: mk('act', 'エクササイズ時間', '分', 0, 'var(--s3)', { bar: 1 }),
+  stand_min: mk('act', 'スタンド時間', '分', 0, 'var(--s3)', { bar: 1 }),
   heart_rate: mk('heart', '心拍数（1日の平均）', 'bpm', 0, 'var(--s8)', { z: 1 }),
-  resting_hr: mk('heart', '安静時心拍数', 'bpm', 0, 'var(--s8)', { z: 1 }),
+  resting_hr: mk('heart', '安静時心拍数', 'bpm', 0, 'var(--s8)', { z: 1, lo: 1 }),
   walking_hr: mk('heart', '歩行時平均心拍数', 'bpm', 0, 'var(--s8)', { z: 1 }),
   hrv_ms: mk('heart', '心拍変動（HRV）', 'ms', 0, 'var(--s5)', { z: 1 }),
-  blood_pressure_sys: mk('heart', '血圧（上）', 'mmHg', 0, 'var(--s8)', { z: 1 }),
-  blood_pressure_dia: mk('heart', '血圧（下）', 'mmHg', 0, 'var(--s5)', { z: 1 }),
+  blood_pressure_sys: mk('heart', '血圧（上）', 'mmHg', 0, 'var(--s8)', { z: 1, lo: 1 }),
+  blood_pressure_dia: mk('heart', '血圧（下）', 'mmHg', 0, 'var(--s5)', { z: 1, lo: 1 }),
   spo2_pct: mk('heart', '血中酸素', '%', 1, 'var(--s5)', { z: 1, pct: 1 }),
   respiratory_rate: mk('heart', '呼吸数', '回/分', 1, 'var(--s5)', { z: 1 }),
   vo2max: mk('heart', '心肺機能（VO2max）', 'ml/kg/分', 1, 'var(--s5)', { z: 1 }),
@@ -35,22 +36,22 @@ export const METRICS = {
   step_length_cm: mk('walk', '歩幅', 'cm', 0, 'var(--s4)', { z: 1 }),
   double_support_pct: mk('walk', '歩行両脚支持時間', '%', 1, 'var(--s4)', { z: 1, pct: 1 }),
   walking_asymmetry_pct: mk('walk', '歩行非対称性', '%', 1, 'var(--s4)', { pct: 1 }),
-  sleep_hours: mk('sleep', '睡眠時間', 'h', 1, 'var(--s7)'),
-  weight_kg: mk('body', '体重', 'kg', 1, 'var(--s1)', { z: 1 }),
-  body_fat_pct: mk('body', '体脂肪率', '%', 1, 'var(--s1)', { z: 1, pct: 1 }),
-  bmi: mk('body', 'BMI', '', 1, 'var(--s1)', { z: 1 }),
+  sleep_hours: mk('sleep', '睡眠時間', 'h', 1, 'var(--s7)', { bar: 1 }),
+  weight_kg: mk('body', '体重', 'kg', 1, 'var(--s1)', { z: 1, lo: 1 }),
+  body_fat_pct: mk('body', '体脂肪率', '%', 1, 'var(--s1)', { z: 1, pct: 1, lo: 1 }),
+  bmi: mk('body', 'BMI', '', 1, 'var(--s1)', { z: 1, lo: 1 }),
   lean_mass_kg: mk('body', '除脂肪体重', 'kg', 1, 'var(--s1)', { z: 1 }),
   height_cm: mk('body', '身長', 'cm', 1, 'var(--s1)', { z: 1 }),
   // 食事：あすけん などの食事記録アプリがヘルスケアに書き込んだ栄養素（1日の合計）
-  diet_kcal: mk('meal', '摂取エネルギー', 'kcal', 0, 'var(--s4)'),
+  diet_kcal: mk('meal', '摂取エネルギー', 'kcal', 0, 'var(--s4)', { lo: 1 }),
   protein_g: mk('meal', 'たんぱく質', 'g', 0, 'var(--s1)'),
-  fat_g: mk('meal', '脂質', 'g', 0, 'var(--s2)'),
-  sat_fat_g: mk('meal', '飽和脂肪酸', 'g', 1, 'var(--s2)'),
+  fat_g: mk('meal', '脂質', 'g', 0, 'var(--s2)', { lo: 1 }),
+  sat_fat_g: mk('meal', '飽和脂肪酸', 'g', 1, 'var(--s2)', { lo: 1 }),
   carbs_g: mk('meal', '炭水化物', 'g', 0, 'var(--s3)'),
-  sugar_g: mk('meal', '糖分', 'g', 0, 'var(--s3)'),
+  sugar_g: mk('meal', '糖分', 'g', 0, 'var(--s3)', { lo: 1 }),
   fiber_g: mk('meal', '食物繊維', 'g', 1, 'var(--s6)'),
   water_ml: mk('meal', '水分', 'mL', 0, 'var(--s5)'),
-  sodium_mg: mk('meal', 'ナトリウム', 'mg', 0, 'var(--s8)'),
+  sodium_mg: mk('meal', 'ナトリウム', 'mg', 0, 'var(--s8)', { lo: 1 }),
   calcium_mg: mk('meal', 'カルシウム', 'mg', 0, 'var(--s7)'),
   iron_mg: mk('meal', '鉄分', 'mg', 1, 'var(--s8)'),
   vitamin_a_ug: mk('meal', 'ビタミンA', 'µg', 0, 'var(--s2)'),
@@ -58,13 +59,22 @@ export const METRICS = {
   riboflavin_mg: mk('meal', 'ビタミンB2', 'mg', 2, 'var(--s3)'),
   vitamin_c_mg: mk('meal', 'ビタミンC', 'mg', 0, 'var(--s2)'),
   vitamin_e_mg: mk('meal', 'ビタミンE', 'mg', 1, 'var(--s2)'),
-  mindful_min: mk('mind', 'マインドフル時間', '分', 0, 'var(--s5)'),
+  mindful_min: mk('mind', 'マインドフル時間', '分', 0, 'var(--s5)', { bar: 1 }),
 }
+// 目標値（設定の healthGoals に { 指標: 値 } で持つ）。達成は lo の指標なら「以下」、ほかは「以上」
+export const healthGoals = s => s?.profile?.settings?.healthGoals || {}
+export const goalMet = (k, y, g) => g == null || y == null ? null : METRICS[k]?.lo ? y <= g : y >= g
+export const saveHealthGoal = (s, k, v) => { const o = { ...healthGoals(s) }; if (v == null) delete o[k]; else o[k] = v; return api.setting('healthGoals', o) }
 // ショートカットの単位の違いをならす：% が 0〜1 で届いた、睡眠が分や秒で届いた
 export function healthNorm(k, ys) {
   const M = METRICS[k], mx = Math.max(...ys)
   if (M?.pct && mx <= 1) return y => y * 100
-  if (k === 'sleep_hours' && mx > 24) return mx > 1440 ? y => y / 3600 : y => y / 60
+  // 睡眠の単位（時間・分・秒）は真ん中の値で決める。24を超えるおかしな日が1つあっても、全部を分とみなさない
+  if (k === 'sleep_hours') {
+    const s = [...ys].sort((a, b) => a - b), md = s[Math.floor(s.length / 2)]
+    if (md > 1440) return y => y / 3600
+    if (md > 24) return y => y / 60
+  }
   return y => y
 }
 
@@ -198,16 +208,7 @@ export function Health({ health, range }) {
   const keysOf = g => Object.keys(METRICS).filter(k => METRICS[k].g === g && has(k))
   const other = [...new Set(data.map(h => h.metric))].filter(k => !METRICS[k])
   if (!data.length) return html`<${Empty} icon="❤️" title="iPhone のヘルスケアとつなぐ準備ができています" text="歩数・睡眠・体重・心拍、あすけん などの食事の記録を毎日取り込むと、ここに推移が出て、ツインやライフDDにも反映されます。設定の「ヘルスケア連携」から始められます。" action=${html`<button class="btn" onClick=${() => go('settings', 'health')}>連携の設定へ</button>`} />`
-  const chart = k => {
-    const M = METRICS[k] || { label: k, unit: '', fmt: v => round(v, 1), color: 'var(--s1)' }
-    const raw = data.filter(h => h.metric === k), n = healthNorm(k, raw.map(h => Number(h.value)))
-    const pts = raw.map(h => ({ x: keyToDate(h.day).getTime(), y: n(Number(h.value)), d: h.day }))
-    const a = avg(pts.slice(-7).map(p => p.y)), b = avg(pts.slice(-28, -7).map(p => p.y))
-    return html`<${Card} title=${M.label} sub=${`直近7日平均 ${M.fmt(a)}${M.unit}${pts.length > 14 ? `（その前3週 ${M.fmt(b)}${M.unit}）` : ''}`}>
-      <${LineChart} height=${170} yZero=${!M.noZero} series=${[{ name: '', color: M.color, points: pts }]} xFmt=${v => { const d = new Date(v); return `${d.getMonth() + 1}/${d.getDate()}` }} yFmt=${v => Math.abs(v) >= 10000 ? `${round(v / 10000, 1)}万` : compact(v)}
-        tipFmt=${x => { const p = pts.find(q => q.x === x); return html`<b>${fmtDate(p.d)}</b><div>${M.fmt(p.y)} ${M.unit}</div>` }} />
-    <//>`
-  }
+  const chart = k => html`<${HealthChart} k=${k} raw=${data.filter(h => h.metric === k)} range=${range} />`
   const latest = data.reduce((m, h) => h.day > m ? h.day : m, '')
   const kinds = new Set(data.map(h => h.metric)).size
   return html`
@@ -219,6 +220,47 @@ export function Health({ health, range }) {
         <div class="grid g-2">${g === 'meal' && html`<${MealBalance} data=${data} />`}${ks.map(chart)}</div>`
     })}
     ${other.length > 0 && html`<div class="section-h"><h2>そのほか</h2></div><div class="grid g-2">${other.map(chart)}</div>`}`
+}
+
+/* 1つの指標のグラフ。1日の合計（歩数など）は棒、測った値（体重・心拍など）は線。
+   棒は 12週までは1日ごと、半年・1年は週の平均。目標があれば点線を引き、棒は届かなかった日を薄くする */
+function HealthChart({ k, raw, range }) {
+  const s = useStore()
+  const [edit, setEdit] = useState(false)
+  const M = METRICS[k] || { label: k, unit: '', fmt: v => round(v, 1), color: 'var(--s1)' }
+  const goal = healthGoals(s)[k]
+  const n = healthNorm(k, raw.map(h => Number(h.value)))
+  const pts = raw.map(h => ({ x: keyToDate(h.day).getTime(), y: n(Number(h.value)), d: h.day }))
+  const a = avg(pts.slice(-7).map(p => p.y)), b = avg(pts.slice(-28, -7).map(p => p.y))
+  const met7 = goal != null ? pts.slice(-7).filter(p => goalMet(k, p.y, goal)).length : null
+  const yFmt = v => Math.abs(v) >= 10000 ? `${round(v / 10000, 1)}万` : compact(v)
+  const refY = goal != null ? [{ y: goal, label: `目標 ${M.fmt(goal)}${M.unit}` }] : []
+  const sub = `直近7日平均 ${M.fmt(a)}${M.unit}${pts.length > 14 ? `（その前3週 ${M.fmt(b)}${M.unit}）` : ''}${met7 != null ? `・目標に届いた日 ${met7}/${Math.min(7, pts.length)}` : ''}`
+  const save = v => { saveHealthGoal(s, k, v); setEdit(false) }
+  const right = edit
+    ? html`<form style="display:flex;align-items:center;gap:6px" onSubmit=${e => { e.preventDefault(); const v = parseFloat(e.target.g.value); save(isFinite(v) && v > 0 ? v : null) }}>
+        <input name="g" type="number" step="any" inputmode="decimal" value=${goal ?? ''} placeholder=${M.lo ? '以下' : '以上'} style="width:84px" autofocus />
+        <button class="btn small">保存</button>${goal != null && html`<button type="button" class="link" onClick=${() => save(null)}>消す</button>`}
+        <button type="button" class="link" onClick=${() => setEdit(false)}>やめる</button></form>`
+    : html`<button class="link" onClick=${() => setEdit(true)} title=${`目標（${M.lo ? 'これ以下' : 'これ以上'}）を決める`}>${goal != null ? `目標 ${M.fmt(goal)}${M.unit}` : '目標を決める'}</button>`
+  let body
+  if (M.bar) {
+    const weekly = range > 12
+    let rows = pts.map(p => ({ x: p.d, label: `${Number(p.d.slice(5, 7))}/${Number(p.d.slice(8))}`, value: p.y }))
+    if (weekly) {
+      const m = new Map(); for (const p of pts) { const w = dayKey(startOfWeek(keyToDate(p.d))); (m.get(w) || m.set(w, []).get(w)).push(p.y) }
+      rows = [...m].map(([w, ys]) => ({ x: w, label: `${Number(w.slice(5, 7))}/${Number(w.slice(8))}`, value: avg(ys), n: ys.length }))
+    }
+    const faint = `color-mix(in srgb, ${M.color} 35%, transparent)`
+    if (goal != null) rows = rows.map(r => ({ ...r, color: goalMet(k, r.value, goal) ? M.color : faint }))
+    body = html`<${Columns} data=${rows} height=${170} color=${M.color} yFmt=${yFmt} refY=${refY}
+      tipFmt=${r => html`<b>${weekly ? `${fmtDate(r.x)}の週（${r.n}日の平均）` : fmtDate(r.x)}</b><div>${M.fmt(r.value)} ${M.unit}</div>${goal != null && html`<div class="muted">${goalMet(k, r.value, goal) ? '目標に届いた' : '目標まで'}${goalMet(k, r.value, goal) ? '' : ` ${M.fmt(Math.abs(goal - r.value))}${M.unit}`}</div>`}`} />`
+  } else {
+    body = html`<${LineChart} height=${170} yZero=${!M.noZero} series=${[{ name: '', color: M.color, points: pts }]} refY=${refY} minY=${goal} maxY=${goal}
+      xFmt=${v => { const d = new Date(v); return `${d.getMonth() + 1}/${d.getDate()}` }} yFmt=${yFmt}
+      tipFmt=${x => { const p = pts.find(q => q.x === x); return html`<b>${fmtDate(p.d)}</b><div>${M.fmt(p.y)} ${M.unit}</div>${goal != null && html`<div class="muted">目標との差 ${p.y - goal >= 0 ? '+' : '−'}${M.fmt(Math.abs(p.y - goal))}${M.unit}</div>`}` }} />`
+  }
+  return html`<${Card} id=${'hm-' + k} title=${M.label} sub=${sub} right=${right}>${body}<//>`
 }
 
 // PFC バランス（エネルギーに占める割合）。目安は「日本人の食事摂取基準（2025年版）」の 18〜49歳

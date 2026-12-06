@@ -3,6 +3,7 @@ import { html, useState, useEffect, useMemo, keyToDate, todayKey, dayKey, addDay
 import { useStore, api, S, SUPABASE_URL, toast } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, Modal, useLocal } from '../ui.js'
 import { Icon } from '../icons.js'
+import { BirthdayImport, NO_YEAR } from './world-import.js'
 
 export const WORLD_CATS = {
   politics: { label: '政治・地政学', short: '政治', color: '#e34948', icon: '🏛' },
@@ -30,7 +31,8 @@ export function gcalUrl(e) {
     dates = `${st}/${en}`
   } else dates = `${d(e.date)}/${d(dayKey(addDays(keyToDate(e.end || e.date), 1)))}`
   const details = [e.summary, e.url, `（LifeDashboard「世の中の予定」から追加）`].filter(Boolean).join('\n\n')
-  const q = new URLSearchParams({ action: 'TEMPLATE', text: e.title, dates, ctz: 'Asia/Tokyo', details })
+  // 毎年の予定は年齢を題名に入れない（来年も同じ題名で繰り返すため）
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: e.recurKind === 'yearly' && e.row ? e.row.title : e.title, dates, ctz: 'Asia/Tokyo', details })
   if (e.location) q.set('location', e.location)
   const rule = { yearly: 'FREQ=YEARLY', monthly: `FREQ=MONTHLY;BYMONTHDAY=${Number((e.row?.start_date || e.date).slice(8))}`, monthly_end: 'FREQ=MONTHLY;BYMONTHDAY=-1' }[e.recurKind]
   if (rule) q.set('recur', 'RRULE:' + rule)
@@ -62,7 +64,12 @@ export function worldItems(s, { from = todayKey(), to, showHidden = false } = {}
   for (const r of s[T] || []) {
     if (r.hidden && !showHidden) continue
     if (RECUR_TAG[r.recur]) {
-      for (const date of occurrences(r.recur, r.start_date, from, to)) out.push({ ...r, row: r, id: `${r.id}:${date}`, date, end: null, recurKind: r.recur, years: r.recur === 'yearly' ? Number(date.slice(0, 4)) - Number(r.start_date.slice(0, 4)) : null })
+      const y0 = Number(r.start_date.slice(0, 4)), bday = r.external_key?.startsWith('bday:')
+      for (const date of occurrences(r.recur, r.start_date, from, to)) {
+        // 取り込んだ誕生日：生まれた年がわかれば年齢を題名に、わからなければ（1604年）何も出さない
+        const years = r.recur === 'yearly' && y0 !== NO_YEAR ? Number(date.slice(0, 4)) - y0 : null
+        out.push({ ...r, row: r, id: `${r.id}:${date}`, date, end: null, recurKind: r.recur, title: bday && years ? `${r.title}（${years}歳）` : r.title, years: bday ? null : years })
+      }
       continue
     }
     const end = r.end_date || r.start_date
@@ -92,6 +99,7 @@ export function World({ sub }) {
   const [tab, setTab] = useLocal('world.tab', 'list')
   const [edit, setEdit] = useState(null)
   const [open, setOpen] = useState(null) // カレンダーで開いた日 { date, items }
+  const [bdImport, setBdImport] = useState(false)
   const t = VIEWS.some(v => v[0] === (sub || tab)) ? sub || tab : 'list'
   const last = useMemo(() => (s[T] || []).filter(r => r.source === 'auto').reduce((m, r) => (r.updated_at > m ? r.updated_at : m), ''), [s[T]])
   const f = useFilters()
@@ -99,6 +107,7 @@ export function World({ sub }) {
   return html`<div class="page">
     <${PageHead} title="世の中の予定" sub="政治・地政学、AI 業界の発表、学べるイベント、友人・親族の予定。毎朝4時に自動で更新し、気になるものは Google カレンダーへ"
       right=${html`<button class="btn ghost" onClick=${() => api.reload(T).then(() => toast('最新の予定を読み込みました'))} title="Supabase から読み直す"><${Icon} name="refresh" size="16" /> 読み直す</button>
+        <button class="btn ghost" onClick=${() => setBdImport(true)} title="Outlook・Google の連絡先やカレンダーのファイルから">🎂 誕生日を取り込む</button>
         <button class="btn" onClick=${() => setEdit({ category: 'people', start_date: todayKey() })}><${Icon} name="plus" size="16" /> 予定を追加</button>`} />
     <${Tabs} tabs=${VIEWS} value=${t} onChange=${setTab} />
     ${t !== 'auto' && t !== 'cd' && html`<${Filters} s=${s} f=${f} span=${t !== 'cal'} />
@@ -113,6 +122,7 @@ export function World({ sub }) {
       <div class="row-end" style="margin-top:10px"><button class="btn small soft" onClick=${() => { setOpen(null); setEdit({ category: 'people', start_date: open.date }) }}><${Icon} name="plus" size="14" /> この日に予定を追加</button></div>
     <//>`}
     ${edit && html`<${WorldModal} value=${edit} onClose=${() => setEdit(null)} />`}
+    ${bdImport && html`<${BirthdayImport} onClose=${() => setBdImport(false)} />`}
   </div>`
 }
 
