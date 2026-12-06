@@ -95,13 +95,13 @@ export function LineChart({ series = [], areas = [], height = 220, xFmt = String
 
 /* ---------------- 縦棒（マイナスも可） ----------------
    data: [{ x, label, value, color? }] */
-export function Columns({ data = [], height = 200, yFmt = compact, xFmt, tipFmt, color = 'var(--s1)', negColor = 'var(--s8)', every, refX = [], refY = [], integer = false }) {
+export function Columns({ data = [], height = 200, yFmt = compact, xFmt, tipFmt, color = 'var(--s1)', negColor = 'var(--s8)', every, refX = [], refY = [], integer = false, maxY }) {
   const [ref, w] = useWidth()
   const [hv, setHv] = useState(null)
   if (!data.length) return html`<div ref=${ref} class="empty-chart">データがまだありません</div>`
   const M = { l: 44, r: 10, t: 10, b: 26 }
   const vals = data.map(d => d.value || 0)
-  const mx = Math.max(0, ...vals, ...refY.map(r => r.y))
+  const mx = Math.max(0, ...vals, ...refY.map(r => r.y), maxY ?? 0)
   // 件数など整数の値は、目盛りも整数だけにする
   const ticks = integer && mx <= 5 ? Array.from({ length: Math.max(1, Math.ceil(mx)) + 1 }, (_, i) => i)
     : niceTicks(Math.min(0, ...vals), mx, height < 160 ? 3 : 4).filter(t => !integer || Number.isInteger(t))

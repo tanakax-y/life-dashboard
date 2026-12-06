@@ -1336,3 +1336,10 @@ select.vw-mv-sel { width: auto; padding: 2px 4px; font-size: 11.5px; border-radi
   .tbl.edit td .cell-in.num { width: 84px; }
   .tab-group { gap: 4px; }
 }
+
+/* 持株会・DC の月ごとの表：試算の行は斜体で淡く、年の区切りに線 */
+.tbl.espp tr.fc td { font-style: italic; color: var(--text2); background: color-mix(in oklab, var(--surface2) 55%, var(--surface)); }
+.tbl.espp tr.fc td.sticky-c { background: color-mix(in oklab, var(--surface2) 55%, var(--surface)); }
+.tbl.espp tr.yend td { border-bottom: 2px solid var(--border); }
+.tbl.espp thead th.grp { text-align: center; border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--text2); }
+.tbl.espp .pill.small { font-size: 10.5px; padding: 0 6px; }
