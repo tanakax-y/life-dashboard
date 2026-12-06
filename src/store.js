@@ -81,11 +81,13 @@ const MUT = {
   saveProfile(d, row) { d.profile = { ...(d.profile || {}), ...row } },
   insert(d, t, rows) { const l = (d[t] ||= []); for (const r of rows) if (r.id == null || !l.some(x => x.id === r.id)) l.push({ created_at: nowIso(), ...r }) },
   update(d, t, id, patch) { d[t] = (d[t] || []).map(r => (r.id === id ? { ...r, ...patch } : r)) },
+  updateMany(d, t, ids, patch) { const s = new Set(ids); d[t] = (d[t] || []).map(r => (s.has(r.id) ? { ...r, ...patch } : r)) },
   remove(d, t, id) {
     d[t] = (d[t] || []).filter(r => r.id !== id)
     if (t === 'ld_accounts' && d.ld_balances) d.ld_balances = d.ld_balances.filter(b => b.account_id !== id)
     if (t === 'ld_people' && d.ld_events) d.ld_events = d.ld_events.map(e => (e.person_id === id ? { ...e, person_id: null } : e))
     if (t === 'ld_learn_subjects') learnCascade(d, id)
+    if (t === 'ld_contacts' && d.ld_contact_touches) d.ld_contact_touches = d.ld_contact_touches.filter(x => x.contact_id !== id)
     if (t === 'ld_fin_categories' && d.ld_fin_transactions) d.ld_fin_transactions = d.ld_fin_transactions.map(x => (x.category_id === id ? { ...x, category_id: null } : x))
   },
   upsertBalances(d, rows) { const l = (d.ld_balances ||= []); for (const r of rows) { const i = l.findIndex(b => b.account_id === r.account_id && b.as_of === r.as_of); if (i >= 0) l[i] = { ...l[i], ...r }; else l.push({ id: uuid(), ...r }) } },
@@ -110,8 +112,13 @@ export const TABLES = ['ld_people', 'ld_events', 'ld_trips', 'ld_career', 'ld_sk
 const ORDER = { ld_people: 'position', ld_events: 'date', ld_trips: 'start_date', ld_career: 'start_date', ld_skills: 'position', ld_list_items: 'position', ld_quotes: 'created_at', ld_risks: 'created_at', ld_goals: 'position', ld_wheel: 'day', ld_accounts: 'position', ld_balances: 'as_of', ld_cf_plans: 'created_at' }
 const HAS_UPDATED = new Set(['ld_events', 'ld_trips', 'ld_list_items', 'ld_risks', 'ld_goals', 'ld_cf_plans', 'ld_fin_transactions', 'ld_fin_settings', 'ld_asset_months'])
 // 家計・資産の月次（行が多いので、お金の画面を開いたときに読む）
-export const FIN_TABLES = ['ld_fin_categories', 'ld_fin_transactions', 'ld_fin_settings', 'ld_asset_months']
-Object.assign(ORDER, { ld_fin_categories: 'position', ld_fin_transactions: 'date', ld_fin_settings: 'created_at', ld_asset_months: 'ym' })
+export const FIN_TABLES = ['ld_fin_categories', 'ld_fin_transactions', 'ld_fin_settings', 'ld_asset_months', 'ld_espp_months', 'ld_asset_book']
+Object.assign(ORDER, { ld_fin_categories: 'position', ld_fin_transactions: 'date', ld_fin_settings: 'created_at', ld_asset_months: 'ym', ld_espp_months: 'ym', ld_asset_book: 'ym' })
+HAS_UPDATED.add('ld_espp_months').add('ld_asset_book')
+// 住宅ローン（将来の見通しでも使うので最初に読む）
+TABLES.push('ld_loans')
+ORDER.ld_loans = 'created_at'
+HAS_UPDATED.add('ld_loans')
 const TOKEN_KEY = { health_ingest_tokens: 'tokens', ld_fin_ingest_tokens: 'finTokens', ld_world_ingest_tokens: 'worldTokens' }
 // 同じ形の行だけをまとめて送る（upsert で列がそろっていないと、無い列が null で上書きされるため）
 const byShape = rows => { const m = new Map(); for (const r of rows) { const k = Object.keys(r).sort().join(','); if (!m.has(k)) m.set(k, []); m.get(k).push(r) } return [...m.values()] }
@@ -127,6 +134,11 @@ const learnCascade = (d, id) => {
   d.ld_learn_entries = (d.ld_learn_entries || []).filter(e => e.subject_id !== id)
   d.ld_learn_memos = (d.ld_learn_memos || []).map(m => (m.subject_id === id ? { ...m, subject_id: null } : m))
 }
+
+// 人脈（つながりの棚卸）。やりとりの記録は、人を消すと一緒に消える（DB の on delete cascade と同じ）
+TABLES.push('ld_contacts', 'ld_contact_touches')
+Object.assign(ORDER, { ld_contacts: 'position', ld_contact_touches: 'date' })
+HAS_UPDATED.add('ld_contacts')
 
 // 保険・保障（リスク・DD）。リスク台帳とは risk_ids でつなぐ
 TABLES.push('ld_insurance_policies')
@@ -147,6 +159,12 @@ HAS_UPDATED.add('ld_career_items')
 TABLES.push('ld_value_work')
 ORDER.ld_value_work = 'position'
 HAS_UPDATED.add('ld_value_work')
+
+// スマホ（ログ分析）：スクリーンタイムの週の値と、モバイル通信量の月の値（どちらも手入力）。
+// アプリの開閉の記録（ld_phone_app_events）は行が多いので、スマホのタブを開いたときに日 × アプリの集計だけを読む
+TABLES.push('ld_screen_time_weeks', 'ld_mobile_data_months')
+Object.assign(ORDER, { ld_screen_time_weeks: 'week_start', ld_mobile_data_months: 'month' })
+HAS_UPDATED.add('ld_screen_time_weeks').add('ld_mobile_data_months')
 
 // Supabase は1回で最大1000行なので、ページを分けて全部取る
 async function fetchAll(make) {
@@ -174,7 +192,8 @@ class Remote {
   async loadAll() {
     const res = await Promise.all([
       sb.from('ld_profile').select('*').maybeSingle(),
-      ...TABLES.map(t => fetchAll(() => sb.from(t).select('*').order(ORDER[t]))),
+      // 並べる列が同じ値の行があっても、ページの境目で抜けたり重なったりしないよう id でも並べる
+      ...TABLES.map(t => fetchAll(() => sb.from(t).select('*').order(ORDER[t]).order('id'))),
     ])
     const [pr, ...lists] = res
     if (pr.error) throw pr.error
@@ -186,9 +205,13 @@ class Remote {
     const { error } = await sb.from('ld_profile').upsert({ ...row, user_id: this.userId, updated_at: this.now() })
     if (error) throw error
   }
-  async _insert(t, rows) { const { error } = await sb.from(t).insert(rows.map(r => ({ ...r, user_id: this.userId }))); if (error) throw error }
+  async _insert(t, rows) { for (const part of chunks(rows)) { const { error } = await sb.from(t).insert(part.map(r => ({ ...r, user_id: this.userId }))); if (error) throw error } }
   async _update(t, id, patch) {
     const { error } = await sb.from(t).update(HAS_UPDATED.has(t) ? { ...patch, updated_at: this.now() } : patch).eq('id', id); if (error) throw error
+  }
+  async _updateMany(t, ids, patch) {
+    const p = HAS_UPDATED.has(t) ? { ...patch, updated_at: this.now() } : patch
+    for (const part of chunks(ids, 200)) { const { error } = await sb.from(t).update(p).in('id', part); if (error) throw error }
   }
   async _remove(t, id) { const { error } = await sb.from(t).delete().eq('id', id); if (error) throw error }
   async _upsertBalances(rows) {
@@ -197,15 +220,28 @@ class Remote {
   // LifeLog（tb_）のデータは読むだけ
   async lifelog(fromDate) {
     const from = fromDate.toISOString(), fromK = dayKey(fromDate)
-    const [actions, logs, dailyItems, dailyValues, items, memos] = await Promise.all([
+    const columnsP = fetchAll(() => sb.from('tb_columns').select('id,title,position').order('position')).catch(() => [])
+    const [actions, logs, dailyItems, dailyValues, items, memos, smokes] = await Promise.all([
       fetchAll(() => sb.from('tb_actions').select('*').order('position')),
       fetchAll(() => sb.from('tb_logs').select('id,action_id,started_at,ended_at').gte('started_at', from).order('started_at')),
       fetchAll(() => sb.from('tb_daily_items').select('*').order('position')),
       fetchAll(() => sb.from('tb_daily_values').select('item_id,day,value').gte('day', fromK).order('day')),
       fetchAll(() => sb.from('tb_items').select('id,content,done,done_at,created_at,due,category_id,column_id').order('created_at')),
       fetchAll(() => sb.from('tb_memos').select('id,content,created_at').gte('created_at', from).order('created_at', { ascending: false })),
+      // たばこの本数（LifeLog が 2026-12-05 から記録。1本＝1行）。古い LifeLog にはないので、読めなくても止めない
+      fetchAll(() => sb.from('tb_smokes').select('id,at').gte('at', from).order('at')).catch(() => []),
     ])
-    return { actions, logs, dailyItems, dailyValues, items, memos }
+    // タスクボードの列の名前（本棚・名言・欲しいもの・学ぶもの をダッシュボードにつなぐ。links.js）
+    const columns = await columnsP
+    return { actions, logs, dailyItems, dailyValues, items, memos, smokes, columns }
+  }
+  // 取り込み元ごとの「最後のデータ」と件数（設定 → データ連携）
+  async sourceStatus(x) {
+    let q = sb.from(x.table).select(x.col, { count: 'exact' }).not(x.col, 'is', null)
+    if (x.where) q = x.where(q)
+    const { data, count, error } = await q.order(x.col, { ascending: false }).limit(1)
+    if (error) throw error
+    return { last: data[0]?.[x.col] || null, count: count ?? 0 }
   }
   async health(fromDate) {
     const list = await fetchAll(() => sb.from('health_metrics_daily').select('day,metric,value,unit,source,updated_at').gte('day', dayKey(fromDate)).order('day'))
@@ -213,6 +249,14 @@ class Remote {
   }
   async _upsertHealth(rows) {
     const { error } = await sb.from('health_metrics_daily').upsert(rows.map(r => ({ ...r, user_id: this.userId, updated_at: this.now() })), { onConflict: 'user_id,day,metric' }); if (error) throw error
+  }
+  // アプリの開閉：日（日本時間）× アプリの使用時間（DB の関数 ld_phone_usage で集計）と、最近受け取った記録
+  async phone(days = 400) {
+    const [daily, recent] = await Promise.all([
+      fetchAll(() => sb.rpc('ld_phone_usage', { p_days: days }).order('day').order('app')),
+      sb.from('ld_phone_app_events').select('app,event,at').order('at', { ascending: false }).limit(12).then(({ data, error }) => { if (error) throw error; return data }),
+    ])
+    return { daily, recent }
   }
   async listTokens(t = 'health_ingest_tokens') { const { data, error } = await sb.from(t).select('token_hash,label,created_at,last_used_at').order('created_at'); if (error) throw error; return data }
   async addToken(token_hash, label, t = 'health_ingest_tokens') { const { error } = await sb.from(t).insert({ token_hash, label, user_id: this.userId }); if (error) throw error }
@@ -227,7 +271,7 @@ class Remote {
     for (const group of byShape(rows.map(({ created_at, ...r }) => ({ ...r, ...stamp, user_id: this.userId }))))
       for (const part of chunks(group)) { const { error } = await sb.from(t).upsert(part, { onConflict, ignoreDuplicates }); if (error) throw error }
   }
-  async reload(t) { return applyPending({ [t]: await fetchAll(() => sb.from(t).select('*').order(ORDER[t])) })[t] }
+  async reload(t) { return applyPending({ [t]: await fetchAll(() => sb.from(t).select('*').order(ORDER[t]).order('id')) })[t] }
   async _removeMany(t, ids) { for (const part of chunks(ids, 200)) { const { error } = await sb.from(t).delete().in('id', part); if (error) throw error } }
 }
 for (const op of WRITES) Remote.prototype[op] = function (...args) { return this.send(op, args) }
@@ -241,7 +285,17 @@ class Local {
     if (!raw) { const { buildDemo } = await import('./demo.js'); raw = JSON.stringify(buildDemo()); localStorage.setItem(DEMO_KEY, raw) }
     const d = JSON.parse(raw)
     // あとから増えた画面のテーブルは、前から使っているデモにもサンプルを足す
-    if (TABLES.some(t => !(t in d))) { const { buildDemo } = await import('./demo.js'); const fresh = buildDemo(); for (const t of TABLES) if (!(t in d)) d[t] = fresh[t] || []; localStorage.setItem(DEMO_KEY, JSON.stringify(d)) }
+    if (TABLES.some(t => !(t in d)) || (d.lifelog && !d.lifelog.smokes)) {
+      const { buildDemo } = await import('./demo.js'); const fresh = buildDemo()
+      for (const t of TABLES) if (!(t in d)) d[t] = fresh[t] || []
+      if (d.lifelog && !d.lifelog.smokes) d.lifelog.smokes = fresh.lifelog.smokes || []
+      localStorage.setItem(DEMO_KEY, JSON.stringify(d))
+    }
+    if (d.lifelog && !d.lifelog.columns) {
+      const { demoBoard } = await import('./demo.js'); const b = demoBoard()
+      d.lifelog.columns = b.columns; d.lifelog.items = [...(d.lifelog.items || []), ...b.items]
+      localStorage.setItem(DEMO_KEY, JSON.stringify(d))
+    }
     return d
   }
   async write(f) { const d = await this.db(); f(d); localStorage.setItem(DEMO_KEY, JSON.stringify(d)) }
@@ -249,11 +303,25 @@ class Local {
   async saveProfile(row) { await this.write(d => MUT.saveProfile(d, row)) }
   async insert(t, rows) { await this.write(d => MUT.insert(d, t, rows)) }
   async update(t, id, patch) { await this.write(d => MUT.update(d, t, id, patch)) }
+  async updateMany(t, ids, patch) { await this.write(d => MUT.updateMany(d, t, ids, patch)) }
   async remove(t, id) { await this.write(d => MUT.remove(d, t, id)) }
   async upsertBalances(rows) { await this.write(d => MUT.upsertBalances(d, rows)) }
-  async lifelog(fromDate) { const d = await this.db(); const f = fromDate.toISOString(); const l = d.lifelog; return { ...l, logs: l.logs.filter(x => x.started_at >= f), memos: l.memos.filter(x => x.created_at >= f) } }
+  async lifelog(fromDate) { const d = await this.db(); const f = fromDate.toISOString(); const l = d.lifelog; return { ...l, logs: l.logs.filter(x => x.started_at >= f), memos: l.memos.filter(x => x.created_at >= f), smokes: (l.smokes || []).filter(x => x.at >= f) } }
+  async sourceStatus(x) {
+    const d = await this.db()
+    const rows = { health_metrics_daily: d.health, tb_logs: d.lifelog?.logs, tb_smokes: d.lifelog?.smokes, ld_studyplus_records: d.studyplus_records, ld_diary_days: d.diary_days, ld_phone_app_events: d.phoneEvents }[x.table] ?? d[x.table] ?? []
+    const ok = rows.filter(r => r[x.col] != null && (!x.keep || x.keep(r)))
+    return { last: ok.reduce((m, r) => (r[x.col] > m ? r[x.col] : m), '') || null, count: ok.length }
+  }
   async health(fromDate) { const d = await this.db(); const k = dayKey(fromDate); return d.health.filter(h => h.day >= k) }
   async upsertHealth(rows) { await this.write(d => MUT.upsertHealth(d, rows)) }
+  async phone(days = 400) {
+    let d = await this.db()
+    // スマホの機能より前に作ったデモには開閉の記録がないので、そこだけ足す
+    if (!d.phoneDaily) { const { buildPhoneDemo } = await import('./demo.js'); const p = buildPhoneDemo(); await this.write(x => { x.phoneDaily = p.phoneDaily; x.phoneEvents = p.phoneEvents }); d = await this.db() }
+    const from = dayKey(addDays(new Date(), -days))
+    return { daily: d.phoneDaily.filter(r => r.day >= from), recent: d.phoneEvents || [] }
+  }
   async listTokens(t = 'health_ingest_tokens') { const d = await this.db(); return d[TOKEN_KEY[t]] || [] }
   async addToken(token_hash, label, t = 'health_ingest_tokens') { await this.write(d => { (d[TOKEN_KEY[t]] ||= []).push({ token_hash, label, created_at: nowIso(), last_used_at: null }) }) }
   async removeToken(h, t = 'health_ingest_tokens') { await this.write(d => { d[TOKEN_KEY[t]] = (d[TOKEN_KEY[t]] || []).filter(x => x.token_hash !== h) }) }
@@ -261,6 +329,8 @@ class Local {
     let d = await this.db()
     // 家計の機能より前に作ったデモには家計のサンプルがないので、そこだけ足す
     if (!d.ld_fin_categories) { const { buildFinDemo } = await import('./demo.js'); await this.write(x => Object.assign(x, buildFinDemo(x))); d = await this.db(); return { ...Object.fromEntries(FIN_TABLES.map(t => [t, d[t] || []])), ld_accounts: d.ld_accounts, ld_balances: d.ld_balances } }
+    // 持株会・資産の区分より前に作ったデモには、そのサンプルだけ足す
+    if (!d.ld_espp_months) { const { buildMoneyExtraDemo } = await import('./demo.js'); await this.write(x => Object.assign(x, buildMoneyExtraDemo(x))); d = await this.db() }
     return Object.fromEntries(FIN_TABLES.map(t => [t, d[t] || []]))
   }
   async upsert(t, rows, onConflict, ignoreDuplicates = false) { await this.write(d => MUT.upsert(d, t, rows, onConflict, ignoreDuplicates)) }
@@ -290,7 +360,7 @@ export function toast(msg, kind = 'info') { S.toast = { msg, kind, id: Math.rand
 const fail = e => { console.error(e); toast(isNetErr(e) ? 'オフラインのため保存できません。電波が戻ってからもう一度どうぞ' : '保存に失敗しました: ' + (e?.message || e), 'error') }
 
 export async function start(backend) {
-  S.backend = backend; S.ready = false; S.error = null; S.lifelog = null; S.health = null
+  S.backend = backend; S.ready = false; S.error = null; S.lifelog = null; S.health = null; S.phone = null; S.phoneLoading = false
   S.finReady = false; S.finLoading = false; S.finError = null; for (const t of FIN_TABLES) S[t] = []
   emit()
   try {
@@ -372,12 +442,19 @@ export const api = {
   async addMany(t, rows) {
     const rs = rows.map((row, i) => ({ id: uuid(), created_at: nowIso(), ...(ORDER[t] === 'position' ? { position: Date.now() + i } : {}), ...row }))
     S[t] = sortRows(t, [...S[t], ...rs]); emit()
-    try { await S.backend.insert(t, rs.map(({ created_at, ...x }) => x)) } catch (e) { fail(e); const ids = new Set(rs.map(r => r.id)); S[t] = S[t].filter(x => !ids.has(x.id)); emit() }
+    try { await S.backend.insert(t, rs.map(({ created_at, ...x }) => x)); return true } catch (e) { fail(e); const ids = new Set(rs.map(r => r.id)); S[t] = S[t].filter(x => !ids.has(x.id)); emit(); return false }
   },
   async update(t, id, patch) {
     const prev = S[t].find(x => x.id === id)
     S[t] = sortRows(t, S[t].map(x => (x.id === id ? { ...x, ...patch } : x))); emit()
     try { await S.backend.update(t, id, patch) } catch (e) { fail(e); if (prev) { S[t] = sortRows(t, S[t].map(x => (x.id === id ? prev : x))); emit() } }
+  },
+  // たくさんの行に同じ変更を当てる（本棚のまとめてカテゴリ分けなど）
+  async updateMany(t, ids, patch) {
+    if (!ids.length) return
+    const prev = S[t], s = new Set(ids)
+    S[t] = sortRows(t, S[t].map(x => (s.has(x.id) ? { ...x, ...patch } : x))); emit()
+    try { await S.backend.updateMany(t, ids, patch) } catch (e) { fail(e); S[t] = prev; emit() }
   },
   async remove(t, id) {
     const prev = S[t]
@@ -385,10 +462,12 @@ export const api = {
     if (t === 'ld_accounts') S.ld_balances = S.ld_balances.filter(b => b.account_id !== id)
     if (t === 'ld_fin_categories') S.ld_fin_transactions = S.ld_fin_transactions.map(x => (x.category_id === id ? { ...x, category_id: null } : x))
     if (t === 'ld_people') S.ld_events = S.ld_events.map(e => (e.person_id === id ? { ...e, person_id: null } : e))
+    const touchPrev = t === 'ld_contacts' ? S.ld_contact_touches : null
+    if (touchPrev) S.ld_contact_touches = touchPrev.filter(x => x.contact_id !== id)
     const learnPrev = t === 'ld_learn_subjects' ? { e: S.ld_learn_entries, m: S.ld_learn_memos } : null
     if (learnPrev) learnCascade(S, id)
     emit()
-    try { await S.backend.remove(t, id) } catch (e) { fail(e); S[t] = prev; if (learnPrev) { S.ld_learn_entries = learnPrev.e; S.ld_learn_memos = learnPrev.m } emit() }
+    try { await S.backend.remove(t, id) } catch (e) { fail(e); S[t] = prev; if (learnPrev) { S.ld_learn_entries = learnPrev.e; S.ld_learn_memos = learnPrev.m } if (touchPrev) S.ld_contact_touches = touchPrev; emit() }
   },
   async saveProfile(patch) {
     const prev = S.profile
@@ -460,5 +539,17 @@ export function useLifelog() {
   }, [s.ready, s.lifelog])
   return s.lifelog
 }
-export function reloadLifelog() { S.lifelog = null; S.health = null; emit() }
+export function reloadLifelog() { S.lifelog = null; S.health = null; S.phone = null; emit() }
 export function useHealth() { useLifelog(); return S.health }
+
+// アプリの開閉の集計は、スマホのタブを開いたときに読む（読めなかったときは error）
+export function usePhone() {
+  const s = useStore()
+  useEffect(() => {
+    if (!s.ready || s.phone || s.phoneLoading) return
+    S.phoneLoading = true
+    S.backend.phone(400).catch(e => ({ daily: [], recent: [], error: e.message || String(e) }))
+      .then(p => { S.phone = p; S.phoneLoading = false; emit() })
+  }, [s.ready, s.phone])
+  return s.phone
+}

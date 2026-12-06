@@ -1,10 +1,13 @@
 // 本・心得・名言：読みたい本／読書記録、自分の心得、名言集
-import { html, useState, useMemo, todayKey, fmtDate, cls, groupBy } from '../lib.js'
-import { useStore, api } from '../store.js'
-import { Card, Tabs, PageHead, Empty, Pill, FormModal, Stars, useLocal, go, QuickAdd, InlineText } from '../ui.js'
+import { html, useState, useMemo, useEffect, todayKey, fmtDate, cls, groupBy, hours } from '../lib.js'
+import { useStore, api, useLifelog, toast } from '../store.js'
+import { Card, Tabs, PageHead, Empty, Pill, FormModal, Modal, Stars, useLocal, go, QuickAdd, InlineText } from '../ui.js'
+import { GENRES, guessGenre, itemsFromAmazon, planImport, importItems, openbdMeta, who } from '../bookimport.js'
 import { Icon } from '../icons.js'
 import { Columns, Meter } from '../charts.js'
 import { QUOTES, QUOTE_CATS, quoteOfDay } from '../quotes.js'
+import { useSpMaterials } from '../studyplus.js'
+import { isbnDigits, toIsbn13, toIsbn10, spBooks, spOfBook, READING_DAYS, llColumn, bookOfLifelog, cleanTitle } from '../links.js'
 
 export function Library({ sub }) {
   const s = useStore()
@@ -23,6 +26,8 @@ function Books({ s }) {
   const [st, setSt] = useLocal('lib.bookSt', 'doing')
   const [edit, setEdit] = useState(null)
   const books = s.ld_list_items.filter(i => i.list === 'book')
+  const sp = useSpMaterials()
+  const spList = useMemo(() => (sp.list ? spBooks(sp.list, books) : null), [sp.list, s.ld_list_items])
   const y = new Date().getFullYear()
   const readY = books.filter(b => b.status === 'done' && (b.done_at || '').startsWith(String(y)))
   const goal = Number(s.profile.settings?.bookGoal) || 24
@@ -30,11 +35,51 @@ function Books({ s }) {
   const [sortKey, setSortKey] = useLocal('lib.bookSort', 'auto')
   const [desc, setDesc] = useLocal('lib.bookDesc', false)
   const [view, setView] = useLocal('lib.bookView', 'card')
+  const [fmt, setFmt] = useLocal('lib.bookFmt', 'all')
+  const [cat, setCat] = useLocal('lib.bookCat', 'all')
+  const [store, setStore] = useLocal('lib.bookStore', 'all')
   const [q, setQ] = useState('')
+  const [limit, setLimit] = useState(PAGE)
+  const [sel, setSel] = useState(() => new Set())
+  const [importing, setImporting] = useState(false)
   const sorter = BOOK_SORTS.find(x => x[0] === sortKey) || BOOK_SORTS[0]
-  const list = books.filter(b => (st === 'all' || b.status === st) && (!q || (b.title + b.subtitle + b.category + b.note).toLowerCase().includes(q.toLowerCase())))
+  // 状態（読書中・読みたい…）で絞った本。形態・ジャンル・購入元の数はこの中で数える
+  const base = books.filter(b => st === 'all' || b.status === st)
+  const ql = q.toLowerCase()
+  const list = base.filter(b => (fmt === 'all' || (b.data?.format || '') === fmt) && (cat === 'all' || (b.category || '') === cat) && (store === 'all' || (b.data?.store || '') === store)
+      && (!q || (b.title + b.subtitle + b.category + b.note).toLowerCase().includes(ql)))
     .sort((a, b) => sortKey === 'auto' ? (st === 'done' ? cmpStr(b.done_at, a.done_at) : a.priority - b.priority || a.position - b.position) : sorter[2](a, b, desc ? -1 : 1) || cmpStr(a.title, b.title))
   const counts = { todo: books.filter(b => b.status === 'todo').length, doing: books.filter(b => b.status === 'doing').length, done: books.filter(b => b.status === 'done').length }
+  const countBy = f => base.reduce((m, b) => { const k = f(b) || ''; m[k] = (m[k] || 0) + 1; return m }, {})
+  const fmtN = countBy(b => b.data?.format), catN = countBy(b => b.category), storeN = countBy(b => b.data?.store)
+  const allCats = [...new Set([...GENRES, ...books.map(b => b.category).filter(Boolean)])]
+  const uncategorized = books.filter(b => !b.category)
+  // 絞り込みが変わったら、表示数と選択を戻す
+  const [from, setFrom] = useState(0) // 区切りへ飛んだときの、表示を始める位置
+  useEffect(() => { setLimit(PAGE); setFrom(0); setSel(new Set()) }, [st, fmt, cat, store, q, sortKey, desc, view])
+  const shown = list.slice(from, from + limit)
+  // 区切り：買った日なら年ごと、タイトルなら あ行・A… ごと
+  const groupOf = sortKey === 'auto' ? (st === 'done' ? BOOK_GROUPS.done : null) : BOOK_GROUPS[sortKey]
+  const sections = groupOf ? sectionsOf(list, groupOf) : []
+  const secAt = new Map(sections.map(x => [x.start, x]))
+  const jump = x => {
+    setFrom(x.start); setLimit(Math.max(PAGE, x.n))
+    setTimeout(() => document.getElementById('bk-sec-' + x.start)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30)
+  }
+  // 本を描く間に、区切りの見出しをはさむ
+  const withHeads = (render, head) => shown.flatMap((b, i) => { const x = secAt.get(from + i); return x ? [head(x), render(b)] : [render(b)] })
+  const headLabel = x => html`<b>${x.label}</b><small class="muted">${x.n}冊</small>`
+  const gridHead = x => html`<div class="bk-head" id=${'bk-sec-' + x.start} key=${'h' + x.start}>${headLabel(x)}</div>`
+  const toggle = id => setSel(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const autoGenre = async () => {
+    const groups = new Map()
+    for (const b of uncategorized) { const g = guessGenre(b.title, b.data?.cc, b.data?.kind); if (g) groups.set(g, [...(groups.get(g) || []), b.id]) }
+    const n = [...groups.values()].reduce((a, x) => a + x.length, 0)
+    if (!n) { toast('書名から分けられる本はありませんでした'); return }
+    if (!confirm(`未分類の ${uncategorized.length}冊のうち ${n}冊に、書名と Cコードから推定したジャンルを付けます（あとから変えられます）。\n残りの ${uncategorized.length - n}冊は未分類のままです。`)) return
+    for (const [g, ids] of groups) await api.updateMany('ld_list_items', ids, { category: g })
+    toast(`${n}冊にジャンルを付けました`)
+  }
   const setStatus = (b, status) => api.update('ld_list_items', b.id, { status, done_at: status === 'done' ? (b.done_at || todayKey()) : null })
   const actions = b => html`
     ${b.status === 'todo' && html`<button class="btn small soft" onClick=${() => setStatus(b, 'doing')}>読みはじめる</button>`}
@@ -48,9 +93,30 @@ function Books({ s }) {
       <//>
       <${Card} class="span2" title="月ごとの読了数"><${Columns} data=${months} height=${150} integer yFmt=${v => v} tipFmt=${d => html`<b>${d.label}</b><div>${d.value}冊</div>${readY.filter(b => Number(b.done_at.slice(5, 7)) === d.x + 1).map(b => html`<div class="muted">・${b.title}</div>`)}`} /><//>
     </div>
+    <${SpShelf} list=${spList} error=${sp.error} />
+    <${LifelogShelf} s=${s} books=${books} onAdd=${setEdit} />
     <div class="toolbar">
       <${Tabs} small tabs=${[['doing', `読書中 ${counts.doing}`], ['todo', `読みたい ${counts.todo}`], ['done', `読了 ${counts.done}`], ['all', 'すべて']]} value=${st} onChange=${setSt} />
-      <span style="flex:1"></span><button class="btn" onClick=${() => setEdit({ status: st === 'all' ? 'todo' : st, priority: 2 })}><${Icon} name="plus" size="15" /> 本を追加</button>
+      <span style="flex:1"></span>
+      <button class="btn ghost" onClick=${() => setImporting(true)} title="Amazon の購入履歴（データのリクエストで届く CSV）から本を取り込みます">購入履歴から取り込む</button>
+      <button class="btn" onClick=${() => setEdit({ status: st === 'all' ? 'todo' : st, priority: 2 })}><${Icon} name="plus" size="15" /> 本を追加</button>
+    </div>
+    <div class="toolbar bk-tools">
+      <${Tabs} small tabs=${[['all', `すべて ${base.length}`], ['paper', `紙 ${fmtN.paper || 0}`], ['ebook', `電子 ${fmtN.ebook || 0}`], ...(fmtN.audio ? [['audio', `オーディオ ${fmtN.audio}`]] : [])]} value=${fmt} onChange=${setFmt} />
+      <label class="bk-sort">ジャンル
+        <select value=${cat} onChange=${e => setCat(e.target.value)}>
+          <option value="all" selected=${cat === 'all'}>すべて</option>
+          <option value="" selected=${cat === ''}>未分類（${catN[''] || 0}）</option>
+          ${Object.keys(catN).filter(Boolean).sort((a, b) => catN[b] - catN[a]).map(c => html`<option value=${c} selected=${c === cat}>${c}（${catN[c]}）</option>`)}
+        </select>
+      </label>
+      ${Object.keys(storeN).filter(Boolean).length > 0 && html`<label class="bk-sort">購入
+        <select value=${store} onChange=${e => setStore(e.target.value)}>
+          <option value="all" selected=${store === 'all'}>すべて</option>
+          ${Object.keys(storeN).sort((a, b) => storeN[b] - storeN[a]).map(k => html`<option value=${k} selected=${k === store}>${k || '不明'}（${storeN[k]}）</option>`)}
+        </select>
+      </label>`}
+      ${uncategorized.length > 0 && html`<button class="btn small ghost" onClick=${autoGenre} title="書名と Cコードからジャンルを推定して付けます">未分類 ${uncategorized.length}冊を自動で分ける</button>`}
     </div>
     <div class="toolbar bk-tools">
       <div class="search"><input placeholder="書名・著者・ジャンルで絞り込み" value=${q} onInput=${e => setQ(e.target.value)} /></div>
@@ -61,41 +127,189 @@ function Books({ s }) {
       <span style="flex:1"></span>
       <${Tabs} small tabs=${[['card', '▦ カード'], ['shelf', '▥ 本棚'], ['list', '☰ 一覧']]} value=${view} onChange=${setView} />
     </div>
-    ${!list.length ? html`<${Empty} icon="📚" text=${q ? '条件に合う本はありません' : st === 'doing' ? '読書中の本はありません' : '本を追加しましょう。タイトルで検索すると、著者や表紙を自動で入れられます。'} />`
-    : view === 'shelf' ? html`<div class="bk-shelf">${list.map(b => html`<div class="bk-sh" onClick=${() => setEdit(b)} title=${`${b.title}${b.subtitle ? '／' + b.subtitle : ''}`}>
-        <div class="cover"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /></div>
+    ${sections.length > 1 && html`<div class="bk-index">${sections.map(x => html`<button class=${cls('bk-ix', x.start >= from && x.start < from + limit && 'on')} onClick=${() => jump(x)} title=${`${x.label}へ`}>${x.label}<small>${x.n}</small></button>`)}</div>`}
+    ${from > 0 && html`<div class="bk-more"><span class="muted small">${list.length}冊のうち ${from + 1}冊目から表示</span><button class="btn ghost" onClick=${() => { setLimit(limit + from); setFrom(0) }}>前の本も表示</button></div>`}
+    ${view === 'list' && sel.size > 0 && html`<${BulkBar} ids=${[...sel]} cats=${allCats} onDone=${() => setSel(new Set())} />`}
+    ${!list.length ? html`<${Empty} icon="📚" text=${q || fmt !== 'all' || cat !== 'all' || store !== 'all' ? '条件に合う本はありません' : st === 'doing' ? '読書中の本はありません' : '本を追加しましょう。タイトルで検索すると、著者や表紙を自動で入れられます。'} />`
+    : view === 'shelf' ? html`<div class="bk-shelf">${withHeads(b => html`<div class="bk-sh" onClick=${() => setEdit(b)} title=${`${b.title}${b.subtitle ? '／' + b.subtitle : ''}`}>
+        <div class="cover"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /><${FmtBadge} b=${b} /></div>
         <b>${b.title}</b><small class="muted">${b.subtitle}</small>
         ${b.status === 'done' && b.rating ? html`<small class="bk-stars">${'★'.repeat(b.rating)}</small>` : ''}
-      </div>`)}</div>`
+      </div>`, gridHead)}</div>`
     : view === 'list' ? html`<div class="card bk-table-wrap"><table class="bk-table">
-        <thead><tr><th></th><th>タイトル</th><th>著者</th><th>ジャンル</th><th>状態</th><th>優先度</th><th>評価</th><th>読了日</th><th></th></tr></thead>
-        <tbody>${list.map(b => html`<tr onClick=${() => setEdit(b)}>
+        <thead><tr>
+          <th onClick=${e => e.stopPropagation()}><input type="checkbox" title="表示中の本をすべて選ぶ" checked=${shown.length > 0 && shown.every(b => sel.has(b.id))} onChange=${e => setSel(e.target.checked ? new Set([...sel, ...shown.map(b => b.id)]) : new Set())} /></th>
+          <th></th><th>タイトル</th><th>著者</th><th>ジャンル</th><th>形態</th><th>状態</th><th>評価</th><th>買った日</th><th>読了日</th><th></th></tr></thead>
+        <tbody>${withHeads(b => html`<tr class=${cls(sel.has(b.id) && 'on')} onClick=${() => setEdit(b)}>
+          <td onClick=${e => e.stopPropagation()}><input type="checkbox" checked=${sel.has(b.id)} onChange=${() => toggle(b.id)} /></td>
           <td><div class="cover xs"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /></div></td>
-          <td class="bk-t"><b>${b.title}</b></td><td class="muted">${b.subtitle}</td><td class="muted">${b.category}</td>
-          <td>${STATUS_L[b.status] || ''}</td><td class="muted">${['', '高', '中', '低'][b.priority] || ''}</td>
+          <td class="bk-t"><b>${b.title}</b></td><td class="muted bk-au">${b.subtitle}</td><td class="muted">${b.category}</td>
+          <td class="muted">${FMT_L[b.data?.format] || ''}${b.data?.store ? html`<small>・${b.data.store}</small>` : ''}</td>
+          <td>${STATUS_L[b.status] || ''}</td>
           <td onClick=${e => e.stopPropagation()}>${b.status === 'done' && html`<${Stars} value=${b.rating} onChange=${r => api.update('ld_list_items', b.id, { rating: r })} />`}</td>
+          <td class="muted nowrap">${b.data?.bought_at ? fmtDate(b.data.bought_at) : ''}</td>
           <td class="muted nowrap">${b.done_at ? fmtDate(b.done_at) : ''}</td>
           <td class="nowrap" onClick=${e => e.stopPropagation()}>${actions(b)} ${amz(b)}</td>
-        </tr>`)}</tbody></table></div>`
+        </tr>`, x => html`<tr class="bk-head-row" id=${'bk-sec-' + x.start} key=${'h' + x.start}><td colspan="11">${headLabel(x)}</td></tr>`)}</tbody></table>
+        ${list.length > shown.length && sel.size > 0 && html`<p class="small bk-selall"><button class="link" onClick=${() => setSel(new Set(list.map(b => b.id)))}>条件に合う ${list.length}冊をすべて選ぶ</button></p>`}
+      </div>`
     : html`
-    <div class="books">${list.map(b => html`<div class="card book" onClick=${() => setEdit(b)}>
-      <div class="cover"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /></div>
+    <div class="books">${withHeads(b => html`<div class="card book" onClick=${() => setEdit(b)}>
+      <div class="cover"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /><${FmtBadge} b=${b} /></div>
       <div class="bk-b">
-        <b>${b.title}</b><small class="muted">${b.subtitle}${b.category && `・${b.category}`}</small>
+        <b>${b.title}</b><small class="muted">${[b.subtitle, b.category, b.data?.bought_at && `${b.data.store || ''}で${fmtDate(b.data.bought_at)}に購入`].filter(Boolean).join('・')}</small>
         ${b.status === 'done' && html`<div class="bk-r"><${Stars} value=${b.rating} onChange=${r => api.update('ld_list_items', b.id, { rating: r })} /><small class="muted">${b.done_at ? fmtDate(b.done_at) : ''}</small></div>`}
         ${b.note && html`<p class="small bk-n">${b.note}</p>`}
+        <${SpLine} m=${spOfBook(b, spList)} />
         <div class="bk-a" onClick=${e => e.stopPropagation()}>
           ${actions(b)}
           ${b.priority === 1 && b.status === 'todo' && html`<${Pill}>優先<//>`}
           ${amz(b)}
         </div>
       </div>
-    </div>`)}</div>`}
-    ${edit && html`<${BookModal} value=${edit} onClose=${() => setEdit(null)} />`}`
+    </div>`, gridHead)}</div>`}
+    ${list.length > from + shown.length && html`<div class="bk-more"><span class="muted small">${list.length}冊のうち ${shown.length}冊を表示</span>
+      <button class="btn ghost" onClick=${() => setLimit(limit + PAGE * 2)}>もっと見る</button>
+      <button class="link small" onClick=${() => { setLimit(list.length); setFrom(0) }}>すべて表示</button></div>`}
+    ${edit && html`<${BookModal} value=${edit} cats=${allCats} onClose=${() => setEdit(null)} />`}
+    ${importing && html`<${ImportModal} books=${books} onClose=${() => setImporting(false)} />`}`
+}
+
+const PAGE = 120 // 一度に描く冊数（数千冊でも重くならないように）
+const FMT_L = { paper: '紙', ebook: '電子', audio: 'オーディオ' }
+function FmtBadge({ b }) {
+  const f = b.data?.format
+  return f ? html`<span class=${cls('bk-fmt', f)}>${FMT_L[f] || f}</span>` : null
+}
+
+// 一覧で選んだ本に、まとめてジャンル・状態を付ける
+function BulkBar({ ids, cats, onDone }) {
+  const [g, setG] = useState('')
+  const [busy, setBusy] = useState(false)
+  const run = async (patch, msg) => { setBusy(true); try { await api.updateMany('ld_list_items', ids, patch); toast(msg) } finally { setBusy(false); onDone() } }
+  return html`<div class="card bk-bulk">
+    <b>${ids.length}冊を選択中</b>
+    <input list="bk-bulk-genres" placeholder="ジャンル（例：歴史）" value=${g} onInput=${e => setG(e.target.value)} />
+    <datalist id="bk-bulk-genres">${cats.map(c => html`<option value=${c} />`)}</datalist>
+    <button class="btn small" disabled=${busy || !g.trim()} onClick=${() => run({ category: g.trim() }, `${ids.length}冊を「${g.trim()}」にしました`)}>ジャンルを付ける</button>
+    <button class="btn small ghost" disabled=${busy} onClick=${() => run({ category: '' }, `${ids.length}冊を未分類に戻しました`)}>未分類に戻す</button>
+    <select disabled=${busy} onChange=${e => { const v = e.target.value; e.target.value = ''; if (v) run({ status: v, done_at: v === 'done' ? todayKey() : null }, `${ids.length}冊を「${STATUS_L[v]}」にしました`) }}>
+      <option value="">状態を変える…</option>${Object.entries(STATUS_L).map(([k, l]) => html`<option value=${k}>${l}</option>`)}
+    </select>
+    <span style="flex:1"></span>
+    <button class="btn small danger ghost" disabled=${busy} onClick=${async () => { if (!confirm(`${ids.length}冊を本棚から外します（元に戻せません）。`)) return; setBusy(true); try { await api.removeMany('ld_list_items', ids); toast(`${ids.length}冊を外しました`) } finally { setBusy(false); onDone() } }}>本棚から外す</button>
+    <button class="link small" onClick=${onDone}>選択をやめる</button>
+  </div>`
+}
+
+// Amazon の購入履歴（データのリクエストで届く Your Orders の CSV）から本を取り込む
+function ImportModal({ books, onClose }) {
+  const [items, setItems] = useState(null)
+  const [names, setNames] = useState([])
+  const [status, setStatus] = useState('todo')
+  const [busy, setBusy] = useState('')
+  const [result, setResult] = useState(null)
+  const pick = async e => {
+    const fs = [...e.target.files]
+    const files = await Promise.all(fs.map(async f => ({ name: f.name, text: await f.text() })))
+    const json = files.filter(f => /\.json$/i.test(f.name)).flatMap(f => { try { return JSON.parse(f.text) } catch { return [] } })
+    setNames(fs.map(f => f.name)); setItems([...itemsFromAmazon(files.filter(f => /\.csv$/i.test(f.name))), ...json]); setResult(null)
+  }
+  const plan = useMemo(() => items && planImport(items, books), [items])
+  const n = (xs, f) => xs.filter(x => x.f === f).length
+  const go = async () => {
+    setBusy('入れています…')
+    try { setResult(await importItems(items, { status, tag: 'amazon-' + todayKey(), onStep: (d, all) => setBusy(`入れています… ${d} / ${all}冊`) })) } finally { setBusy('') }
+  }
+  return html`<${Modal} title="購入履歴から本を取り込む" onClose=${onClose} wide footer=${html`
+    <span style="flex:1"></span>
+    <button class="btn ghost" onClick=${onClose}>${result ? '閉じる' : 'キャンセル'}</button>
+    ${!result && html`<button class="btn" disabled=${!plan?.fresh.length || !!busy} onClick=${go}>${busy || `${plan?.fresh.length || 0}冊を本棚に入れる`}</button>`}`}>
+    <div class="form">
+      <p class="field full small">Amazon の「データのリクエスト」で届く <b>Your Orders</b> の中の <b>Order History.csv</b>（紙の本）と <b>Digital Content Orders.csv</b>（Kindle）、あれば <b>Digital Returns.csv</b> を選んでください（まとめて選べます）。本だけを取り出し、すでに本棚にある本は入れません。住所などほかの項目は読みません。</p>
+      <div class="field full"><input type="file" multiple accept=".csv,.json" onChange=${pick} /></div>
+      ${plan && html`<div class="field full bk-plan">
+        <p><b>${items.length}冊</b>（紙 ${n(items, 'paper')}・電子 ${n(items, 'ebook')}）が見つかりました。うち <b>${plan.fresh.length}冊</b>を入れます（すでに本棚にある ${plan.dup.length}冊は入れません）。</p>
+        <p class="muted small">読んだファイル：${names.join('、')}</p>
+        <label class="bk-sort">入れるときの状態
+          <select value=${status} onChange=${e => setStatus(e.target.value)}>${Object.entries(STATUS_L).map(([k, l]) => html`<option value=${k} selected=${k === status}>${l}</option>`)}</select>
+        </label>
+        <p class="muted small">ジャンルは書名と Cコードから推定して付けます（推定できない本は未分類）。著者は紙の本だけ openBD から補います。</p>
+      </div>`}
+      ${result && html`<p class="field full"><b>${result.added}冊</b>を本棚に入れました${result.failed ? `（${result.failed}冊は保存に失敗しました）` : ''}。</p>`}
+    </div>
+  <//>`
+}
+
+// ---- Studyplus の書籍（つなぎ 1）：教材コード ASIN… ＝ ISBN-10 で本棚の本とつなぐ ----
+const md = k => (k ? `${Number(k.slice(5, 7))}/${Number(k.slice(8, 10))}` : '')
+const ymd = k => (k ? `${k.slice(0, 4)}/${md(k)}` : '')
+const spText = m => `${hours(m.minutes)}${m.pages ? `・${Math.round(m.pages).toLocaleString()}ページ` : ''}・${m.days}日・${ymd(m.first_date)}〜${m.first_date === m.last_date ? '' : ymd(m.last_date)}`
+function SpLine({ m }) {
+  if (!m) return null
+  return html`<small class="muted bk-sp" title="Studyplus の記録">📊 ${spText(m)}${m.book?.status === 'doing' && !m.reading ? '・記録が止まっています' : ''}</small>`
+}
+// 本棚に入れる：表紙・著者は openBD から。読了は Studyplus の最後の記録の日を読み終えた日にする
+async function addSpBooks(ms, status) {
+  const meta = await openbdMeta(ms.map(m => m.isbn13).filter(Boolean))
+  await api.addMany('ld_list_items', ms.map(m => {
+    const x = meta.get(m.isbn13) || {}
+    return { list: 'book', title: String(m.material_title || '').normalize('NFKC'), subtitle: x.author || '', category: '', status, priority: 2, done_at: status === 'done' ? m.last_date : null, note: '', data: { isbn: m.isbn13, thumb: x.thumb || '', sp: m.material_key } }
+  }))
+}
+function SpShelf({ list, error }) {
+  const [open, setOpen] = useLocal('lib.spOpen', true)
+  const [more, setMore] = useState(false)
+  const [busy, setBusy] = useState('')
+  if (error) return html`<p class="neg small">Studyplus の記録を読めませんでした：${error}</p>`
+  if (!list?.length) return null
+  const reading = list.filter(m => m.reading && !m.book)
+  // 記録が止まった本：本棚にない本と、本棚では「読書中」のままの本（読了の候補。決めるのは自分）
+  const stopped = list.filter(m => !m.reading && (!m.book || m.book.status === 'doing'))
+  const inShelf = list.filter(m => m.book).length
+  const run = async (key, f) => { setBusy(key); try { await f() } finally { setBusy('') } }
+  const finish = m => (m.book ? api.update('ld_list_items', m.book.id, { status: 'done', done_at: m.last_date }) : run(m.material_key, () => addSpBooks([m], 'done')))
+  const row = (m, act) => html`<li class="sp-bk">
+    <div class="cover xs"><${Cover} srcs=${coverUrls(m.isbn13)} title=${m.material_title} key=${m.isbn13} /></div>
+    <div class="sp-bk-b"><b>${String(m.material_title).normalize('NFKC')}</b><small class="muted">${spText(m)}（${m.idle === 0 ? '今日' : `${m.idle}日前`}）${m.book ? '・本棚では読書中' : ''}</small></div>
+    <div class="sp-bk-a">${act}</div></li>`
+  const shown = more ? stopped : stopped.slice(0, 6)
+  const newStopped = stopped.filter(m => !m.book)
+  return html`<${Card} title="Studyplus の本" sub=${`Studyplus に記録した書籍 ${list.length}冊（本棚に入っているのは ${inShelf}冊）。本棚に入れると、本のカードに読書時間・ページ・読んだ期間が出ます`}
+    right=${html`<button class="btn small ghost" onClick=${() => setOpen(!open)}>${open ? 'たたむ' : 'ひらく'}</button>`}>
+    ${open && html`
+      ${reading.length > 0 && html`<h4 class="sub-h">読書中（最後の記録から${READING_DAYS}日以内）</h4>
+        <ul class="sp-bks">${reading.map(m => row(m, html`<button class="btn small soft" disabled=${!!busy} onClick=${() => run(m.material_key, () => addSpBooks([m], 'doing'))}>${busy === m.material_key ? '…' : '本棚に入れる'}</button>`))}</ul>`}
+      ${stopped.length > 0 && html`<h4 class="sub-h">記録が止まった本（読了の候補）${stopped.length}冊</h4>
+        <p class="hint">最後の記録から${READING_DAYS}日以上たった本です。読み終えたものは「読了」にしてください（読み終えた日は最後の記録の日）。</p>
+        <ul class="sp-bks">${shown.map(m => row(m, html`<button class="btn small soft" disabled=${!!busy} onClick=${() => finish(m)}>${busy === m.material_key ? '…' : '読了にする'}</button>`))}</ul>
+        <div class="row-end">
+          ${stopped.length > 6 && html`<button class="link small" onClick=${() => setMore(!more)}>${more ? '少なく表示' : `ほか ${stopped.length - 6}冊も見る`}</button>`}
+          <span style="flex:1"></span>
+          ${newStopped.length > 1 && html`<button class="btn small ghost" disabled=${!!busy} onClick=${() => { if (confirm(`本棚にない ${newStopped.length}冊を「読了」で本棚に入れます。読み終えた日は、それぞれ Studyplus の最後の記録の日にします。`)) run('all', () => addSpBooks(newStopped, 'done')) }}>${busy === 'all' ? '入れています…' : `本棚にない${newStopped.length}冊をまとめて読了で入れる`}</button>`}
+        </div>`}
+      ${!reading.length && !stopped.length && html`<p class="muted small">Studyplus の本は、すべて本棚に入っています。</p>`}`}
+  <//>`
+}
+// ---- LifeLog の「📕本棚」の列（つなぎ 2）：書名で本棚の本と照らし、まだない本は候補に ----
+function LifelogShelf({ s, books, onAdd }) {
+  const ll = useLifelog()
+  const skip = new Set(s.profile.settings?.linkSkip || [])
+  const todo = llColumn(ll, 'books').filter(i => !skip.has('ll:' + i.id) && !bookOfLifelog(i, books))
+  if (!todo.length) return null
+  return html`<${Card} title="LifeLog の本棚から" sub="LifeLog のタスクボード「📕本棚」にあって、まだこの本棚にない本です（LifeLog 側は変えません）">
+    <ul class="sp-bks">${todo.map(i => html`<li class="sp-bk">
+      <div class="sp-bk-b"><b>${cleanTitle(i.content)}</b><small class="muted">LifeLog に ${fmtDate(i.created_at.slice(0, 10))} 追加${i.done ? '・完了' : ''}</small></div>
+      <div class="sp-bk-a">
+        <button class="btn small soft" onClick=${() => onAdd({ title: cleanTitle(i.content), status: i.done ? 'done' : 'todo', priority: 2, data: { lifelog: i.id } })}>本棚に入れる</button>
+        <button class="link small" onClick=${() => api.setting('linkSkip', [...skip, 'll:' + i.id])}>入れない</button>
+      </div></li>`)}</ul>
+  <//>`
 }
 
 // ---- 並べ替え ----
-const cmpStr = (a, b) => (a || '').localeCompare(b || '', 'ja')
+const coll = new Intl.Collator('ja') // 数千冊を並べても速いように、比較の準備は1回だけ
+const cmpStr = (a, b) => coll.compare(a || '', b || '')
 const STATUS_L = { todo: '読みたい', doing: '読書中', done: '読了', dropped: '中断' }
 // [キー, 表示名, 比較(a, b, 向き 1/-1), 既定で降順か]　空の値はいつも後ろに回す
 const last = (x, y, f) => (!x && !y ? 0 : !x ? 1 : !y ? -1 : f())
@@ -106,46 +320,65 @@ const BOOK_SORTS = [
   ['author', '著者', (a, b, d) => last(a.subtitle, b.subtitle, () => d * cmpStr(a.subtitle, b.subtitle))],
   ['category', 'ジャンル', (a, b, d) => last(a.category, b.category, () => d * cmpStr(a.category, b.category))],
   ['done', '読了日', (a, b, d) => last(a.done_at, b.done_at, () => d * cmpStr(a.done_at, b.done_at)), true],
+  ['bought', '買った日', (a, b, d) => last(a.data?.bought_at, b.data?.bought_at, () => d * cmpStr(a.data.bought_at, b.data.bought_at)), true],
   ['rating', '評価', (a, b, d) => last(a.rating, b.rating, () => d * (a.rating - b.rating)), true],
   ['priority', '優先度', (a, b, d) => d * (a.priority - b.priority)],
 ]
+// 並べ替えごとの区切り（見出し）。日付は年、名前は頭の文字（あ行・A…）、ジャンル・評価・優先度はその値
+const yearOf = v => (v ? `${String(v).slice(0, 4)}年` : '日付なし')
+const KANA_ROWS = [[0x3041, 'あ'], [0x304B, 'か'], [0x3055, 'さ'], [0x305F, 'た'], [0x306A, 'な'], [0x306F, 'は'], [0x307E, 'ま'], [0x3083, 'や'], [0x3089, 'ら'], [0x308E, 'わ'], [0x3094, 'あ'], [0x3095, 'か'], [0x3097, '']] // ゔ（ヴ）は う と並ぶ
+const headOf = s => {
+  const c = String(s || '').normalize('NFKC').trim()[0]
+  if (!c) return 'なし'
+  if (/[0-9]/.test(c)) return '0–9'
+  if (/[a-z]/i.test(c)) return c.toUpperCase()
+  let n = c.charCodeAt(0)
+  if (n >= 0x30A1 && n <= 0x30F6) n -= 0x60 // カタカナはひらがなと同じ行に
+  const r = KANA_ROWS.findIndex(([x], i) => n >= x && n < KANA_ROWS[i + 1]?.[0])
+  if (r >= 0) return `${KANA_ROWS[r][1]}行`
+  return /\p{Script=Han}/u.test(c) ? '漢字' : '記号・その他'
+}
+const BOOK_GROUPS = {
+  added: b => yearOf(b.created_at),
+  done: b => yearOf(b.done_at),
+  bought: b => yearOf(b.data?.bought_at),
+  title: b => headOf(b.title),
+  author: b => headOf(b.subtitle),
+  category: b => b.category || '未分類',
+  rating: b => (b.rating ? '★'.repeat(b.rating) : '評価なし'),
+  priority: b => `優先度 ${({ 1: '高', 2: '中', 3: '低' })[b.priority] || '—'}`,
+}
+// 並んだ順に、同じ見出しが続く所をひとまとまりにする（start は list の中の位置）
+const sectionsOf = (list, f) => {
+  const out = []
+  list.forEach((b, i) => { const k = f(b); if (!out.length || out[out.length - 1].label !== k) out.push({ label: k, start: i, n: 0 }); out[out.length - 1].n++ })
+  return out
+}
 
 // ---- 書誌検索・表紙・Amazon リンク ----
 // 検索は国立国会図書館サーチ（キー不要・日本語の本に強い）を主に、見つからなければ Google Books。
 // 表紙は openBD（ISBN から）→ Google Books の画像。Amazon は ISBN-10 の商品ページ、なければ書名検索。
-const isbnDigits = s => String(s || '').replace(/[^0-9Xx]/g, '').toUpperCase()
-function toIsbn13(s) {
-  const d = isbnDigits(s)
-  if (d.length === 13) return d
-  if (d.length !== 10) return ''
-  const b = '978' + d.slice(0, 9)
-  const sum = [...b].reduce((a, c, i) => a + Number(c) * (i % 2 ? 3 : 1), 0)
-  return b + ((10 - (sum % 10)) % 10)
-}
-function toIsbn10(s) {
-  const d = isbnDigits(s)
-  if (d.length === 10) return d
-  if (d.length !== 13 || !d.startsWith('978')) return ''
-  const b = d.slice(3, 12)
-  const sum = [...b].reduce((a, c, i) => a + Number(c) * (10 - i), 0)
-  const c = (11 - (sum % 11)) % 11
-  return b + (c === 10 ? 'X' : c)
-}
 // openBD（版元提供、新しめの本）→ Google Books（ISBN 指定の表紙）の順に試す
-export const coverUrls = isbn => { const i = toIsbn13(isbn); return i ? [`https://cover.openbd.jp/${i}.jpg`, `https://books.google.com/books/content?vid=ISBN${i}&printsec=frontcover&img=1&zoom=1`] : [] }
-export const bookCovers = b => [b.data?.thumb, ...coverUrls(b.data?.isbn)].filter(Boolean)
+// Amazon の商品画像（ASIN か ISBN-10 で引ける。Kindle 本も ASIN で出る）。画像がない商品は 1×1 の透明 GIF が返る
+const amazonImg = a => `https://m.media-amazon.com/images/P/${a}.09.MZZZZZZZ.jpg`
+export const coverUrls = (isbn, asin) => {
+  const i = toIsbn13(isbn), a = asin || toIsbn10(isbn)
+  return [i && `https://cover.openbd.jp/${i}.jpg`, a && amazonImg(a), i && `https://books.google.com/books/content?vid=ISBN${i}&printsec=frontcover&img=1&zoom=1`].filter(Boolean)
+}
+export const bookCovers = b => [b.data?.thumb, ...coverUrls(b.data?.isbn, b.data?.asin)].filter(Boolean)
 export function amazonUrl(b) {
-  const i10 = toIsbn10(b.data?.isbn)
-  if (i10) return `https://www.amazon.co.jp/dp/${i10}`
-  return `https://www.amazon.co.jp/s?i=stripbooks&k=${encodeURIComponent([b.title, (b.subtitle || '').split(/[ ,、;]/)[0]].filter(Boolean).join(' '))}`
+  const a = b.data?.asin || toIsbn10(b.data?.isbn)
+  if (a) return `https://www.amazon.co.jp/dp/${a}`
+  const i = b.data?.format === 'ebook' ? 'digital-text' : 'stripbooks'
+  return `https://www.amazon.co.jp/s?i=${i}&k=${encodeURIComponent([b.title, (b.subtitle || '').split(/[ ,、;]/)[0]].filter(Boolean).join(' '))}`
 }
 const bookLink = b => b.data?.amazon || amazonUrl(b)
 
-// 候補の画像を順に試し、全部読めなければ（表紙なし）頭文字にする
+// 候補の画像を順に試し、全部読めなければ（表紙なし）頭文字にする。1×1 の「画像なし」も次へ
 function Cover({ srcs, title }) {
   const [i, setI] = useState(0)
   const src = (srcs || [])[i]
-  return src ? html`<img src=${src} alt="" loading="lazy" referrerpolicy="no-referrer" onError=${() => setI(i + 1)} />` : html`<span>${(title || '').slice(0, 1)}</span>`
+  return src ? html`<img src=${src} alt="" loading="lazy" referrerpolicy="no-referrer" onError=${() => setI(i + 1)} onLoad=${e => { if (e.currentTarget.naturalWidth <= 1) setI(i + 1) }} />` : html`<span>${(title || '').slice(0, 1)}</span>`
 }
 
 async function searchNdl(q) {
@@ -176,8 +409,6 @@ async function searchOpenbd(q) {
   const i = toIsbn13(q)
   if (!i) return []
   const r = await fetch(`https://api.openbd.jp/v1/get?isbn=${i}`, { signal: AbortSignal.timeout(15000) }).then(r => r.json())
-  // 古い本は著者が「Akerlof,GeorgeA,1940- ほか」の形なので、生年を落として読める形に
-  const who = a => /[ぁ-んァ-ン一-龥]{2}/.test(a.replace(/ほか/g, '')) ? a.replace(/／/g, ' ') : a.replace(/,\s*\d{4}-(\d{4})?/g, '').split(/\s+/).filter(Boolean).join('、').replace(/,/g, ' ')
   return (r || []).filter(Boolean).map(x => ({ title: x.summary.title.replace(/\s*:\s*/, '　'), author: who(x.summary.author || ''),year: (x.summary.pubdate || '').slice(0, 4), publisher: x.summary.publisher || '', isbn: i, thumb: x.summary.cover || '' }))
 }
 async function searchGoogle(q) {
@@ -189,12 +420,13 @@ async function searchGoogle(q) {
   })
 }
 
-function BookModal({ value, onClose }) {
+function BookModal({ value, cats = [], onClose }) {
   const [res, setRes] = useState(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const isNew = !value.id
-  const init = { ...value, _isbn: value.data?.isbn || '', _thumb: value.data?.thumb || '', _amazon: value.data?.amazon || '' }
+  const d = value.data || {}
+  const init = { ...value, _isbn: d.isbn || '', _thumb: d.thumb || '', _amazon: d.amazon || '', _format: d.format || '', _store: d.store || '', _bought: d.bought_at || '' }
   const search = async q => {
     q = (q || '').trim()
     if (!q) return
@@ -219,7 +451,7 @@ function BookModal({ value, onClose }) {
     ${err && html`<p class="err small">${err}</p>`}
     ${res && (res.length ? html`<ul class="bk-search">${res.map(r => html`<li onClick=${() => pick(r, set)}><${Cover} srcs=${[r.thumb, ...coverUrls(r.isbn)].filter(Boolean)} title=${r.title} key=${r.isbn || r.title} /><div><b>${r.title}</b><small class="muted">${r.author}${r.publisher && `・${r.publisher}`} ${r.year}</small></div></li>`)}</ul>` : html`<p class="muted small">見つかりませんでした。言葉を短くするか、ISBN で探してください。</p>`)}`
   const preview = (_, __, v) => {
-    const b = { title: v.title, subtitle: v.subtitle, data: { isbn: v._isbn, thumb: (v._thumb || '').trim() } }
+    const b = { title: v.title, subtitle: v.subtitle, data: { isbn: v._isbn, asin: d.asin, format: v._format, thumb: (v._thumb || '').trim() } }
     const srcs = bookCovers(b)
     const link = v._amazon || (v.title ? amazonUrl(b) : '')
     return html`<div class="bk-prev"><div class="cover"><${Cover} srcs=${srcs} title=${v.title} key=${srcs.join()} /></div>
@@ -229,7 +461,10 @@ function BookModal({ value, onClose }) {
   const fields = [
     { key: 'title', label: 'タイトル', full: true },
     { label: '', type: 'custom', full: true, render: finder },
-    { key: 'subtitle', label: '著者' }, { key: 'category', label: 'ジャンル', placeholder: '例：お金・キャリア・教養' },
+    { key: 'subtitle', label: '著者' }, { key: 'category', label: 'ジャンル', placeholder: '一覧から選ぶか、自由に入力', list: [...new Set([...cats, ...GENRES])] },
+    { key: '_format', label: '形態', type: 'select', options: [['', '—'], ['paper', '紙の本'], ['ebook', '電子書籍'], ['audio', 'オーディオブック']] },
+    { key: '_store', label: '買った店', placeholder: '例：Amazon・Kindle・楽天ブックス', list: ['Amazon', 'Kindle', '楽天ブックス', '楽天Kobo', '書店', '図書館'] },
+    { key: '_bought', label: '買った日', type: 'date' },
     { key: 'status', label: '状態', type: 'select', options: [['todo', '読みたい'], ['doing', '読書中'], ['done', '読了'], ['dropped', '中断']] },
     { key: 'priority', label: '優先度', type: 'select', numeric: true, options: [[1, '高'], [2, '中'], [3, '低']] },
     { key: 'done_at', label: '読み終えた日', type: 'date', show: x => x.status === 'done' }, { key: 'rating', label: '評価', type: 'stars', show: x => x.status === 'done' },
@@ -241,14 +476,27 @@ function BookModal({ value, onClose }) {
   ]
   return html`<${FormModal} title=${isNew ? '本を追加' : '本を編集'} value=${init} fields=${fields} onClose=${onClose}
     onSave=${(row, all) => {
-      const { _isbn, _thumb, _amazon, ...rest } = row
+      const { _isbn, _thumb, _amazon, _format, _store, _bought, ...rest } = row
       const isbn = toIsbn13(_isbn) || isbnDigits(_isbn)
-      const data = { ...(value.data || {}), isbn, thumb: (_thumb || '').trim(), amazon: (_amazon || '').trim() }
+      const data = { ...d, isbn, thumb: (_thumb || '').trim(), amazon: (_amazon || '').trim(), format: _format || '', store: (_store || '').trim(), bought_at: _bought || '' }
       const r = { ...rest, list: 'book', data }
       if (r.status === 'done' && !r.done_at) r.done_at = todayKey(); if (r.status !== 'done') { r.done_at = null }
       isNew ? api.add('ld_list_items', r) : api.update('ld_list_items', value.id, r)
     }}
     onDelete=${!isNew ? () => api.remove('ld_list_items', value.id) : null} />`
+}
+
+// ---- LifeLog の「心構え・名言」の列（つなぎ 3）：読むだけ。残したいものは、ここの心得・名言にも保存できる ----
+function LifelogWords({ s, kind }) {
+  const ll = useLifelog()
+  const saved = new Set(s.ld_quotes.map(q => q.text.trim()))
+  const items = llColumn(ll, 'words').filter(i => !saved.has(i.content.trim()))
+  if (!items.length) return null
+  const label = kind === 'principle' ? '心得' : '名言'
+  return html`<${Card} title="LifeLog の「心構え・名言」" sub=${`LifeLog のタスクボードにある言葉です（LifeLog 側は変えません）。「${label}に保存」で、ここにも残せます`}>
+    <ul class="sp-bks">${items.map(i => html`<li class="sp-bk"><div class="sp-bk-b"><b>${i.content}</b><small class="muted">LifeLog に ${fmtDate(i.created_at.slice(0, 10))} 追加</small></div>
+      <div class="sp-bk-a"><button class="btn small soft" onClick=${() => api.add('ld_quotes', { kind, text: i.content.trim(), author: '', source: 'LifeLog', category: '', pinned: false, note: '' })}>${label}に保存</button></div></li>`)}</ul>
+  <//>`
 }
 
 function Principles({ s }) {
@@ -258,6 +506,7 @@ function Principles({ s }) {
   return html`
     <div class="toolbar"><span class="muted small">経験から得た自分のルール・教訓。ホームに毎日ひとつ表示されます（📌はよく表示）</span></div>
     <${QuickAdd} placeholder="例：迷ったら、10年後の自分が誇れるほうを選ぶ" onAdd=${text => api.add('ld_quotes', { kind: 'principle', text, author: '', source: '', category: '', pinned: false, note: '' })} button="心得を追加" />
+    <${LifelogWords} s=${s} kind="principle" />
     ${!ps.length ? html`<${Empty} icon="🧭" text="仕事・家族・お金・健康・生き方について、自分が大切にしているルールを書いてみましょう。" />` : html`
     <div class="grid g-2" style="margin-top:14px">${Object.entries(groups).map(([c, xs]) => html`<${Card} title=${c}>
       <ul class="pr-list">${xs.map(p => html`<li>
@@ -289,6 +538,7 @@ function Quotes({ s }) {
       <button class="btn" onClick=${() => setEdit({ kind: 'quote' })}><${Icon} name="plus" size="15" /> 言葉を追加</button>
     </div>
     <div class="chips">${[['all', 'すべて'], ...cats].map(([k, l]) => html`<button class=${cls('chip', cat === k && 'on')} onClick=${() => setCat(k)}>${l}</button>`)}</div>
+    ${view === 'mine' && html`<${LifelogWords} s=${s} kind="quote" />`}
     ${view === 'mine' && !mine.length && html`<${Empty} icon="💬" text="心に響いた言葉を保存しましょう。ホームの「今日の言葉」や名言コレクションから♡で保存できます。" />`}
     <div class="quotes">${pool.map(x => html`<div class=${cls('card qcard', x.id === today.id && 'today')}>
       <p>${x.text}</p><footer>— ${x.author}${x.source && html`<span class="muted">　${x.source}</span>`}</footer>

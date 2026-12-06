@@ -1,6 +1,7 @@
 // 夢・目標：ビジョンと価値観・価値観ワーク（values.js）・ライフバランス（人生の輪）・目標・やりたいことリスト
 import { html, useState, useMemo, todayKey, fmtDate, untilText, keyToDate, ageAt, cls, round, avg } from '../lib.js'
-import { useStore, api } from '../store.js'
+import { useStore, api, useLifelog } from '../store.js'
+import { llColumn } from '../links.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, InlineText, useLocal, go, Modal } from '../ui.js'
 import { Icon } from '../icons.js'
 import { Radar, Meter, LineChart } from '../charts.js'
@@ -114,6 +115,22 @@ function Goals({ s }) {
       onDelete=${edit.id ? () => api.remove('ld_goals', edit.id) : null} />`}`
 }
 
+// LifeLog のタスクボード「欲しいもの」（つなぎ 5）：読むだけ。やりたいことに入れたもの（data.lifelog）と「入れない」にしたものは出さない
+function LifelogWants({ s, all }) {
+  const ll = useLifelog()
+  const skip = new Set(s.profile.settings?.linkSkip || [])
+  const added = new Set(all.map(i => i.data?.lifelog).filter(Boolean))
+  const items = llColumn(ll, 'wants').filter(i => !i.done && !added.has(i.id) && !skip.has('ll:' + i.id))
+  if (!items.length) return null
+  return html`<${Card} title="LifeLog の「欲しいもの」" sub="LifeLog のタスクボードにあるものです（LifeLog 側は変えません）。やりたいことに入れると、未来年表や達成の数につながります">
+    <ul class="sp-bks">${items.map(i => html`<li class="sp-bk"><div class="sp-bk-b"><b>${i.content}</b><small class="muted">LifeLog に ${fmtDate(i.created_at.slice(0, 10))} 追加</small></div>
+      <div class="sp-bk-a">
+        <button class="btn small soft" onClick=${() => api.add('ld_list_items', { list: 'bucket', title: i.content.trim(), category: 'その他', priority: 2, status: 'todo', note: '', data: { lifelog: i.id } })}>やりたいことに入れる</button>
+        <button class="link small" onClick=${() => api.setting('linkSkip', [...skip, 'll:' + i.id])}>入れない</button>
+      </div></li>`)}</ul>
+  <//>`
+}
+
 function Bucket({ s }) {
   const [edit, setEdit] = useState(null)
   const [f, setF] = useLocal('bucket.f', 'open')
@@ -132,6 +149,7 @@ function Bucket({ s }) {
         <div class="cat-bars">${BUCKET_CATS.map(c => { const xs = all.filter(i => i.category === c); if (!xs.length) return null; const d = xs.filter(i => i.status === 'done').length; return html`<div class="click" onClick=${() => setCat(cat === c ? 'all' : c)}><span class=${cat === c ? 'b' : ''}>${c}</span><${Meter} value=${d} max=${xs.length} thin /><small class="muted">${d}/${xs.length}</small></div>` })}</div>
       <//>
     </div>
+    <${LifelogWants} s=${s} all=${all} />
     <div class="toolbar"><${Tabs} small tabs=${[['open', 'これから'], ['done', '達成'], ['all', 'すべて']]} value=${f} onChange=${setF} />
       ${cat !== 'all' && html`<button class="chip on" onClick=${() => setCat('all')}>${cat} ✕</button>`}<span style="flex:1"></span>
       <button class="btn" onClick=${() => setEdit({ category: '旅・体験', priority: 2, status: 'todo' })}><${Icon} name="plus" size="15" /> やりたいこと</button></div>

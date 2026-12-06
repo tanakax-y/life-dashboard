@@ -1,6 +1,6 @@
 // キャリア：質問票・ワークシートの定義と、採点・保存・セカンドキャリアの試算
 // 質問はどれも、出典の考え方を参考にこのアプリ用に自分の言葉で書き起こしたもの（原典の質問文は載せていない）
-import { todayKey, avg, round, ageAt, uuid, keyToDate } from './lib.js'
+import { todayKey, avg, round, ageAt, uuid, keyToDate, daysBetween } from './lib.js'
 import { S, api } from './store.js'
 import { computeSim } from './derived.js'
 
@@ -309,3 +309,35 @@ export function progress(s) {
   ]
 }
 export const ageText = (s, age) => { const b = s.profile.birthday; if (!b) return ''; return `${keyToDate(b).getFullYear() + Number(age)}年` }
+
+/* ================= 経歴の種類と、在籍のまとまり（ld_career.kind） =================
+   job＝仕事、edu＝学歴、other＝その他（留学・休職・ボランティアなど）。kind のない古い行は仕事として扱う */
+export const CAREER_KINDS = [['job', '仕事'], ['edu', '学歴'], ['other', 'その他（留学・休職・ボランティアなど）']]
+export const kindOf = c => c.kind || 'job'
+const byStart = (a, b) => (a.start_date > b.start_date ? 1 : a.start_date < b.start_date ? -1 : 0)
+// 同じ会社名で続く仕事は「異動」として1つの在籍にまとめる（前の役割の終わりから3か月より空いたら、再入社として別の在籍に）
+export function careerStints(rows) {
+  const stints = []
+  for (const c of rows.filter(x => kindOf(x) === 'job' && x.start_date).sort(byStart)) {
+    const last = stints[stints.length - 1], prev = last?.roles[last.roles.length - 1]
+    const same = last && normName(last.org) === normName(c.org) && (!prev.end_date || daysBetween(keyToDate(prev.end_date), keyToDate(c.start_date)) <= 92)
+    if (same) last.roles.push(c); else stints.push({ org: c.org, roles: [c] })
+  }
+  for (const st of stints) { const l = st.roles[st.roles.length - 1]; st.start = st.roles[0].start_date; st.end = st.roles.some(r => !r.end_date) ? null : l.end_date; st.id = st.roles[0].id }
+  return stints
+}
+// 年表に出す節目：入社・異動・退職、入学・卒業、その他の始まりと終わり
+export function careerMilestones(rows) {
+  const out = []
+  for (const st of careerStints(rows)) {
+    st.roles.forEach((c, i) => out.push({ id: 'cs:' + c.id, date: c.start_date, row: c, category: 'career', mark: i ? 'move' : 'join',
+      title: i ? `異動：${c.role || '役割が変わる'}（${c.org}）` : `${c.org} 入社${c.role ? `（${c.role}）` : ''}`, note: c.summary || '' }))
+    if (st.end) out.push({ id: 'ce:' + st.roles[st.roles.length - 1].id, date: st.end, row: st.roles[st.roles.length - 1], category: 'career', mark: 'leave', title: `${st.org} 退職`, note: '' })
+  }
+  for (const c of rows.filter(x => kindOf(x) !== 'job' && x.start_date)) {
+    const edu = kindOf(c) === 'edu', cat = edu ? 'learning' : 'career'
+    out.push({ id: 'cs:' + c.id, date: c.start_date, row: c, category: cat, mark: 'start', title: edu ? `${c.org} 入学${c.role ? `（${c.role}）` : ''}` : `${c.org}${c.role ? '・' + c.role : ''}`, note: c.summary || '' })
+    if (c.end_date) out.push({ id: 'ce:' + c.id, date: c.end_date, row: c, category: cat, mark: 'end', title: edu ? `${c.org} 卒業` : `${c.org} 終わり`, note: '' })
+  }
+  return out
+}

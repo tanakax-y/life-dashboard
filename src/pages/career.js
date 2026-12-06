@@ -4,7 +4,7 @@ import { html, useState, useMemo, fmtDate, fmtYM, round, avg, cls } from '../lib
 import { useStore, toast } from '../store.js'
 import { Card, Tabs, PageHead, Modal, Stat, useLocal, go } from '../ui.js'
 import { examGroups } from '../learn.js'
-import { CHECKS, CHECK_KEYS, latestCheck, rankDims, riasecCode, sheetOf, itemsOf, progress } from '../career.js'
+import { CHECKS, CHECK_KEYS, latestCheck, rankDims, riasecCode, sheetOf, itemsOf, progress, kindOf } from '../career.js'
 import { CareerHistory, CareerSkills } from './career-history.js'
 import { CareerSelf, CareerAdapt } from './career-self.js'
 import { CareerAssets, CareerPlan, CareerSecond } from './career-plan.js'
@@ -98,7 +98,7 @@ function Summary({ s, onJobCard }) {
         <li><b>4S</b>（N.K.シュロスバーグ）… 状況・自己・支援・戦略で移る準備を点検 → セカンドキャリア</li>
         <li><b>人生の輪</b> … 8つの面の満足度 → 夢・目標の「ライフバランス」</li>
       </ul>
-      <div class="row-end"><button class="btn soft small" onClick=${() => go('vision', 'wheel')}>ライフバランス（人生の輪）へ</button><button class="btn soft small" onClick=${() => go('learn')}>学びへ</button><button class="btn soft small" onClick=${() => go('money', 'mc')}>お金のシミュレーションへ</button><span style="flex:1"></span><button class="btn ghost small" onClick=${onJobCard}>ジョブ・カード風にまとめる</button></div>
+      <div class="row-end"><button class="btn soft small" onClick=${() => go('vision', 'wheel')}>ライフバランス（人生の輪）へ</button><button class="btn soft small" onClick=${() => go('learn')}>学びへ</button><button class="btn soft small" onClick=${() => go('money', 'future')}>お金のシミュレーションへ</button><span style="flex:1"></span><button class="btn ghost small" onClick=${onJobCard}>ジョブ・カード風にまとめる</button></div>
     <//>`
 }
 
@@ -125,7 +125,8 @@ function JobCard({ s, onClose }) {
         ['行動計画', itemsOf(s, 'action').filter(a => a.data.status !== 'done').map(a => `${a.title}${a.data.due ? `（${fmtDate(a.data.due)}まで）` : ''}`).join('／')],
         ['働く目的', pp.workWhy || ''],
       ],
-      jobs: [...s.ld_career].sort((a, b) => (a.start_date > b.start_date ? 1 : -1)),
+      jobs: [...s.ld_career].filter(c => kindOf(c) === 'job').sort((a, b) => (a.start_date > b.start_date ? 1 : -1)),
+      edu: [...s.ld_career].filter(c => kindOf(c) !== 'job').sort((a, b) => (a.start_date > b.start_date ? 1 : -1)),
       certs: groups.filter(g => g.passed.length).map(g => { const e = g.passed[g.passed.length - 1]; return `${g.name}（${fmtYM(e.day || e.month)} 合格）` })
         .concat(groups.filter(g => !g.passed.length && g.best != null).map(g => `${g.name} ${g.best}`)),
     }
@@ -133,7 +134,8 @@ function JobCard({ s, onClose }) {
   const text = () => [
     '■ キャリア・プランシート（様式1 相当）', ...d.plan.map(([l, x]) => `【${l}】${x || '（未記入）'}`), '',
     '■ 職務経歴（様式2 相当）', ...d.jobs.map(c => `${fmtYM(c.start_date)}〜${c.end_date ? fmtYM(c.end_date) : '現在'}　${c.org}　${c.role}\n  職務：${c.summary || ''}\n  成果：${c.achievements || ''}`), '',
-    '■ 免許・資格（様式3 相当）', ...(d.certs.length ? d.certs : ['（なし）']),
+    '■ 免許・資格（様式3-1 相当）', ...(d.certs.length ? d.certs : ['（なし）']), '',
+    '■ 学習歴・その他の経歴（様式3-2 相当）', ...(d.edu.length ? d.edu.map(c => `${fmtYM(c.start_date)}〜${c.end_date ? fmtYM(c.end_date) : '在学中'}　${c.org}　${c.role}${c.summary ? `\n  内容：${c.summary}` : ''}`) : ['（なし）']),
   ].join('\n')
   const copy = async () => { try { await navigator.clipboard.writeText(text()); toast('テキストをコピーしました') } catch { toast('コピーできませんでした', 'error') } }
   return html`<${Modal} wide title="ジョブ・カード風のまとめ" onClose=${onClose} footer=${html`<span class="muted small">公式の様式ではありません。転記用の下書きです</span><span style="flex:1"></span><button class="btn ghost" onClick=${onClose}>閉じる</button><button class="btn" onClick=${copy}>テキストをコピー</button>`}>
@@ -142,7 +144,9 @@ function JobCard({ s, onClose }) {
     <dl class="jc">${d.plan.map(([l, x]) => html`<dt>${l}</dt><dd>${x || html`<span class="muted">（未記入）</span>`}</dd>`)}</dl>
     <h4 class="jc-h">職務経歴（様式2 相当）</h4>
     ${d.jobs.length ? html`<dl class="jc">${d.jobs.map(c => html`<dt>${fmtYM(c.start_date)}〜${c.end_date ? fmtYM(c.end_date) : '現在'}</dt><dd><b>${c.org}　${c.role}</b>${c.summary && html`<div>${c.summary}</div>`}${c.achievements && html`<div class="muted">成果：${c.achievements}</div>`}</dd>`)}</dl>` : html`<p class="muted small">経歴のタブで職歴を書くと並びます</p>`}
-    <h4 class="jc-h">免許・資格（様式3 相当）</h4>
+    <h4 class="jc-h">免許・資格（様式3-1 相当）</h4>
     <p class="small">${d.certs.length ? d.certs.join('、') : html`<span class="muted">学びのロードマップで試験に合格や点数をつけると並びます</span>`}</p>
+    <h4 class="jc-h">学習歴・その他の経歴（様式3-2 相当）</h4>
+    ${d.edu.length ? html`<dl class="jc">${d.edu.map(c => html`<dt>${fmtYM(c.start_date)}〜${c.end_date ? fmtYM(c.end_date) : '在学中'}</dt><dd><b>${c.org}　${c.role}</b>${c.summary && html`<div>${c.summary}</div>`}</dd>`)}</dl>` : html`<p class="muted small">経歴のタブで学歴を書くと並びます</p>`}
   <//>`
 }

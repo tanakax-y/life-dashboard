@@ -157,3 +157,12 @@
 @media (max-width: 520px) {
   .cmatrix { grid-template-columns: 1fr; }
 }
+
+/* ---------- 経歴：同じ会社の役割（異動）・学歴 ---------- */
+.car-roles { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.car-role { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 9px; background: var(--surface2); cursor: pointer; }
+.car-role:hover { box-shadow: 0 0 0 1px var(--border2); }
+.car-role.moved { box-shadow: inset 3px 0 0 var(--s2); }
+.car-rh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.car-role > p { font-size: 13px; color: var(--text2); }
+.car-edu { box-shadow: var(--shadow), inset 3px 0 0 var(--s3); }

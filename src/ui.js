@@ -107,7 +107,8 @@ export function FieldInput({ f, v, set, all, setAll, err }) {
     case 'tags': input = html`<input id=${id} value=${Array.isArray(v) ? v.join('、') : v ?? ''} placeholder=${f.placeholder || '読点（、）やカンマで区切る'} onInput=${e => set(e.target.value)} />`; break
     case 'color': input = html`<div class="swatches">${SWATCHES.map(c => html`<button type="button" class=${v === c ? 'on' : ''} style=${{ background: c }} onClick=${() => set(c)} aria-label=${c}></button>`)}</div>`; break
     case 'info': input = html`<div class="hint">${f.text}</div>`; break
-    default: input = html`<div class="inp-u"><input id=${id} type=${f.type || 'text'} value=${v ?? ''} min=${f.min} max=${f.max} step=${f.step} placeholder=${f.placeholder} inputmode=${f.type === 'number' ? 'decimal' : undefined} onInput=${e => set(e.target.value)} />${f.unit && html`<span>${f.unit}</span>`}</div>`
+    default: input = html`<div class="inp-u"><input id=${id} type=${f.type || 'text'} value=${v ?? ''} min=${f.min} max=${f.max} step=${f.step} placeholder=${f.placeholder} inputmode=${f.type === 'number' ? 'decimal' : undefined} list=${f.list ? id + '_list' : undefined} onInput=${e => set(e.target.value)} />${f.unit && html`<span>${f.unit}</span>`}
+      ${f.list && html`<datalist id=${id + '_list'}>${f.list.map(x => html`<option value=${x} />`)}</datalist>`}</div>`
   }
   return html`<div class=${cls('field', f.full && 'full', f.half && 'half', err && 'has-err')}>
     ${f.label && html`<label for=${id}>${f.label}</label>`}

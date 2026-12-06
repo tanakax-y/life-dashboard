@@ -3,13 +3,14 @@
 //   更新漏れ … 毎日・毎月の記録が止まっている、期限を過ぎたもの
 //   もうすぐ … 近い予定・誕生日・試験・期限・保険の満了など
 // 「見た」記録と「閉じた」記録はこの端末に保存する。種類ごとのオン・オフは設定（プロフィール）に保存して、どの端末でも同じにする
-import { html, useState, useEffect, useRef, todayKey, keyToDate, daysBetween, dayKey, fmtDate, cls, hashStr } from './lib.js'
+import { html, useState, useEffect, useRef, todayKey, keyToDate, daysBetween, dayKey, addDays, fmtDate, cls, hashStr } from './lib.js'
 import { useStore, useLifelog, ensureFin, api } from './store.js'
 import { useStudyplusWindow } from './studyplus.js'
 import { autoMilestones } from './sim.js'
 import { tripEvents } from './derived.js'
 import { healthOk } from './analysis.js'
 import { go } from './ui.js'
+import { SOURCE, staleNotice, lastDayOf } from './sources.js'
 
 // どのテーブルが、どのボードのデータか（「更新あり」の印をつける先）
 const TABLE_PAGE = {
@@ -18,6 +19,8 @@ const TABLE_PAGE = {
   ld_risks: 'risk', ld_insurance_policies: 'risk', ld_world_events: 'world',
   ld_accounts: 'money', ld_balances: 'money', ld_cf_plans: 'money', ld_fin_transactions: 'money', ld_asset_months: 'money',
   ld_learn_subjects: 'learn', ld_learn_entries: 'learn', ld_learn_memos: 'learn',
+  ld_screen_time_weeks: 'log', ld_mobile_data_months: 'log',
+  ld_contacts: 'network', ld_contact_touches: 'network',
 }
 // 世の中の予定は毎朝すべての行の updated_at が新しくなるので、新しく増えた行（created_at）だけを数える
 const CREATED_ONLY = new Set(['ld_world_events'])
@@ -25,14 +28,14 @@ const CREATED_ONLY = new Set(['ld_world_events'])
 // 種類（設定でオン・オフできる単位）
 export const RULES = [
   ['new', '更新あり', '前に見たあとで、自動の取り込み・別の端末から入ったデータ'],
-  ['balances', '月初の残高', '今月の残高（Moneytree）がまだ記録されていない'],
-  ['health', 'ヘルスケア', 'iPhone からの送信が3日以上止まっている'],
-  ['studyplus', 'Studyplus', '学習の記録が4日以上ない'],
-  ['lifelog', 'LifeLog', '時間の記録が2日以上ない'],
-  ['world', '世の中の予定', '毎朝の自動更新が止まっている'],
-  ['kakei', '家計', '家計の明細が1週間以上入っていない'],
+  ...['balances', 'health', 'studyplus', 'lifelog', 'world', 'kakei'].map(id => {
+    const x = SOURCE[id]
+    return [id, x.label, x.monthly ? '前の月の末日の記録が、月の2日になってもない' : `データが${x.stale}日以上届いていない（${x.when}）`]
+  }),
   ['wheel', 'ライフバランス', '自己評価が30日以上前のまま'],
   ['learnplan', '学びの予定', '今月の予定がまだ空'],
+  ['screentime', 'スクリーンタイム', '週1回の手入力が先週の分まで入っていない'],
+  ['mobiledata', 'モバイル通信量', '先月の通信量がまだ入っていない'],
   ['overdue', '期限切れ', '期限を過ぎた目標・行動計画・やりたいこと、見直し日を過ぎたリスク'],
   ['events', '近い予定', '7日以内の予定・旅・節目'],
   ['birthdays', '誕生日', '7日以内の家族・大切な人の誕生日'],
@@ -41,7 +44,7 @@ export const RULES = [
 ]
 export const KINDS = { stale: { label: '更新漏れ', icon: '!' }, new: { label: '更新あり', icon: '●' }, info: { label: 'もうすぐ', icon: '◷' } }
 
-const PAGE_LABEL = { future: '未来年表', past: '振り返り・棚卸', world: '世の中の予定', vision: '夢・目標', library: '本・心得・名言', learn: '学び', career: 'キャリア', money: 'お金・CF', risk: 'リスク・DD', log: 'ログ分析' }
+const PAGE_LABEL = { future: '未来年表', past: '振り返り・棚卸', world: '世の中の予定', vision: '夢・目標', library: '本・心得・名言', learn: '学び', career: 'キャリア', money: 'お金・CF', risk: 'リスク・DD', log: 'ログ分析', health: '健康', network: '人脈' }
 
 /* ---------- この端末に保存する記録（ログインしている人ごと） ---------- */
 const keyOf = (uid, k) => `ld:notify.${k}:${uid || 'none'}`
@@ -105,7 +108,7 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
     const n = (s[t] || []).filter(r => { const x = f(r); return x > since && x < loadedAt }).length
     if (n) (fresh[pg] ||= []).push([t, n])
   }
-  const newText = { ld_world_events: '新しい予定', ld_balances: '残高の記録', ld_fin_transactions: '家計の明細', ld_learn_entries: '学びのマス', ld_events: '出来事', ld_trips: '旅の記録', ld_career_items: 'キャリアの記録', ld_quotes: '言葉・心得', ld_risks: 'リスク', ld_goals: '目標', ld_insurance_policies: '保険' }
+  const newText = { ld_world_events: '新しい予定', ld_balances: '残高の記録', ld_fin_transactions: '家計の明細', ld_learn_entries: '学びのマス', ld_events: '出来事', ld_trips: '旅の記録', ld_career_items: 'キャリアの記録', ld_quotes: '言葉・心得', ld_risks: 'リスク', ld_goals: '目標', ld_insurance_policies: '保険', ld_screen_time_weeks: 'スクリーンタイム', ld_mobile_data_months: '通信量', ld_contacts: '人脈', ld_contact_touches: '人とのやりとり' }
   for (const [pg, list] of Object.entries(fresh)) {
     const total = list.reduce((a, [, n]) => a + n, 0)
     const what = list.map(([t, n]) => `${newText[t] || '記録'} ${n}件`).join('・')
@@ -117,40 +120,25 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
     const days = new Set(sp.recs.filter(r => r.imported_at && r.imported_at > since).map(r => r.date))
     if (days.size) add({ kind: 'new', rule: 'new', page: 'learn', key: 'new:learn:sp', title: 'Studyplus の記録が取り込まれました', text: `${days.size}日分`, count: days.size, go: ['learn'] })
   }
-  if (page !== 'log' && health?.length) {
-    const since = seen.log || start
+  if (page !== 'health' && health?.length) {
+    const since = seen.health || start
     const days = new Set(health.filter(h => h.updated_at && h.updated_at > since && h.updated_at < loadedAt).map(h => h.day))
-    if (days.size) add({ kind: 'new', rule: 'new', page: 'log', key: 'new:log:health', title: 'ヘルスケアのデータが届きました', text: `${days.size}日分（${[...days].sort().slice(-1).map(md)}まで）`, count: days.size, go: ['log', 'health'] })
+    if (days.size) add({ kind: 'new', rule: 'new', page: 'health', key: 'new:health', title: 'ヘルスケアのデータが届きました', text: `${days.size}日分（${[...days].sort().slice(-1).map(md)}まで）`, count: days.size, go: ['health'] })
   }
 
-  /* 更新漏れ（一度も使っていないものは知らせない） */
+  /* 更新漏れ（取り込み元の一覧 sources.js から。一度も使っていないもの・まだ読み込んでいないものは知らせない） */
   const ym = today.slice(0, 7)
-  if (s.ld_accounts.length && s.ld_balances.length) {
-    const last = maxBy(s.ld_balances, b => b.as_of)
-    if (last && last.slice(0, 7) < ym) add({ kind: 'stale', rule: 'balances', page: 'money', key: `stale:balances:${ym}`, title: `${Number(ym.slice(5))}月の残高がまだです`, text: `Moneytree を見て、月初の残高を記録しましょう（最後の記録：${fmtDate(last)}）`, go: ['money', 'bs'] })
+  const lastOf = {
+    balances: s.ld_accounts.length ? maxBy(s.ld_balances, b => b.as_of) : '',
+    health: health?.length ? maxBy(health.filter(healthOk), h => h.day) : '',
+    studyplus: sp?.recs?.length ? maxBy(sp.recs, r => r.date) : '',
+    lifelog: ll?.logs?.length ? maxBy(ll.logs, l => l.started_at) : '',
+    world: maxBy(s.ld_world_events.filter(SOURCE.world.keep), ts),
+    kakei: s.finReady ? maxBy(s.ld_fin_transactions, x => x.date) : '',
   }
-  if (health?.length) {
-    const last = maxBy(health.filter(healthOk), h => h.day)
-    if (last && ago(last) >= 3) add({ kind: 'stale', rule: 'health', page: 'log', key: `stale:health:${last}`, title: `ヘルスケアのデータが${ago(last) - 1}日届いていません`, text: `最後は${md(last)}の分です。iPhone のショートカットの自動実行を確かめてください（ロック中は送れません）`, go: ['log', 'health'] })
-  }
-  if (sp?.recs?.length) {
-    const last = maxBy(sp.recs, r => r.date)
-    if (last && ago(last) >= 4) add({ kind: 'stale', rule: 'studyplus', page: 'learn', key: `stale:studyplus:${last}`, title: `Studyplus の記録が${ago(last)}日ありません`, text: `最後は${md(last)}です。勉強していない日が続いているか、毎朝の取り込みが止まっています`, go: ['learn'] })
-  }
-  if (ll?.logs?.length) {
-    const last = maxBy(ll.logs, l => l.started_at)
-    const d = last ? ago(dayKey(new Date(last))) : 0
-    if (d >= 2) add({ kind: 'stale', rule: 'lifelog', page: 'log', key: `stale:lifelog:${dayKey(new Date(last))}`, title: `LifeLog の記録が${d}日ありません`, text: `最後は${md(dayKey(new Date(last)))}です`, go: ['log', 'time'] })
-  }
-  const auto = s.ld_world_events.filter(e => e.source === 'auto')
-  if (auto.length) {
-    const last = maxBy(auto, ts)
-    const d = last ? ago(dayKey(new Date(last))) : 0
-    if (d >= 2) add({ kind: 'stale', rule: 'world', page: 'world', key: `stale:world:${dayKey(new Date(last))}`, title: `世の中の予定の自動更新が${d}日止まっています`, text: '毎朝4時の自動更新（claude.ai のルーティン）を確かめてください', go: ['world'] })
-  }
-  if (s.finReady && s.ld_fin_transactions.length) {
-    const last = maxBy(s.ld_fin_transactions, x => x.date)
-    if (last && ago(last) >= 7) add({ kind: 'stale', rule: 'kakei', page: 'money', key: `stale:kakei:${last}`, title: `家計の明細が${ago(last)}日入っていません`, text: `最後は${md(last)}です。取り込みを確かめてください`, go: ['money', 'tx'] })
+  for (const [id, v] of Object.entries(lastOf)) {
+    const n = v && staleNotice(SOURCE[id], lastDayOf(SOURCE[id], v), today)
+    if (n) add(n)
   }
   if (s.ld_wheel.length) {
     const last = maxBy(s.ld_wheel, w => w.day)
@@ -159,6 +147,18 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
   if (s.ld_learn_subjects.length && s.ld_learn_entries.length) {
     const has = s.ld_learn_entries.some(e => (e.month || '').slice(0, 7) === ym)
     if (!has) add({ kind: 'stale', rule: 'learnplan', page: 'learn', key: `stale:learnplan:${ym}`, title: `${Number(ym.slice(5))}月の学びの予定がまだ空です`, text: 'ロードマップに今月やることを入れておきましょう', go: ['learn'] })
+  }
+  // スクリーンタイム（週1回の手入力）：前に入れた週の次の週が終わって1週間たっても入っていない（日曜はじまりなら日曜、月曜はじまりなら月曜に知らせる）
+  if (s.ld_screen_time_weeks?.length) {
+    const last = maxBy(s.ld_screen_time_weeks, r => r.week_start)
+    const n = last ? Math.floor((ago(last) - 7) / 7) : 0
+    if (n >= 1) add({ kind: 'stale', rule: 'screentime', page: 'log', key: `stale:screentime:${last}`, title: n === 1 ? 'スクリーンタイムの先週の分がまだです' : `スクリーンタイムが${n}週分入っていません`, text: `${md(dayKey(addDays(keyToDate(last), 7)))}からの週がまだです。設定 → スクリーンタイム の「週」の画面を見て入れましょう`, go: ['log', 'phone'] })
+  }
+  // モバイル通信量（月1回の手入力）：先月の分がまだ
+  if (s.ld_mobile_data_months?.length) {
+    const last = maxBy(s.ld_mobile_data_months, r => r.month).slice(0, 7)
+    const pm = dayKey(new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 2, 1)).slice(0, 7)
+    if (last && last < pm) add({ kind: 'stale', rule: 'mobiledata', page: 'log', key: `stale:mobiledata:${pm}`, title: `${Number(pm.slice(5))}月の通信量がまだです`, text: `携帯会社のアプリ（マイページ）で先月のデータ利用量を見て入れましょう（最後の記録：${Number(last.slice(0, 4))}年${Number(last.slice(5))}月）`, go: ['log', 'phone'] })
   }
   const overdue = [
     [s.ld_goals.filter(g => g.status === 'active' && g.target_date && g.target_date < today), '目標', 'vision', 'goals'],
@@ -256,7 +256,7 @@ export function NoticePanel({ list, uid, onClose }) {
               <button class="icon-btn ntf-x" onClick=${() => dismiss(uid, n)} title=${n.kind === 'new' ? '既読にする' : n.kind === 'stale' ? `${SNOOZE_DAYS}日後にまた知らせる` : 'このお知らせを消す'} aria-label="閉じる">✕</button>
             </li>`)}</ul></div>`)}
       </div>
-      ${!setup && groups.length > 0 && html`<footer class="ntf-f muted small">✕ で閉じると、更新漏れは${SNOOZE_DAYS}日後にまた知らせます。</footer>`}
+      ${!setup && html`<footer class="ntf-f muted small">${groups.length > 0 && `✕ で閉じると、更新漏れは${SNOOZE_DAYS}日後にまた知らせます。`}<button class="link small" onClick=${() => { onClose(); go('settings', 'sources') }}>取り込み元の状態（データ連携）›</button></footer>`}
     </section>
   </div>`
 }

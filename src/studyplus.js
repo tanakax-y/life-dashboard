@@ -92,7 +92,41 @@ export function useStudyplus() {
   useEffect(() => { if (s.ready && s.backend && cache.backend !== s.backend && !cache.loading) load() }, [s.ready, s.backend])
   return cache.backend === s.backend ? cache : { daily: null, recent: null, error: null, loading: true }
 }
-export const reloadStudyplus = () => { if (S.backend) load() }
+export const reloadStudyplus = () => { if (S.backend) { load(); if (mats.backend) loadMaterials() } }
+
+/* ---------- 教材ごとの合計（ビュー ld_studyplus_materials）：学び → 本棚 で、書籍を本棚につなぐ ---------- */
+let mats = { backend: null, list: null, error: null, loading: false }
+// 記録の一覧から教材ごとの合計を作る（デモ用。ビューと同じ形）
+export function materialsFromRecords(rs) {
+  const m = new Map()
+  for (const r of rs) {
+    const k = r.material_code || r.material_title
+    const x = m.get(k) || { material_key: k, material_code: r.material_code, material_title: r.material_title, material_type: r.material_type, first_date: r.date, last_date: r.date, dates: new Set(), minutes: 0, pages: null }
+    if (r.date < x.first_date) x.first_date = r.date
+    if (r.date >= x.last_date) { x.last_date = r.date; x.material_title = r.material_title }
+    x.dates.add(r.date); x.minutes += (Number(r.duration_sec) || 0) / 60
+    if (r.unit === 'ページ' && r.amount != null) x.pages = (x.pages || 0) + Number(r.amount)
+    m.set(k, x)
+  }
+  return [...m.values()].map(({ dates, ...x }) => ({ ...x, days: dates.size, minutes: Math.round(x.minutes * 10) / 10 })).sort((a, b) => b.last_date.localeCompare(a.last_date))
+}
+async function loadMaterials() {
+  const b = S.backend
+  mats = { backend: b, list: null, error: null, loading: true }; ping()
+  try {
+    mats.list = b.demo ? materialsFromRecords(await demoRecords())
+      : await fetchAll(() => sb.from('ld_studyplus_materials').select('material_key,material_code,material_title,material_type,first_date,last_date,days,minutes,pages').order('last_date', { ascending: false }).order('material_key'))
+  } catch (e) { console.error(e); mats.error = e.message || String(e); mats.list = [] }
+  mats.loading = false; ping()
+}
+// { list, error, loading }。list は null のあいだ読み込み中
+export function useSpMaterials() {
+  const s = useStore()
+  const [, set] = useState(0)
+  useEffect(() => { const f = () => set(x => x + 1); listeners.add(f); return () => listeners.delete(f) }, [])
+  useEffect(() => { if (s.ready && s.backend && mats.backend !== s.backend && !mats.loading) loadMaterials() }, [s.ready, s.backend])
+  return mats.backend === s.backend ? mats : { list: null, error: null, loading: true }
+}
 
 /* ---------- CSV（studyplus_records_all.csv）の読み取り ---------- */
 // 見出し：record_id, 日付, 開始時刻, 教材, 時間（分）, 量, 単位, 教材の種類, コメント, 教材コード, 記録日時（UTC）

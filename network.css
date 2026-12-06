@@ -1,0 +1,117 @@
+/* 人脈のボード（src/pages/network.js）。色は styles.css の変数だけを使う（ライト・ダーク共通） */
+.net-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.net-start { justify-content: center; flex-wrap: wrap; margin-bottom: 8px; }
+.net-tools select { padding: 6px 10px; width: auto; flex: 0 0 auto; max-width: 220px; }
+.net-tools .search { flex: 0 1 240px; }
+
+/* ---------- つながりの地図 ---------- */
+.net-map { position: relative; }
+.net-map svg { width: 100%; height: auto; display: block; max-height: 620px; }
+.net-map .band { stroke: var(--grid); stroke-width: 1; }
+.net-map .band.b1 { fill: var(--surface2); }
+.net-map .band.b0 { fill: var(--surface); }
+.net-map .sec { stroke: var(--axis); stroke-width: 1.2; }
+.net-map .lbl { font-size: 13px; font-weight: 700; fill: var(--text2); }
+.net-map .lbl .n { font-weight: 400; fill: var(--muted); }
+.net-map .lyr { font-size: 10.5px; fill: var(--muted); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.net-map .me { fill: var(--accent); }
+.net-map .me-t { fill: #fff; font-size: 11px; font-weight: 700; pointer-events: none; }
+.net-map .pt { cursor: pointer; }
+.net-map .dot { stroke: var(--surface); stroke-width: 1.5; }
+.net-map .dot.on { stroke: var(--text); stroke-width: 2; }
+.net-legend { margin: 6px 0 0; justify-content: center; }
+.net-map .hint { text-align: center; margin-bottom: 0; }
+
+/* ---------- 状態 ---------- */
+.net-st { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--text2); white-space: nowrap; }
+.net-st i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+
+/* ---------- 気づき ---------- */
+.net-find { list-style: none; display: flex; flex-direction: column; gap: 9px; font-size: 13px; line-height: 1.7; }
+.net-find li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: start; }
+.net-fi { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; font-weight: 800; margin-top: 1px; background: var(--surface2); color: var(--text2); }
+.net-find .lv-warn .net-fi { background: color-mix(in oklab, var(--serious) 22%, var(--surface)); color: var(--text); }
+.net-find .lv-good .net-fi { background: color-mix(in oklab, var(--good) 22%, var(--surface)); color: var(--good-ink); }
+.net-find .lv-info .net-fi { background: var(--accent-weak); color: var(--accent-ink); }
+
+/* ---------- 人の行 ---------- */
+.net-reach, .net-rows { list-style: none; display: flex; flex-direction: column; }
+.net-reach li, .net-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.net-reach li:last-child, .net-rows li:last-child { border: 0; }
+.net-reach li > span { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.net-name { display: flex; flex-direction: column; align-items: flex-start; text-align: left; min-width: 0; }
+.net-name b { font-size: 13.5px; }
+.net-name small { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.net-name:hover b { color: var(--accent-ink); }
+.net-ratio { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; width: 110px; }
+.net-ratio .meter { width: 100%; flex: none; }
+.net-ratio small { font-size: 11.5px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.net-bd { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.net-tbl td .pill { font-size: 10.5px; }
+
+/* ---------- 疎遠度の表 ---------- */
+.net-mx { border-collapse: separate; border-spacing: 3px; font-size: 13px; width: 100%; }
+.net-mx th { font-size: 11.5px; color: var(--text2); font-weight: 700; padding: 4px 6px; white-space: nowrap; text-align: center; }
+.net-mx th.net-mx-l { text-align: left; display: flex; flex-direction: column; font-size: 12.5px; padding-right: 10px; }
+.net-mx th.net-mx-l small { font-weight: 400; font-size: 11px; }
+.net-mx td { text-align: center; min-width: 52px; height: 40px; border-radius: 6px; font-weight: 700; font-variant-numeric: tabular-nums; box-shadow: inset 0 0 0 1px var(--border); }
+.net-mx td.click { cursor: pointer; }
+.net-mx td.click:hover { box-shadow: inset 0 0 0 2px var(--border2); }
+.net-mx td.on { box-shadow: inset 0 0 0 2px var(--text); }
+.net-mx td.num { box-shadow: none; color: var(--text2); font-weight: 600; }
+
+/* ---------- 偏り ---------- */
+.net-bars { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.net-bars li { display: grid; grid-template-columns: minmax(90px, 150px) minmax(60px, 1fr) 28px 36px; gap: 10px; align-items: center; font-size: 13px; }
+.net-bars b { text-align: right; font-variant-numeric: tabular-nums; }
+.net-bars small { text-align: right; font-variant-numeric: tabular-nums; }
+.net-bar { display: flex; gap: 2px; height: 14px; }
+.net-bar i { display: block; height: 100%; min-width: 3px; }
+.net-bar i:first-child { border-radius: 4px 0 0 4px; }
+.net-bar i:last-child { border-radius: 0 4px 4px 0; }
+.net-bar i:only-child { border-radius: 4px; }
+.net-share-bar { display: flex; gap: 2px; height: 16px; margin: 4px 0 10px; }
+.net-share-bar i { display: block; min-width: 3px; }
+.net-share-bar i:first-child { border-radius: 4px 0 0 4px; }
+.net-share-bar i:last-child { border-radius: 0 4px 4px 0; }
+.net-share-bar i:only-child { border-radius: 4px; }
+.net-share .legend b { font-variant-numeric: tabular-nums; }
+.net-three { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.net-three li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: start; }
+.net-three li > b { font-size: 24px; line-height: 1.1; text-align: right; font-variant-numeric: tabular-nums; }
+.net-three li > b small { font-size: 12px; font-weight: 600; color: var(--muted); margin-left: 2px; }
+.net-three p { margin-top: 1px; }
+.net-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.net-role { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; align-items: baseline; padding: 8px 10px; border-radius: 10px; background: var(--surface2); font-size: 12.5px; }
+.net-role b { font-size: 17px; grid-row: span 2; font-variant-numeric: tabular-nums; }
+.net-role small { grid-column: 2; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.net-role.none { background: transparent; box-shadow: inset 0 0 0 1px var(--border2); outline: 1px dashed var(--border2); outline-offset: -4px; color: var(--muted); }
+.net-role.none b { color: var(--muted2); }
+
+/* ---------- 編集・記録 ---------- */
+.net-hist { border-top: 1px solid var(--border); padding-top: 12px; }
+.net-hist > label { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.net-hist-add { display: grid; grid-template-columns: 150px 150px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.net-hist-l { list-style: none; display: flex; flex-direction: column; margin-top: 6px; font-size: 13px; }
+.net-hist-l li { display: grid; grid-template-columns: 90px 120px minmax(0, 1fr) 32px; gap: 8px; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.net-hist-l li:last-child { border: 0; }
+.net-pick { list-style: none; max-height: 260px; overflow: auto; margin-top: 6px; border: 1px solid var(--border); border-radius: 9px; padding: 4px 10px; }
+.net-pick li { padding: 4px 0; border-bottom: 1px solid var(--border); }
+.net-pick li:last-child { border: 0; }
+.net-pick small { margin-left: 4px; }
+
+/* ---------- 棚卸の問い ---------- */
+.net-q { list-style: none; display: flex; flex-direction: column; gap: 14px; }
+.net-q li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; }
+.net-q li b { display: block; font-size: 13.5px; margin-bottom: 4px; }
+.net-qn { width: 24px; height: 24px; border-radius: 50%; background: var(--accent-weak); color: var(--accent-ink); display: grid; place-items: center; font-size: 12px; font-weight: 800; }
+.net-fw li { line-height: 1.7; }
+
+@media (max-width: 760px) {
+  .net-hist-add { grid-template-columns: 1fr 1fr; }
+  .net-hist-add input:not([type=date]) { grid-column: 1 / -1; }
+  .net-hist-l li { grid-template-columns: 80px minmax(0, 1fr) 32px; }
+  .net-hist-l li span:nth-child(2) { display: none; }
+  .net-ratio { width: 80px; }
+  .net-bars li { grid-template-columns: 96px minmax(40px, 1fr) 24px 34px; gap: 6px; }
+}

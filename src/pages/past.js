@@ -7,6 +7,7 @@ import { LineChart, Meter } from '../charts.js'
 import { autoMilestones, EVENT_CATS } from '../sim.js'
 import { DIMS, dimOf } from '../analysis.js'
 import { useLogSummary, tripEvents } from '../derived.js'
+import { careerMilestones } from '../career.js'
 import { EventModal } from './common.js'
 import { Travel, TripModal, tripPeriod } from './travel.js'
 
@@ -47,9 +48,8 @@ function History({ s, onEdit, onTrip }) {
     for (const e of s.ld_events) if (e.date < today) out.push({ ...e, type: 'event' })
     // 誕生日は自動で入れる（同じ日に自分で登録した出来事があればそちらだけ）
     for (const a of autoMilestones(s.profile, s.ld_people)) if (a.date < today && /誕生$/.test(a.title) && !s.ld_events.some(e => e.date === a.date)) out.push({ ...a, type: 'auto' })
-    for (const c of s.ld_career) {
-      out.push({ id: 'c' + c.id, date: c.start_date, title: `${c.org}${c.role ? '・' + c.role : ''}`, category: 'career', note: c.summary, type: 'career', career: c })
-    }
+    // 経歴（入社・異動・退職、入学・卒業）。同じ会社名で続く役割は異動として出す
+    for (const m of careerMilestones(s.ld_career)) if (m.date < today) out.push({ ...m, id: 'c' + m.id, type: 'career', career: m.row })
     // 行った旅（旅の記録から）
     for (const e of tripEvents(s.ld_trips)) if (e.trip.status === 'done' && e.date < today) out.push({ ...e, type: 'trip', title: `✈ ${e.title}` })
     // LifeLog の月ごとのまとめ
@@ -81,7 +81,7 @@ function History({ s, onEdit, onTrip }) {
           <span class="h-dot"></span>
           <div class="h-b" onClick=${() => (i.type === 'event' ? onEdit(i) : i.type === 'trip' ? onTrip(i.trip) : i.type === 'career' ? go('career', 'history') : i.type === 'lifelog' ? go('log') : null)}>
             <div class="h-t"><b>${i.title}</b>${i.score != null && html`<span class=${cls('score', i.score > 0 ? 'pos' : i.score < 0 ? 'neg' : '')}>${i.score > 0 ? '+' : ''}${i.score}</span>`}</div>
-            <small class="muted">${i.type === 'lifelog' ? fmtYM(i.date) : i.type === 'trip' ? tripPeriod(i.trip) : fmtDate(i.date)}${i.type === 'career' && i.career.end_date ? ` 〜 ${fmtDate(i.career.end_date)}` : i.type === 'career' ? ' 〜 現在' : ''}</small>
+            <small class="muted">${i.type === 'lifelog' ? fmtYM(i.date) : i.type === 'trip' ? tripPeriod(i.trip) : fmtDate(i.date)}</small>
             ${i.note && html`<p>${i.note}</p>`}
           </div></li>`)}</ul></div>`)}
     </div>`}`

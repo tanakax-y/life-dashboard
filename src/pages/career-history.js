@@ -1,12 +1,12 @@
 // キャリア：経歴（職歴・ライフライン・資格・棚卸の問い）と、スキル（保有スキル・ポータブルスキル・社会人基礎力）
 // 職歴（ld_career）・スキル（ld_skills）・棚卸の問い（settings.reflect）は、以前「振り返り・棚卸」にあったものをそのまま使う
-import { html, useState, useMemo, keyToDate, todayKey, fmtDate, fmtYM, ymDiff, round, groupBy, avg, cls } from '../lib.js'
+import { html, useState, useMemo, keyToDate, dayKey, addDays, todayKey, fmtDate, fmtYM, ymDiff, round, groupBy, avg, cls } from '../lib.js'
 import { api, toast } from '../store.js'
 import { Card, Empty, Pill, FormModal, InlineText, go } from '../ui.js'
 import { Icon } from '../icons.js'
 import { LineChart } from '../charts.js'
 import { examGroups, thisMonth, addMonths, SUBJECT_COLORS, monthOf, parseYm, toYm } from '../learn.js'
-import { CHECKS, KISO_VIEWS, sheetOf, saveSheet } from '../career.js'
+import { CHECKS, KISO_VIEWS, sheetOf, saveSheet, CAREER_KINDS, kindOf, careerStints, normName } from '../career.js'
 import { CheckCard } from './career-check.js'
 
 const REFLECT = [
@@ -20,50 +20,96 @@ const REFLECT = [
 ]
 
 /* ================= 経歴 ================= */
+// 終わりの日はその日まで在籍として数える（4/1〜3/31 で1年）
+const per = (a, b) => { const d = ymDiff(a, b ? addDays(keyToDate(b), 1) : new Date()); return d.y && !d.m ? `${d.y}年` : `${d.y ? d.y + '年' : ''}${d.m}ヶ月` }
+const KIND_ICON = { edu: '🎓', other: '🧭' }
 export function CareerHistory({ s }) {
   const [edit, setEdit] = useState(null)
-  const list = [...s.ld_career].sort((a, b) => (a.start_date < b.start_date ? 1 : -1))
-  const first = s.ld_career.reduce((m, c) => (!m || c.start_date < m ? c.start_date : m), null)
+  const rows = s.ld_career
+  const jobs = rows.filter(c => kindOf(c) === 'job')
+  const stints = useMemo(() => careerStints(rows), [rows])
+  const others = rows.filter(c => kindOf(c) !== 'job').sort((a, b) => (a.start_date < b.start_date ? 1 : -1))
+  const first = jobs.reduce((m, c) => (!m || c.start_date < m ? c.start_date : m), null)
   const years = first ? ymDiff(first, new Date()) : null
-  const skills = groupBy(s.ld_career.flatMap(c => c.skills || []), x => x)
+  const skills = groupBy(rows.flatMap(c => c.skills || []), x => x)
+  const sat = jobs.filter(c => c.satisfaction)
   const refl = s.profile.settings?.reflect || {}
+  const orgs = [...new Set(rows.map(c => c.org).filter(Boolean))]
+  const addRole = st => { const l = st.roles[st.roles.length - 1]; setEdit({ kind: 'job', org: st.org, start_date: l.end_date || null }) }
+  const Role = ({ c, i }) => html`<li class=${cls('car-role', i > 0 && 'moved')} onClick=${e => { e.stopPropagation(); setEdit(c) }}>
+    <div class="car-rh"><b>${c.role || '（役割）'}</b>${i > 0 && html`<span class="pill">異動</span>`}<small class="muted">${fmtYM(c.start_date)}〜${c.end_date ? fmtYM(c.end_date) : '現在'}・${per(c.start_date, c.end_date)}</small></div>
+    ${c.summary && html`<p>${c.summary}</p>`}
+    ${c.achievements && html`<div class="car-k"><span>成果</span><p>${c.achievements}</p></div>`}
+    ${c.learnings && html`<div class="car-k"><span>学び</span><p>${c.learnings}</p></div>`}
+    ${((c.skills || []).length > 0 || c.satisfaction) && html`<div class="tags">${(c.skills || []).map(k => html`<${Pill}>${k}<//>`)}${c.satisfaction && html`<span class="muted small">満足度 ${c.satisfaction}/10</span>`}</div>`}
+  </li>`
   return html`
     <div class="grid g-1-2">
       <${Card} title="キャリアのサマリー">
         <div class="kv">
           <div><span>社会人経験</span><b>${years ? `${years.y}年${years.m}ヶ月` : '—'}</b></div>
-          <div><span>経験した組織・役割</span><b>${new Set(s.ld_career.map(c => c.org)).size}社・${s.ld_career.length}役割</b></div>
-          <div><span>満足度の平均</span><b>${s.ld_career.some(c => c.satisfaction) ? round(avg(s.ld_career.filter(c => c.satisfaction).map(c => c.satisfaction)), 1) + ' / 10' : '—'}</b></div>
+          <div><span>経験した組織・役割</span><b>${new Set(jobs.map(c => normName(c.org))).size}社・${jobs.length}役割${jobs.length > stints.length ? `（異動 ${jobs.length - stints.length}回）` : ''}</b></div>
+          <div><span>満足度の平均</span><b>${sat.length ? round(avg(sat.map(c => c.satisfaction)), 1) + ' / 10' : '—'}</b></div>
         </div>
         ${Object.keys(skills).length > 0 && html`<div class="tags" style="margin-top:12px">${Object.entries(skills).sort((a, b) => b[1].length - a[1].length).map(([k, v]) => html`<span class="tag-cloud" style=${{ fontSize: `${12 + Math.min(6, v.length * 2)}px` }}>${k}${v.length > 1 && html`<small>×${v.length}</small>`}</span>`)}</div>`}
       <//>
       <${LifeLine} s=${s} />
     </div>
-    <div class="section-h"><h2>職歴・役割</h2><button class="btn soft" onClick=${() => setEdit({})}><${Icon} name="plus" size="15" /> 追加</button></div>
-    ${!list.length ? html`<${Empty} icon="💼" text="会社・部署・役割ごとに、やったこと・成果・学び・身についたスキルを書き出します。" action=${html`<button class="btn" onClick=${() => setEdit({})}>最初の職歴を追加</button>`} />` : html`
-    <div class="career">${list.map(c => html`<div class="card car" onClick=${() => setEdit(c)}>
-      <div class="car-p"><b>${fmtYM(c.start_date)}</b><span>〜 ${c.end_date ? fmtYM(c.end_date) : '現在'}</span><small class="muted">${(() => { const d = ymDiff(c.start_date, c.end_date ? keyToDate(c.end_date) : new Date()); return `${d.y}年${d.m}ヶ月` })()}</small></div>
+    <div class="section-h"><h2>職歴・役割</h2><span class="muted small">同じ会社名の役割は、異動として1社にまとめて表示します</span><span style="flex:1"></span><button class="btn soft" onClick=${() => setEdit({ kind: 'job' })}><${Icon} name="plus" size="15" /> 職歴を追加</button></div>
+    ${!stints.length ? html`<${Empty} icon="💼" text="会社・部署・役割ごとに、やったこと・成果・学び・身についたスキルを書き出します。同じ会社での異動は、同じ会社名で役割ごとに足します。" action=${html`<button class="btn" onClick=${() => setEdit({ kind: 'job' })}>最初の職歴を追加</button>`} />` : html`
+    <div class="career">${[...stints].reverse().map(st => html`<div class="card car">
+      <div class="car-p"><b>${fmtYM(st.start)}</b><span>〜 ${st.end ? fmtYM(st.end) : '現在'}</span><small class="muted">${per(st.start, st.end)}</small>${st.roles.length > 1 && html`<small class="muted">${st.roles.length}つの役割</small>`}</div>
       <div class="car-b">
-        <h3>${c.org}<span class="muted">　${c.role}</span></h3>
+        <h3>${st.org}</h3>
+        <ol class="car-roles">${[...st.roles].reverse().map(c => html`<${Role} c=${c} i=${st.roles.indexOf(c)} />`)}</ol>
+        <button class="link small" style="align-self:flex-start" onClick=${() => addRole(st)}>＋ この会社での異動・役割の変更を足す</button>
+      </div></div>`)}</div>`}
+    <div class="section-h"><h2>学歴・その他の経歴</h2><span class="muted small">学校・留学・休職・ボランティアなど。年表には入学・卒業として出ます</span><span style="flex:1"></span><button class="btn soft" onClick=${() => setEdit({ kind: 'edu' })}><${Icon} name="plus" size="15" /> 学歴を追加</button><button class="btn ghost small" onClick=${() => setEdit({ kind: 'other' })}>その他</button></div>
+    ${!others.length ? html`<p class="muted small" style="padding:0 2px">学校名・学部や学科・入学と卒業の年月を入れると、経歴と年表に並びます（ジョブ・カードの「学習歴」にもなります）。</p>` : html`
+    <div class="career">${others.map(c => html`<div class="card car car-edu" onClick=${() => setEdit(c)}>
+      <div class="car-p"><b>${fmtYM(c.start_date)}</b><span>〜 ${c.end_date ? fmtYM(c.end_date) : '在学中・継続中'}</span><small class="muted">${per(c.start_date, c.end_date)}</small></div>
+      <div class="car-b">
+        <h3>${KIND_ICON[kindOf(c)]} ${c.org}<span class="muted">　${c.role}</span></h3>
         ${c.summary && html`<p>${c.summary}</p>`}
-        ${c.achievements && html`<div class="car-k"><span>成果</span><p>${c.achievements}</p></div>`}
+        ${c.achievements && html`<div class="car-k"><span>${kindOf(c) === 'edu' ? '活動' : '成果'}</span><p>${c.achievements}</p></div>`}
         ${c.learnings && html`<div class="car-k"><span>学び</span><p>${c.learnings}</p></div>`}
-        <div class="tags">${(c.skills || []).map(k => html`<${Pill}>${k}<//>`)}${c.satisfaction && html`<span class="muted small">満足度 ${c.satisfaction}/10</span>`}</div>
+        ${(c.skills || []).length > 0 && html`<div class="tags">${c.skills.map(k => html`<${Pill}>${k}<//>`)}</div>`}
       </div></div>`)}</div>`}
     <${Certs} s=${s} />
     <div class="section-h"><h2>棚卸の問い</h2><span class="muted small">答えはクリックして書けます。時々読み返して更新する</span></div>
     <div class="grid g-2">${REFLECT.map(([k, q]) => html`<div class="card reflect"><b>${q}</b><${InlineText} value=${refl[k]} onSave=${v => api.setting('reflect', { ...refl, [k]: v })} placeholder="まだ書いていません" /></div>`)}</div>
-    ${edit && html`<${FormModal} title=${edit.id ? '職歴を編集' : '職歴を追加'} wide value=${edit} onClose=${() => setEdit(null)}
-      fields=${[
-        { key: 'org', label: '会社・組織', placeholder: '例：〇〇株式会社' }, { key: 'role', label: '部署・役割', placeholder: '例：営業部 マネージャー' },
-        { key: 'start_date', label: '開始', type: 'date' }, { key: 'end_date', label: '終了（現在なら空欄）', type: 'date' },
-        { key: 'summary', label: '何をしたか', type: 'textarea', full: true }, { key: 'achievements', label: '成果・誇れること', type: 'textarea', full: true },
-        { key: 'learnings', label: '学び・教訓', type: 'textarea', full: true }, { key: 'skills', label: '身についたスキル', type: 'tags', full: true },
-        { key: 'satisfaction', label: '満足度', type: 'range', min: 1, max: 10 },
-      ]}
-      onSave=${row => { if (!row.start_date) row.start_date = todayKey(); edit.id ? api.update('ld_career', edit.id, row) : api.add('ld_career', row) }}
-      onDelete=${edit.id ? () => api.remove('ld_career', edit.id) : null} />`}
+    ${edit && html`<${CareerModal} edit=${edit} orgs=${orgs} rows=${rows} onClose=${() => setEdit(null)} />`}
   `
+}
+
+const LABELS = {
+  job: { org: '会社・組織', orgPh: '例：〇〇株式会社（同じ会社なら同じ名前で）', role: '部署・役割', rolePh: '例：営業部 マネージャー', start: '着任・入社', end: '終わり（現在なら空欄）', summary: '何をしたか', ach: '成果・誇れること', title: '職歴' },
+  edu: { org: '学校名', orgPh: '例：〇〇大学', role: '学部・学科・コース', rolePh: '例：経済学部 経営学科', start: '入学', end: '卒業（在学中なら空欄）', summary: '何を学んだか', ach: '活動・成果（部活・研究・資格など）', title: '学歴' },
+  other: { org: '名前', orgPh: '例：ロンドン留学／育児休業／NPO のボランティア', role: '内容・役割', rolePh: '例：語学学校・ホームステイ', start: '始まり', end: '終わり（続いていれば空欄）', summary: '何をしたか', ach: '成果・誇れること', title: '経歴' },
+}
+function CareerModal({ edit, orgs, rows, onClose }) {
+  const isNew = !edit.id
+  const v0 = { ...edit, kind: kindOf(edit) }
+  const L = k => LABELS[k] || LABELS.job
+  const fields = [
+    { key: 'kind', label: '種類', type: 'select', options: CAREER_KINDS, full: true },
+    { key: 'org', label: '会社・学校・組織', type: 'custom', render: (v, set, all) => html`<input list="car-orgs" value=${v || ''} placeholder=${L(all.kind).orgPh} onInput=${e => set(e.target.value)} /><datalist id="car-orgs">${orgs.map(o => html`<option value=${o} />`)}</datalist>`, hint: '前に書いた会社名を選ぶと、異動としてまとめて表示します' },
+    { key: 'role', label: '部署・役割／学部・学科', type: 'custom', render: (v, set, all) => html`<input value=${v || ''} placeholder=${L(all.kind).rolePh} onInput=${e => set(e.target.value)} />` },
+    { key: 'start_date', label: '始まり（入社・着任・入学）', type: 'date', check: x => (!x ? '始まりの日付を入れてください' : null) },
+    { key: 'end_date', label: '終わり（退職・異動・卒業。続いていれば空欄）', type: 'date', check: (x, a) => (x && a.start_date && x < a.start_date ? '始まりより前になっています' : null) },
+    { key: 'summary', label: '何をしたか・何を学んだか', type: 'textarea', full: true },
+    { key: 'achievements', label: '成果・活動・誇れること', type: 'textarea', full: true },
+    { key: 'learnings', label: '学び・教訓', type: 'textarea', full: true }, { key: 'skills', label: '身についたスキル', type: 'tags', full: true },
+    { key: 'satisfaction', label: '満足度', type: 'range', min: 1, max: 10 },
+  ]
+  return html`<${FormModal} title=${`${L(v0.kind).title}を${isNew ? '追加' : '編集'}`} wide value=${v0} onClose=${onClose} fields=${fields}
+    onSave=${row => {
+      const r = { ...row, org: (row.org || '').trim(), role: (row.role || '').trim() }
+      // 同じ会社で「現在」のままの役割があり、新しい役割があとから始まるなら、その前日で終わりにする（異動）
+      if (isNew && r.kind === 'job' && r.start_date) for (const c of rows) if (c.id !== edit.id && kindOf(c) === 'job' && !c.end_date && normName(c.org) === normName(r.org) && c.start_date < r.start_date) api.update('ld_career', c.id, { end_date: dayKey(addDays(keyToDate(r.start_date), -1)) })
+      isNew ? api.add('ld_career', r) : api.update('ld_career', edit.id, r)
+    }}
+    onDelete=${!isNew ? () => api.remove('ld_career', edit.id) : null} />`
 }
 
 // ライフライン：過去の出来事の「そのときの気持ち」を年齢でつなぎ、職歴の始まりを縦線で重ねる
@@ -75,7 +121,7 @@ function LifeLine({ s }) {
   const bd = keyToDate(b)
   const ageF = d => round((keyToDate(d) - bd) / (365.25 * 864e5), 2)
   const data = pts.map(e => ({ x: ageF(e.date), y: e.score, e }))
-  const refX = s.ld_career.map(c => ({ x: ageF(c.start_date), label: c.org.length > 8 ? c.org.slice(0, 8) + '…' : c.org })).filter(r => r.x >= data[0].x && r.x <= data[data.length - 1].x)
+  const refX = careerStints(s.ld_career).map(st => ({ x: ageF(st.start), label: st.org.length > 8 ? st.org.slice(0, 8) + '…' : st.org })).filter(r => r.x >= data[0].x && r.x <= data[data.length - 1].x)
   return html`<${Card} title="ライフライン（気持ちの浮き沈み）" sub=${sub} right=${html`<button class="link" onClick=${() => go('past', 'curve')}>人生曲線を開く</button>`}>
     <${LineChart} height=${220} series=${[{ name: '', color: 'var(--s1)', points: data, dots: true }]} refX=${refX} xFmt=${v => `${Math.round(v)}歳`} yFmt=${v => (v > 0 ? '+' : '') + v} yTicks=${[-5, 0, 5]}
       tipFmt=${x => { const d = data.find(q => q.x === x); return html`<b>${d.e.title}</b><div>${Math.floor(d.x)}歳・${fmtDate(d.e.date)}</div><div>気持ち ${d.y > 0 ? '+' : ''}${d.y}</div>` }} />

@@ -4,7 +4,70 @@ import { defaultPlan } from './sim.js'
 import { defaultCategoryRows, DEFAULT_ITEMS, genPlan } from './fin.js'
 import { CHECKS, scoreCheck } from './career.js'
 
-export function buildDemo() { const base = buildBase(); return { ...base, ...demoLearn(base), ld_career_items: demoCareer(base) } }
+export function buildDemo() { const base = buildBase(); return { ...base, ...demoLearn(base), ld_career_items: demoCareer(base), ...buildPhoneDemo(), ...demoNetwork() } }
+
+// 人脈（架空の人）。近さ・分野・最後の連絡がばらけるように作る
+export function demoNetwork() {
+  const R = rng(31), now = new Date(), Y = now.getFullYear()
+  const day = n => dayKey(addDays(now, -n))
+  // [名前, 分野, 近さ, 最後の連絡（日前。null は不明）, 所属, 年代, 住んでいる所, 会ったあと, 役割, これから, 知り合った年]
+  const P = [
+    ['パートナー', 'family', 1, 0, '', 'peer', 'near', 'plus', ['confide', 'help'], 'keep', Y - 14],
+    ['母', 'family', 2, 40, '', 'older2', 'far', 'plus', ['confide'], 'keep', null],
+    ['父', 'family', 2, 75, '', 'older2', 'far', 'flat', [], 'grow', null],
+    ['姉', 'family', 2, 120, '', 'older', 'region', 'plus', ['help'], 'keep', null],
+    ['いとこの健太', 'family', 4, 900, '', 'peer', 'far', 'plus', [], 'ease', null],
+    ['高橋さん（高校の親友）', 'school', 1, 20, '地元の市役所', 'peer', 'far', 'plus', ['confide', 'fun'], 'keep', Y - 26],
+    ['中村さん（大学のゼミ）', 'school', 2, 200, '外資コンサル', 'peer', 'near', 'plus', ['advice', 'info'], 'grow', Y - 22],
+    ['小林さん（部活）', 'school', 3, 400, '', 'peer', 'region', 'plus', ['fun'], 'keep', Y - 25],
+    ['加藤さん（大学の寮）', 'school', 4, 1500, '', 'peer', 'abroad', 'plus', ['info'], 'revive', Y - 23],
+    ['吉田さん（中学）', 'school', 5, 2400, '', 'peer', 'far', 'flat', [], 'ease', Y - 29],
+    ['山本さん', 'friend', 2, 25, '', 'peer', 'near', 'plus', ['confide', 'fun'], 'keep', Y - 12],
+    ['松本さん', 'friend', 3, 150, '', 'younger', 'near', 'plus', ['fun'], 'keep', Y - 6],
+    ['井上部長', 'work', 2, 3, '本社 経営企画部', 'older', 'near', 'flat', ['sponsor', 'advice'], 'keep', Y - 5],
+    ['木村さん', 'work', 3, 2, '本社 経営企画部', 'peer', 'near', 'plus', ['peer'], 'keep', Y - 4],
+    ['林さん', 'work', 3, 6, '本社 財務部', 'younger', 'near', 'plus', ['mentee'], 'grow', Y - 3],
+    ['清水さん', 'work', 3, 10, '本社 経理部', 'peer', 'near', 'minus', [], 'ease', Y - 8],
+    ['山崎さん', 'work', 4, 30, '大阪支社', 'older', 'region', 'flat', ['info'], 'keep', Y - 10],
+    ['森さん', 'work', 4, 14, '本社 人事部', 'peer', 'near', 'flat', [], 'keep', Y - 2],
+    ['池田さん', 'work', 4, 60, '本社 IT 部', 'younger2', 'near', 'plus', ['info'], 'grow', Y - 1],
+    ['橋本さん', 'work', 4, 45, '本社 営業部', 'peer', 'near', 'flat', [], 'keep', Y - 7],
+    ['阿部さん', 'work', 4, 90, '名古屋支社', 'older', 'region', 'flat', [], 'keep', Y - 9],
+    ['石川さん', 'work', 5, 120, '本社 法務部', 'peer', 'near', 'flat', [], 'keep', Y - 3],
+    ['前田さん（前職の上司）', 'exwork', 2, 380, '〇〇銀行', 'older2', 'near', 'plus', ['mentor', 'advice'], 'grow', Y - 18],
+    ['藤田さん（前職の同期）', 'exwork', 3, 160, 'スタートアップ CFO', 'peer', 'near', 'plus', ['info', 'connector'], 'keep', Y - 18],
+    ['岡田さん（前職）', 'exwork', 4, 1300, '〇〇銀行', 'older', 'region', 'plus', [], 'revive', Y - 17],
+    ['後藤さん（前職）', 'exwork', 5, null, '', 'peer', '', '', [], 'keep', Y - 16],
+    ['長谷川さん', 'biz', 3, 50, '監査法人', 'older', 'near', 'plus', ['expert', 'info'], 'keep', Y - 6],
+    ['村上さん', 'biz', 4, 210, '地方銀行', 'older', 'far', 'flat', [], 'keep', Y - 4],
+    ['近藤さん', 'biz', 4, 500, 'M&A 仲介', 'peer', 'near', 'flat', ['connector'], 'grow', Y - 5],
+    ['石井さん', 'learn', 3, 35, '中小企業診断士の勉強会', 'younger', 'near', 'plus', ['peer', 'info'], 'grow', Y - 1],
+    ['斎藤さん', 'learn', 4, 70, 'AI 勉強会', 'younger2', 'near', 'plus', ['info'], 'grow', Y],
+    ['坂本さん', 'local', 3, 20, '長女の保育園', 'peer', 'near', 'plus', ['help'], 'keep', Y - 3],
+    ['遠藤さん', 'local', 4, 100, '自治会', 'older2', 'near', 'flat', ['help'], 'keep', Y - 6],
+    ['青木さん', 'hobby', 3, 260, 'フットサル', 'younger', 'near', 'plus', ['fun'], 'revive', Y - 9],
+    ['藤井さん', 'hobby', 4, 1200, '旅の仲間', 'peer', 'abroad', 'plus', ['fun', 'info'], 'revive', Y - 15],
+    ['西村先生', 'pro', 4, 150, 'かかりつけ医', 'older', 'near', 'flat', ['expert'], 'keep', Y - 8],
+    ['福田さん', 'pro', 5, 330, '税理士', 'older2', 'region', 'flat', ['expert'], 'keep', Y - 4],
+  ]
+  const contacts = [], touches = []
+  P.forEach(([name, domain, layer, ago, org, age_band, area, energy, roles, intent, met], i) => {
+    const id = uuid()
+    // 最後の連絡が新しい人は、やりとりの記録から決まるようにし、古い人は「覚えている最後の日」だけを入れる
+    const useTouches = ago != null && ago < 400
+    contacts.push({ id, name, domain, layer, org, field: '', how_met: '', met_year: met, age_band, area, energy, roles, intent, cadence_days: null,
+      last_contact: ago == null || useTouches ? null : day(ago), ended: false, tags: [], note: '', data: {}, position: i + 1, created_at: day(400), updated_at: day(ago ?? 400) })
+    if (useTouches) {
+      const gap = [0, 12, 28, 80, 200, 400][layer]
+      let d = ago
+      while (d < 730) {
+        touches.push({ id: uuid(), contact_id: id, date: day(d), kind: ['meet', 'call', 'message', 'event'][Math.floor(R() * 4)], note: '', created_at: day(d) })
+        d += Math.round(gap * (0.6 + R() * 0.9)) + 1
+      }
+    }
+  })
+  return { ld_contacts: contacts, ld_contact_touches: touches }
+}
 function buildBase() {
   const R = rng(7)
   const now = new Date(), Y = now.getFullYear()
@@ -53,7 +116,10 @@ function buildBase() {
     ev(`${ago(60)}-10-01`, '夫婦で世界一周', 'travel', null, { cost: 600 }),
   ]
   const career = [
-    { id: id(), start_date: `${ago(22)}-04-01`, end_date: `${ago(30)}-03-31`, org: '大手メーカー', role: '営業 → 企画', summary: '法人営業として大手顧客を担当。後半は新規事業の企画。', achievements: '担当エリア売上 前年比120%を3年連続／新規事業の立ち上げ（社内表彰）', learnings: '顧客の課題から逆算する。数字で語る。', skills: ['法人営業', '事業企画', '交渉'], satisfaction: 6 },
+    { id: id(), kind: 'edu', start_date: `${ago(15)}-04-01`, end_date: `${ago(18)}-03-31`, org: '県立高校', role: '普通科', summary: 'サッカー部（2年で退部）。数学が得意', achievements: '', learnings: '', skills: [], satisfaction: null },
+    { id: id(), kind: 'edu', start_date: `${ago(18)}-04-01`, end_date: `${ago(22)}-03-31`, org: '私立大学', role: '経済学部 経営学科', summary: 'ゼミで中小企業の事業承継を研究', achievements: '学園祭の実行委員長／簿記3級', learnings: '', skills: ['会計の基礎'], satisfaction: null },
+    { id: id(), start_date: `${ago(22)}-04-01`, end_date: `${ago(26)}-09-30`, org: '大手メーカー', role: '法人営業部', summary: '法人営業として大手顧客を担当。', achievements: '担当エリア売上 前年比120%を3年連続', learnings: '顧客の課題から逆算する。数字で語る。', skills: ['法人営業', '交渉'], satisfaction: 6 },
+    { id: id(), start_date: `${ago(26)}-10-01`, end_date: `${ago(30)}-03-31`, org: '大手メーカー', role: '経営企画部（新規事業）', summary: '社内公募で異動。新規事業の企画と事業計画づくり。', achievements: '新規事業の立ち上げ（社内表彰）', learnings: '小さく試して、数字で判断する。', skills: ['事業企画'], satisfaction: 7 },
     { id: id(), start_date: `${ago(30)}-04-01`, end_date: `${ago(37)}-03-31`, org: 'コンサルティング会社', role: 'コンサルタント', summary: '業務改革・M&A後の統合（PMI）プロジェクト。', achievements: 'PMI プロジェクトを5件リード／財務デューデリジェンスの支援', learnings: '構造化して考える。最悪のシナリオから備える。', skills: ['財務分析', 'PMI', 'プロジェクト管理', '資料作成'], satisfaction: 7 },
     { id: id(), start_date: `${ago(37)}-04-01`, end_date: null, org: '事業会社（現職）', role: '経営企画マネージャー', summary: '中期経営計画・新規事業投資の評価。', achievements: '中計の策定／新規事業3件の投資判断', learnings: 'チームで成果を出す。任せる勇気。', skills: ['経営企画', 'マネジメント', 'AI活用'], satisfaction: 7 },
   ]
@@ -158,7 +224,9 @@ function buildBase() {
     ld_insurance_policies: demoPolicies(risks),
     ld_value_work: demoValueWork(),
   }
-  return Object.assign(out, buildFinDemo(out))
+  out.ld_loans = [demoLoan(accounts)]
+  Object.assign(out, buildFinDemo(out))
+  return Object.assign(out, buildMoneyExtraDemo(out))
 }
 
 // 家計・資産の月次（架空）。d は既存のデモ（科目・残高に持株会と証券口座の現金を足す）
@@ -199,6 +267,7 @@ export function buildFinDemo(d) {
       if (R() < 0.12) I('Amazon', '買い物', Math.round(rnd(10, 60)) * 100, 'AMAZON.CO.JP', 'gmail')
       if (R() < 0.05) I('DAISO', '消耗品', Math.round(rnd(2, 10)) * 110, '100円ショップ')
       if (R() < 0.08) I('他', '未分類', Math.round(rnd(5, 30)) * 100, '')
+      if (R() < 0.3) I('タバコ', 'タバコ', 600, 'コンビニ')
     }
   }
   // それより前の2年：Excel から取り込んだ月合計の形
@@ -296,7 +365,28 @@ function demoLifelog(R) {
   }
   const memoTexts = ['朝の散歩で頭がすっきり。企画のアイデアが浮かんだ', '長女が自転車に乗れた！', '会議を15分短くするだけで午後が楽になる', '英語のシャドーイング、少しずつ口が回るように', '父と電話。元気そうでよかった', '疲れているときほど早く寝る', '振り返り：今週は家族との時間が少なかった', 'AIで議事録を自動化したら30分浮いた', '長男が初めて「ありがとう」と言った', '読書メモ：第2領域の時間を先に確保する']
   const memos = memoTexts.map((content, i) => ({ id: uuid(), content, created_at: addDays(today, -i * 4 - 1).toISOString() }))
-  return { actions, logs, dailyItems, dailyValues, items, memos }
+  // たばこの本数（LifeLog の tb_smokes。1本＝1行）。直近60日、少しずつ減っている設定
+  const smokes = []
+  for (let d = 60; d >= 0; d--) {
+    const n = Math.max(0, Math.round(6 - (60 - d) / 20 + (R() - 0.5) * 3))
+    for (let i = 0; i < n; i++) { const t = addDays(today, -d); t.setHours(8 + Math.floor(R() * 14), Math.floor(R() * 60)); if (t < new Date()) smokes.push({ id: uuid(), at: t.toISOString() }) }
+  }
+  smokes.sort((x, y) => (x.at < y.at ? -1 : 1))
+  const { columns, items: colItems } = demoBoard(today)
+  return { actions, logs, dailyItems, dailyValues, items: [...items, ...colItems], memos, smokes, columns }
+}
+// LifeLog のタスクボードの列（本棚・名言・欲しいもの・学ぶもの）。ダッシュボードの本棚・言葉・やりたいこと・学びにつながる
+export function demoBoard(today = startOfDay(new Date())) {
+  const C = (title, position) => ({ id: uuid(), title, position })
+  const cols = { todo: C('TODO', 1), books: C('📕本棚', 2), words: C('心構え・名言・', 3), wants: C('欲しいもの', 4), learn: C('🔍学ぶもの・調べるもの・', 5) }
+  const I = (col, content, d) => ({ id: uuid(), content, done: false, done_at: null, created_at: addDays(today, -d).toISOString(), due: null, category_id: null, column_id: cols[col].id })
+  const items = [
+    I('books', 'サピエンス全史 2026/10/3', 60), I('books', '具体と抽象', 20), I('books', 'イシューからはじめよ', 8),
+    I('words', '迷ったら、10年後の自分が誇れるほうを選ぶ', 30), I('words', '小さく始めて、毎日続ける', 12),
+    I('wants', 'ノイズキャンセリングのヘッドホン', 25), I('wants', '電動アシスト自転車', 5),
+    I('learn', 'RAG と検索の仕組み', 15), I('learn', 'TOEIC のパート7の解き方', 9), I('learn', '統計の検定の考え方', 3),
+  ]
+  return { columns: Object.values(cols), items }
 }
 function demoHealth(R) {
   const out = []; const today = startOfDay(new Date())
@@ -308,6 +398,11 @@ function demoHealth(R) {
     out.push({ day, metric: 'resting_hr', value: Math.round(58 + R() * 8), unit: 'bpm', source: 'demo' })
     if (d % 2 === 0) out.push({ day, metric: 'weight_kg', value: Math.round(w * 10) / 10, unit: 'kg', source: 'demo' })
     out.push({ day, metric: 'active_kcal', value: Math.round(250 + R() * 350), unit: 'kcal', source: 'demo' })
+    out.push({ day, metric: 'heart_rate', value: Math.round(72 + R() * 10), unit: 'bpm', source: 'demo' })
+    out.push({ day, metric: 'walking_speed_kmh', value: Math.round((4.5 + R() * 0.8) * 10) / 10, unit: 'km/h', source: 'demo' })
+    // 歩行両脚支持時間は 0〜1 で届く形（表示で % に直るかの確認）
+    out.push({ day, metric: 'double_support_pct', value: Math.round((0.27 + R() * 0.04) * 1000) / 1000, unit: '%', source: 'demo' })
+    if (d % 2 === 0) out.push({ day, metric: 'body_fat_pct', value: Math.round((26 + R()) * 10) / 10, unit: '%', source: 'demo' })
     // 食事（あすけん がヘルスケアに書き込んだ形）。つけ忘れの日もある
     if (d <= 90 && R() > 0.15) {
       const p = 60 + R() * 35, f = 50 + R() * 35, c = 220 + R() * 110
@@ -533,7 +628,9 @@ function demoWorld() {
     w(8, 'learn', '（例）生成 AI 活用セミナー（オンライン）', { start_time: '19:00', end_time: '20:30', location: 'オンライン', importance: 1 }),
     w(25, 'learn', '（例）宇宙ビジネス展示会', { end_date: k(27), location: '東京ビッグサイト', summary: '衛星データ・ロケットの展示' }),
     w(18, 'people', '友人Aの誕生日', { start_date: `1985-${k(18).slice(5)}`, recur: 'yearly', source: 'manual', external_key: null }),
-    w(33, 'people', 'いとこの結婚式', { start_time: '11:00', location: '横浜', source: 'manual', external_key: null, importance: 3 }),
+    w(33, 'people', 'いとこの結婚式', { start_time: '11:00', location: '横浜', source: 'manual', external_key: null, importance: 3, countdown: true }),
+    w(-20, 'mine', '給料日', { start_date: `${k(0).slice(0, 7)}-25`, recur: 'monthly', source: 'manual', external_key: null, countdown: true }),
+    w(-20, 'mine', '家計の締め・月次の振り返り', { start_date: `${k(0).slice(0, 7)}-01`, recur: 'monthly_end', source: 'manual', external_key: null, countdown: true }),
   ]
 }
 
@@ -548,6 +645,104 @@ function demoPolicies(risks) {
     { ...base, id: uuid(), name: '自動車保険', insurer: 'サンプル損保', type: 'auto', extra_types: ['accident'], insured: '本人・家族', beneficiary: '本人', death_benefit: 3000, disability_benefit: 3000, hospital_daily: null, damage_benefit: 180, liability_benefit: null, other_benefits: '対人・対物は無制限。人身傷害3,000万円（死亡・後遺障害）・車両保険180万円', premium: 62000, premium_freq: 'yearly', paid_until: null, coverage_end: `${new Date().getFullYear() + 1}-06-30`, surrender_value: null, risk_ids: rid(/事故・賠償/) },
     { ...base, id: uuid(), name: '個人年金保険（10年確定）', insurer: 'サンプル生命', type: 'pension', insured: '本人', beneficiary: '本人', death_benefit: null, hospital_daily: null, pension_yearly: 60, pension_start_age: 65, pension_years: 10, other_benefits: '受け取り前に亡くなったときは払込保険料相当額', premium: 15000, premium_freq: 'monthly', paid_until: '2046-03-31', coverage_end: null, surrender_value: 280, risk_ids: rid(/老後|長生き/) },
   ]
+}
+
+// スマホ（ログ分析）のサンプル：アプリの開閉の記録（日 × アプリに集計したもの）・スクリーンタイムの週の値・モバイル通信量。すべて架空の値
+// 週の値は日曜はじまり。いちばん最近の週はまだ入れていない設定（お知らせと、開閉の記録で補う表示を見られるように）
+export function buildPhoneDemo() {
+  const R = rng(31), today = startOfDay(new Date())
+  const APPS = [['YouTube', 42, 9], ['X', 28, 22], ['Instagram', 22, 14], ['LINE', 18, 30], ['TikTok', 12, 5]]
+  const phoneDaily = []
+  for (let d = 120; d >= 0; d--) {
+    const day = addDays(today, -d), wd = day.getDay(), weekend = wd === 0 || wd === 6
+    const busy = d < 21 ? 1.25 : 1 // 直近3週間は忙しく、夜にスマホを見る時間が増えた設定
+    const part = d === 0 ? 0.6 : 1  // 今日はまだ途中
+    for (const [app, base, opens] of APPS) {
+      const m = base * (weekend ? 1.5 : 1) * busy * part * (0.6 + R() * 0.8)
+      if (m < 2) continue
+      phoneDaily.push({ day: dayKey(day), app, minutes: Math.round(m * 10) / 10, opens: Math.max(1, Math.round(opens * part * (0.6 + R() * 0.8))) })
+    }
+  }
+  // 最近受け取った記録（新しい順）
+  const phoneEvents = []
+  let t = new Date(); t.setMinutes(t.getMinutes() - 7)
+  for (const [app, len, gap] of [['LINE', 2, 25], ['X', 6, 40], ['YouTube', 18, 70], ['Instagram', 4, 15], ['LINE', 1, 30], ['X', 5, 0]]) {
+    phoneEvents.push({ app, event: 'close', at: t.toISOString() })
+    t = new Date(t.getTime() - len * 6e4); phoneEvents.push({ app, event: 'open', at: t.toISOString() })
+    t = new Date(t.getTime() - gap * 6e4)
+  }
+  // スクリーンタイムの週の値（手入力の形）
+  const sun = addDays(today, -today.getDay())
+  const ld_screen_time_weeks = []
+  for (let i = 17; i >= 2; i--) {
+    const ws = addDays(sun, -7 * i), busy = i <= 4 ? 1.2 : 1
+    const daily = (250 + R() * 70) * busy
+    const apps = [['YouTube', 0.2], ['X', 0.14], ['Safari', 0.12], ['Instagram', 0.1], ['LINE', 0.09]].map(([name, r]) => ({ name, min: Math.round(daily * 7 * r * (0.85 + R() * 0.3)) }))
+    ld_screen_time_weeks.push({ id: uuid(), week_start: dayKey(ws), total_min: Math.round(daily * 7), apps, pickups: Math.round(85 + R() * 30), notifications: Math.round(70 + R() * 50), memo: i === 3 ? '出張の週。移動中に動画を見すぎた' : '' })
+  }
+  // モバイル通信量（月の値）。20GB の架空のプラン、旅行の月は多め
+  const ld_mobile_data_months = []
+  for (let i = 13; i >= 1; i--) {
+    const m = new Date(today.getFullYear(), today.getMonth() - i, 1)
+    const trip = m.getMonth() === 7 ? 1.8 : 1
+    ld_mobile_data_months.push({ id: uuid(), month: dayKey(m), used_gb: Math.round((6 + R() * 6) * trip * 10) / 10, cap_gb: 20, memo: trip > 1 ? '夏の旅行でテザリング' : '' })
+  }
+  return { phoneDaily, phoneEvents, ld_screen_time_weeks, ld_mobile_data_months }
+}
+
+// 日記（架空の居場所とメモ）。場所は直近5年分、その前の2年は「写真だけ」の日がまばらにある。旅の記録の日は、その旅の場所にする
+export function buildDiaryDemo(d = {}) {
+  const R = rng(1201), pick = a => a[Math.floor(R() * a.length)]
+  const today = startOfDay(new Date()), Y = today.getFullYear(), todayK = dayKey(today)
+  const HOME = '東京都杉並区', WORK = '東京都港区'
+  const NEAR = ['東京都新宿区', '東京都渋谷区', '東京都世田谷区', '東京都武蔵野市', '東京都中野区', '東京都練馬区', '東京都三鷹市', '神奈川県川崎市中原区']
+  const FAR = [['神奈川県鎌倉市', 48], ['埼玉県秩父市', 62], ['千葉県木更津市', 50], ['山梨県南都留郡富士河口湖町', 85], ['栃木県日光市', 118], ['静岡県熱海市', 92]]
+  const PREF = { 14: '神奈川県', 27: '大阪府', 47: '沖縄県' }
+  const tripDays = new Map()
+  for (const t of d.ld_trips || []) {
+    if (t.status !== 'done' || !t.start_date) continue
+    for (let x = new Date(t.start_date + 'T00:00'), i = 0; dayKey(x) <= (t.end_date || t.start_date) && i < 30; x = addDays(x, 1), i++) {
+      const p = t.places?.[Math.min(i, (t.places?.length || 1) - 1)]
+      if (p) tripDays.set(dayKey(x), `${PREF[Number(p.pref)] || ''}${p.name}`)
+    }
+  }
+  // 海外（架空）：4年前の秋にパリ
+  const paris = new Date(Y - 4, 9, 12)
+  for (let i = 0; i < 5; i++) tripDays.set(dayKey(addDays(paris, i)), 'フランス・Paris（Ile-de-France）')
+  const rows = []
+  for (let x = new Date(Y - 6, 0, 1); dayKey(x) <= todayK; x = addDays(x, 1)) {
+    const k = dayKey(x), y = x.getFullYear(), wd = x.getDay(), r = R()
+    if (y < Y - 4) { if (r < 0.12) rows.push({ date: k, photos: 1 + Math.floor(R() * 8), source: '写真のみ（位置情報なし）' }); continue }
+    const src = y >= Y - 2 ? 'タイムライン＋写真' : '写真の位置情報'
+    const trip = tripDays.get(k)
+    if (trip) { rows.push({ date: k, place: trip, route: trip, far_km: trip.startsWith('フランス') ? 9700 : 60 + Math.round(R() * 900), far_place: trip, transport: trip.startsWith('フランス') ? '飛行機・電車・徒歩' : '電車・徒歩', photos: 20 + Math.floor(R() * 80), source: src }); continue }
+    if (r < 0.1) continue // 記録のない日
+    if (wd >= 1 && wd <= 5 && r < 0.78) rows.push({ date: k, place: WORK, route: `${HOME} → ${WORK}`, home_work: '自宅・職場', far_km: 11, transport: '電車・徒歩', photos: Math.floor(R() * 3), source: src })
+    else if (wd >= 1 && wd <= 5) rows.push({ date: k, place: HOME, route: HOME, home_work: '自宅', far_km: Math.round(R() * 2), transport: '徒歩', photos: Math.floor(R() * 2), source: src })
+    else if (r < 0.2) { const [p, km] = pick(FAR); rows.push({ date: k, place: p, route: `${HOME} → ${p}`, far_km: km, far_place: p, transport: pick(['車', '電車・徒歩']), photos: 10 + Math.floor(R() * 50), source: src }) }
+    else { const p = pick(NEAR); rows.push({ date: k, place: p, route: `${HOME} → ${p}`, home_work: '自宅', far_km: 3 + Math.round(R() * 15), transport: pick(['徒歩', '電車・徒歩', '自転車']), photos: 2 + Math.floor(R() * 20), source: src }) }
+  }
+  const MEMOS = [
+    '長女の運動会。リレーで2人抜いて、本人より自分が泣きそうだった', '在宅勤務。昼休みに近所の公園を一周。銀杏が黄色い',
+    '久しぶりに大学の友人と飲む。転職の話を聞いて刺激を受けた', '朝から雨。家で読書。読みかけの本を最後まで読んだ',
+    '新しいプロジェクトのキックオフ。緊張したけど、なんとか話せた', '家族で鎌倉。大仏の中に入れると知って長男が大喜び',
+    '健康診断。体重が去年より2kg減っていた。ランニングの成果？', '初めて10km走れた。ペースは遅いけど、完走できたのがうれしい',
+    'パートナーと二人で映画。久しぶりにゆっくり話せた', '仕事でミス。上司に相談して、なんとか収まった。次は確認を2回',
+    '大掃除。押し入れから昔の写真が出てきて、手が止まる', '資格試験の申し込みをした。あと3か月、毎朝30分',
+    '父と電話。声が元気でほっとした', '長男が自転車の補助輪なしで乗れた', '一日中、子どもと公園。夕焼けがきれいだった',
+    '同期の送別会。また一緒に働けたらいいね、と話した',
+  ]
+  const memoOn = (k, text) => { const i = rows.findIndex(r => r.date === k); if (i >= 0) rows[i].memo = text; else rows.push({ date: k, memo: text }) }
+  MEMOS.forEach((m, i) => { const k = dayKey(addDays(today, -(9 + i * 53 + Math.floor(R() * 20)))); memoOn(k, m) })
+  // 「過去の今日」に出るように、今日と同じ月日にもいくつか
+  const md = todayK.slice(5)
+  if (md !== '02-29') {
+    memoOn(`${Y - 1}-${md}`, '朝いちばんに散歩。去年の今ごろは何をしていたかな、と思った')
+    memoOn(`${Y - 2}-${md}`, '子どもたちと初めてのプラネタリウム。長女は最後まで起きていた')
+    memoOn(`${Y - 4}-${md}`, '新しいチームに異動して1か月。少しずつ慣れてきた')
+  }
+  memoOn(dayKey(addDays(today, -1)), '仕事のあと、久しぶりにジムへ。体が重い')
+  return rows.sort((a, b) => a.date.localeCompare(b.date))
 }
 
 // 価値観ワーク（架空）。夢・目標 → 価値観ワークの見本。デモのビジョン・価値観（家族・誠実・好奇心・健康・貢献）とそろえてある
@@ -606,4 +801,55 @@ function demoValueWork() {
       { be: '学び続けて、人の挑戦を面白がれる人', do: '自分の経験と知恵で、関わる人の挑戦を後押しする', base: '10年後の自分が誇れるほう' }),
     row('mission_v', `${Y - 1}-12-30`, '家族を大切にし、仕事で成果を出し、健康でいる。', {}, { created_at: `${Y - 1}-12-30T03:00:00.000Z` }),
   ]
+}
+
+// 住宅ローン（架空）：7年前に 3,500万円・35年・変動。最近の利上げで金利が上がっている
+export function demoLoan(accounts = []) {
+  const Y = new Date().getFullYear()
+  const acc = accounts.find(a => a.kind === 'loan')
+  return {
+    id: uuid(), name: '住宅ローン（変動）', bank: '〇〇ネット銀行', principal: 35000000, start_date: `${Y - 7}-03-25`, first_payment: `${Y - 7}-04-27`, months: 420, rule: '5y125',
+    rates: [{ from: `${Y - 7}-04`, rate: 0.475 }, { from: `${Y - 1}-01`, rate: 0.725 }, { from: `${Y - 1}-07`, rate: 0.975 }, { from: `${Y}-07`, rate: 1.225 }],
+    payments: [], actuals: [], prepays: [], scenarios: [{ id: uuid(), name: '1年で2%まで上がり、その後1.5%に', steps: [{ ym: `${Y + 1}-04`, rate: 1.6 }, { ym: `${Y + 1}-10`, rate: 2.0 }, { ym: `${Y + 3}-04`, rate: 1.75 }, { ym: `${Y + 3}-10`, rate: 1.5 }] }],
+    scenario_id: 'flat', account_id: acc?.id || null, note: '', archived: false,
+  }
+}
+
+// 持株会の月次と、資産の区分ごとの評価額・元本（架空）。d は既存のデモ（科目・残高・資産の月次）
+export function buildMoneyExtraDemo(d) {
+  const R = rng(23), id = () => uuid()
+  const now = new Date()
+  const ymOf = (y, m) => `${y}-${String(m).padStart(2, '0')}-01`
+  // 持株会：3年分。毎月1万円・賞与月（6・12月）に2万円、奨励金10%、配当は3・9月に1株45円（税20.315%を引いて再投資）
+  const espp = []
+  let shares = 400, cost = 92, price = 2300, avgCostSum = 400 * 2300
+  for (let i = 35; i >= 0; i--) {
+    const dt = new Date(now.getFullYear(), now.getMonth() - i, 1), y = dt.getFullYear(), m = dt.getMonth() + 1
+    price = Math.round(price * (1 + (R() - 0.46) * 0.06))
+    const contrib = 1, bonus = m === 6 || m === 12 ? 2 : 0, incentive = Math.round((contrib + bonus) * 0.1 * 100) / 100
+    let divGross = 0, divTax = 0
+    if (m === 3 || m === 9) { divGross = Math.round(shares * 45 / 100) / 100; divTax = Math.round(divGross * 0.20315 * 100) / 100 }
+    const invest = contrib + bonus + incentive + (divGross - divTax)
+    const bought = Math.round(invest * 10000 / price * 1000) / 1000
+    shares = Math.round((shares + bought) * 1000) / 1000; cost += contrib + bonus; avgCostSum += invest * 10000
+    espp.push({ id: id(), ym: ymOf(y, m), contrib, bonus: bonus || null, incentive, shares_bought: bought, shares_total: shares, avg_cost: Math.round(avgCostSum / shares), price, value: Math.round(shares * price / 100) / 100, div_gross: divGross || null, div_tax: divTax || null, div_reinvest: divGross ? Math.round((divGross - divTax) * 100) / 100 : null, note: '', source: 'manual' })
+  }
+  // 区分ごとの評価額（残高の記録から）と元本
+  const acc = d.ld_accounts || [], bal = d.ld_balances || []
+  const groupOf = a => (/持株/.test(a.name) ? 'espp' : a.kind === 'pension' ? 'dc' : a.kind === 'invest' || /MRF|証券口座/.test(a.name) ? 'invest' : a.kind === 'cash' ? 'cash' : null)
+  const byYm = {}
+  for (const b of bal) { const a = acc.find(x => x.id === b.account_id); const g = a && groupOf(a); if (!g) continue; const k = b.as_of.slice(0, 7); ((byYm[k] ||= {})[g] = (byYm[k][g] || 0) + Number(b.amount)) }
+  const yms = Object.keys(byYm).sort()
+  const book = []
+  const costNow = { invest: (byYm[yms[0]]?.invest || 0) * 0.78, dc: (byYm[yms[0]]?.dc || 0) * 0.86 }
+  const monthly = { invest: 10, dc: 2.3 }
+  yms.forEach((k, i) => {
+    const v = byYm[k]
+    for (const g of ['invest', 'dc']) { if (i) costNow[g] += monthly[g]; book.push({ id: id(), ym: `${k}-01`, bucket: g, value: Math.round(v[g] * 10) / 10, cost: Math.round(costNow[g] * 10) / 10, flow: i ? monthly[g] : null, income: g === 'invest' ? Math.round((0.3 + R() * 0.3) * 100) / 100 : null, note: '', source: 'manual' }) }
+    const e = espp.find(r => r.ym.slice(0, 7) === k)
+    const ec = espp.filter(r => r.ym.slice(0, 7) <= k).reduce((x, r) => x + Number(r.contrib || 0) + Number(r.bonus || 0), 92)
+    if (e) book.push({ id: id(), ym: `${k}-01`, bucket: 'espp', value: e.value, cost: Math.round(ec * 10) / 10, flow: Number(e.contrib || 0) + Number(e.bonus || 0), income: e.div_gross, note: '', source: 'manual' })
+    book.push({ id: id(), ym: `${k}-01`, bucket: 'cash', value: Math.round(v.cash * 10) / 10, cost: Math.round(v.cash * 10) / 10, flow: null, income: null, note: '', source: 'manual' })
+  })
+  return { ld_espp_months: espp, ld_asset_book: book }
 }

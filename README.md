@@ -21,14 +21,16 @@
 | ホーム | 今日の言葉・今日の心得・人生の現在地・デジタルツイン（6面）・カウントダウン・今週の自分・お金の見通し・気をつけたいこと・目標・やりたいこと |
 | 未来年表 | 自分と家族の年齢・学年・出来事・職歴・旅・年間収支・年末資産を年ごとに（過去の年も：なし〜生まれてから。過去の年末資産は記録した残高）／カウントダウンと準備リスト／人生カレンダー・残り時間 |
 | 振り返り・棚卸 | 振り返り年表（出来事・職歴・旅・LifeLog の月次）／旅の記録（世界地図・都道府県マップ・一覧。時期・誰と・感想・コメント・写真リンク）／人生曲線（職歴とスキルの棚卸は「キャリア」へ移した） |
-| 世の中の予定 | 政治・地政学／AI 業界の発表（MS・Google・AWS・NVIDIA・中国勢など）／AI・IT・宇宙を学べるイベント／友人・親族（手入力と家族の誕生日）。月ごとの一覧、重要度・見込み、各予定に「Google カレンダーに追加」。毎朝4時に自動更新 |
+| 日記 | 日記マトリックス（タテ＝1/1〜12/31、ヨコ＝年。今日の行から開き、月は見えそうになったら描く）／過去の今日（同じ月日を年ごとに）／マスを押すとその日の場所の詳しい記録・旅・出来事・LifeLog のメモと、自分のメモ／写真の位置情報・Google タイムラインから作った「日別の居場所」の表（.xlsx / .csv）の取り込み |
+| 世の中の予定 | 政治・地政学／AI 業界の発表（MS・Google・AWS・NVIDIA・中国勢など）／AI・IT・宇宙を学べるイベント／友人・親族（手入力・家族の誕生日・Outlook や Google の連絡先・カレンダーのファイル（CSV・vCard・.ics）から誕生日の取り込み）。一覧・カレンダー・カテゴリー・カウントダウン（⏳をつけた予定・重要度3・毎月のルーティン。ホームにも）、重要度・見込み、各予定に「Google カレンダーに追加」。毎朝4時に自動更新 |
 | 夢・目標 | ビジョン・価値観／ライフバランス（人生の輪）／目標（人生〜今期）／やりたいことリスト |
 | 本・心得・名言 | 読書記録（Google Books 検索）／自分の心得／名言集 |
 | 学び | 学習ロードマップ（年月 × テーマ：予定・受験・本・結果・メモ、重要の黄色、方針メモ）／LifeLog の毎日の記録（日付 × 項目をテーマごとに、週末の色分け）と月の実績（日数・時間 vs 月の目標）／Studyplus の勉強時間（年別・月別・教材別、直近の記録。教材をテーマにつないで月の実績に合算）／スコアの推移・資格の一覧／Excel（月次シート）・CSV・貼り付け・Studyplus の CSV からの取り込み |
 | キャリア | まとめ（キャリアの軸・進め方・質問票の結果・ジョブ・カード風のまとめ）／経歴（職歴・ライフライン・資格・棚卸の問い）／スキル（保有スキル・ポータブルスキル・社会人基礎力・人生100年時代の3つの視点、不足を学びのロードマップへ）／自分を知る（人生と働く目的・アイデンティティ・キャリア構成インタビュー・Will/Can/Must・キャリア・アンカー・興味のタイプ RIASEC・価値観カード）／適応力（キャリア・アダプタビリティ・見えない資産・偶然を活かす力）／キャリア資産（社内／社外 × ワーク／ライフ）／在りたい姿・計画（3〜5年後・変えたいこと・What/Why/How の行動計画を目標や年表へ）／セカンドキャリア（案ごとの段階と手取り → お金の前提で試算・案の比較・役割のバランス・必要なスキルとの差・移る準備 4S・節目を年表へ）。質問はどれも出典の考え方を参考にした独自の言い回し |
+| 人脈 | まとめ（つながりの地図＝近さの層 × 分野の扇・点の色は最後の連絡からの間隔、偏りと手入れの気づき、いま連絡したい人、誕生日が近い人）／一覧（分野・近さ・状態で絞り込み、「連絡した」、名前を並べてまとめて追加、家族・取り込んだ誕生日から下書き）／疎遠度（近さ × 最後の連絡からの間隔の表、目安の間隔を過ぎた人、3年以上の休眠したつながり）／偏り（分野・仕事と暮らし・社内と社外・ダンバーの層・3つのネットワーク・年代・住んでいる所・会ったあとの気持ち・関係の役割・知り合った年）／やりとり（月ごとの回数・誰といつ・記録の一覧）／棚卸の問い。考え方はダンバーの層・弱いつながり・休眠したつながり・3つのネットワーク・変身資産・人脈ネットワークシート・個人向け CRM の連絡の間隔を参考にした独自の言い回し |
 | お金・CF | バランスシート／キャッシュフロー（教育費・出来事の費用込み）／モンテカルロ（1,000通り）＋what-if／前提の編集／家計（分類 × 年・月）／毎日の支出（1日の目標・日残・月残）／資産の計画と実績（NISA・一般・現金・DC・持株会）／取り込み（Excel・MoneyForward ME・SBI証券・Gmail） |
 | リスク・DD | ライフDD（自動所見と総合評価）／リスク台帳（ヒートマップ）／ストレステスト |
-| ログ分析 | LifeLog の時間・習慣・タスク・メモ、ヘルスケアの推移 |
+| ログ分析 | LifeLog の時間・習慣・タスク・メモ、ヘルスケアの推移／スマホ（スクリーンタイムの週の推移・アプリ別の時間・時間の使い方と並べる・モバイル通信量の月ごとの推移と契約容量の線） |
 | 設定 | プロフィール・家族・LifeLog 連携（アクションの分類）・ヘルスケア連携・JSON 書き出し |
 
 アイデアの一覧と今後の候補は [docs/IDEAS.md](docs/IDEAS.md)。
@@ -40,13 +42,16 @@
 - 学び：`ld_learn_subjects`（テーマ＝ロードマップの列。keywords で LifeLog の項目を自動で対応づけ、月の目標日数・時間）、`ld_learn_entries`（年月 × テーマのマス。month は月初、受験は score・passed）、`ld_learn_memos`（期間の方針メモ）。LifeLog の項目との対応づけの上書きは `ld_profile.settings.learnMap`
 - Studyplus：`ld_studyplus_records`（1行＝1回の記録。主キー user_id + record_id、date・start_time は日本時間、duration_sec は秒）と、ビュー `ld_studyplus_daily`（日別 × 教材の集計。security_invoker なので RLS はそのまま）。学び → 取り込み で studyplus_records_all.csv を選ぶと、ログイン中のユーザーで upsert（同じ record_id は上書き）。教材とテーマの対応づけは keywords と `learnMap` の `s:教材コード`。CSV のコメントは個人的な内容を含むので、リポジトリには置かない
 - キャリア：`ld_career_items`（kind で種類を分け、中身は data。sheet＝ワークシートの答え（title がシート名）、check＝質問票の回答（data.day・answers・scores。同じ日に答え直すと上書き）、asset＝キャリア資産、action＝行動計画、change＝変えたいこと、scenario＝セカンドキャリアの案）。職歴 `ld_career`・スキル `ld_skills`・Will/Can/Must と棚卸の問い（`ld_profile.settings` の `wcm`・`reflect`）は、これまでの場所のまま
+- 人脈：`ld_contacts`（1人＝1行。domain どこでのつながり・layer 近さ（ダンバーの層 1〜5）・cadence_days 連絡したい間隔（空は層の目安：2週間・1か月・3か月・1年・2年）・last_contact 覚えている最後の連絡・roles 関係の役割・intent これから・age_band・area・energy・ended、data.person_id は家族、data.world_key は取り込んだ誕生日とつなぐ）、`ld_contact_touches`（やりとり。1行＝1人と1回。人を消すと一緒に消える）。最後の連絡は last_contact とやりとりのいちばん新しい日の新しいほう、疎遠度は経過日数 ÷ 目安の間隔で画面が計算する（3年以上は休眠）。棚卸の問いの答えは `ld_profile.settings.network.answers`。migration は 2026-12-06 に適用済み
 - ヘルスケア：`health_metrics_daily`（1日×指標で1行）、`health_ingest_tokens`（取り込みキーのハッシュ）
+- スマホ：`ld_phone_app_events`（アプリを開いた・閉じた時刻。1行＝1回。Edge Function `phone-ingest` が書く）と、関数 `ld_phone_usage(p_days)`（開いてから閉じるまでを日 × アプリの使用時間に集計。security invoker なので RLS はそのまま）、`ld_screen_time_weeks`（スクリーンタイムの週の値の手入力。total_min は週の合計・分、apps はよく使ったアプリの週の合計）、`ld_mobile_data_months`（モバイル通信量の月1回の手入力。month は月初、cap_gb は契約の容量、空は無制限・段階制）。目標・プランのメモ・料金が変わる境目は `ld_profile.settings.phone`
 - どのテーブルも RLS で「自分の行だけ」。スキーマは [supabase/migrations](supabase/migrations) に写しあり
 - 金額の単位は**万円**
 - 家計：`ld_fin_categories`（分類。番号 0001 など）、`ld_fin_transactions`（明細。**円**で支出はマイナス。`external_id` で取り込みの重複を防ぐ。`item` は毎日の支出の項目）、`ld_fin_settings`（1日の目標・項目・自動分類ルール・科目の対応など。1人1行）
 - 資産の月次：`ld_asset_months`（計画・拠出・分配金など。**万円**。月末の残高は `ld_balances` に記録し、`ld_fin_settings.bucket_map` で科目を NISA・一般・現金・DC・持株会に対応づける）
 - Gmail 取り込み：`ld_fin_ingest_tokens`（キーのハッシュ）
-- 世の中の予定：`ld_world_events`（category は politics・ai・learn・people。時刻は日本時間。source=auto は自動更新で external_key で重複を防ぐ、manual は手入力・手で直したもの。hidden は非表示。recur=yearly は毎年）、`ld_world_ingest_tokens`（自動更新のキーのハッシュ）。自動更新の仕組みとルーティンの指示は [docs/world-events.md](docs/world-events.md)。Edge Function `world-ingest` は 2026-11-29 にデプロイ済み（JWT 検証はオフ）
+- 日記：`ld_diary_days`（1日1行、unique(user_id, date)）。place・route・home_work・far_km・far_place・transport・photos・spread_km・source は「日別の居場所」の表から取り込み（日記 → 場所を取り込む。ファイルはブラウザの中で読むだけ）、memo は自分のメモ。取り込みは場所の列だけを upsert するので、取り込み直してもメモは残る。元の表（locations*.xlsx）は個人的な場所を含むので、リポジトリには置かない
+- 世の中の予定：`ld_world_events`（category は politics・ai・learn・people・mine（自分の予定・ルーティン）。recur は yearly・monthly・monthly_end、countdown はカウントダウンに出す印。時刻は日本時間。source=auto は自動更新で external_key で重複を防ぐ、manual は手入力・手で直したもの。hidden は非表示。recur=yearly は毎年。取り込んだ誕生日は external_key が bday:名前 で、生まれた年がわからないものは 1604 年として年齢を出さない）、`ld_world_ingest_tokens`（自動更新のキーのハッシュ）。自動更新の仕組みとルーティンの指示は [docs/world-events.md](docs/world-events.md)。Edge Function `world-ingest` は 2026-11-29 にデプロイ済み（JWT 検証はオフ）
 - 誕生日が1900年より前・1年より先（2121年のような打ち間違い）のときは画面に⚠を出し、その人を年齢・学年・教育費の計算から外す。出産予定日は1年先まで入れられる
 
 ## iPhone ヘルスケア連携
@@ -66,6 +71,19 @@
    食事の指標は `diet_kcal`・`protein_g`・`fat_g`・`carbs_g`・`fiber_g`（ログ分析 → ヘルスケア の「食事」に PFC バランスと推移）
 6. 値が 0 の日は「記録なし」として扱う（測っていない日・食事をつけていない日。エクササイズの0分だけは0として数える）。
    受け口の `UNITS` にない指標は単位が空で保存されるが、画面の単位は `src/pages/log.js` の `METRICS` を使う
+
+## iPhone のスクリーンタイム・通信量（ログ分析 → スマホ）
+
+1. iOS ではスクリーンタイムも通信量も自動では読めないので、週1回のスクリーンタイムの数字と月1回の通信量は画面から手入力する（スクリーンタイムの週の値があれば、開閉の記録より優先して見せる）
+2. 主なアプリの開閉は、ショートカットの個人用オートメーション（アプリ → 開いている／閉じている → すぐに実行）で
+   `POST https://aowozgaddvxfrmxvhdms.supabase.co/functions/v1/phone-ingest`（ヘッダ `x-ingest-token` はヘルスケア連携と同じキー）に送る。本文の例：`{"text":"YouTube 開いた"}`。
+   アプリ名が「テスト」のものは保存せず、受け取れたことだけを返す。作り方は [docs/iphone-screen-time.md](docs/iphone-screen-time.md)（実機ではまだ確かめていない）
+3. Edge Function `phone-ingest` は JWT 検証をオフでデプロイする：
+   ```
+   supabase functions deploy phone-ingest --no-verify-jwt
+   ```
+4. 開いてから、同じアプリが閉じるか、ほかのアプリを開くまでを1回として数える。閉じたが届かない回は30分、届いた回も3時間で打ち切る。主なアプリだけの近い値
+5. お知らせ：スクリーンタイムが先週の分まで入っていない（`screentime`）、先月の通信量がまだ（`mobiledata`）
 
 ## 家計・資産の取り込み
 
