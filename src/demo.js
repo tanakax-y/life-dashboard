@@ -4,7 +4,70 @@ import { defaultPlan } from './sim.js'
 import { defaultCategoryRows, DEFAULT_ITEMS, genPlan } from './fin.js'
 import { CHECKS, scoreCheck } from './career.js'
 
-export function buildDemo() { const base = buildBase(); return { ...base, ...demoLearn(base), ld_career_items: demoCareer(base), ...buildPhoneDemo() } }
+export function buildDemo() { const base = buildBase(); return { ...base, ...demoLearn(base), ld_career_items: demoCareer(base), ...buildPhoneDemo(), ...demoNetwork() } }
+
+// 人脈（架空の人）。近さ・分野・最後の連絡がばらけるように作る
+export function demoNetwork() {
+  const R = rng(31), now = new Date(), Y = now.getFullYear()
+  const day = n => dayKey(addDays(now, -n))
+  // [名前, 分野, 近さ, 最後の連絡（日前。null は不明）, 所属, 年代, 住んでいる所, 会ったあと, 役割, これから, 知り合った年]
+  const P = [
+    ['パートナー', 'family', 1, 0, '', 'peer', 'near', 'plus', ['confide', 'help'], 'keep', Y - 14],
+    ['母', 'family', 2, 40, '', 'older2', 'far', 'plus', ['confide'], 'keep', null],
+    ['父', 'family', 2, 75, '', 'older2', 'far', 'flat', [], 'grow', null],
+    ['姉', 'family', 2, 120, '', 'older', 'region', 'plus', ['help'], 'keep', null],
+    ['いとこの健太', 'family', 4, 900, '', 'peer', 'far', 'plus', [], 'ease', null],
+    ['高橋さん（高校の親友）', 'school', 1, 20, '地元の市役所', 'peer', 'far', 'plus', ['confide', 'fun'], 'keep', Y - 26],
+    ['中村さん（大学のゼミ）', 'school', 2, 200, '外資コンサル', 'peer', 'near', 'plus', ['advice', 'info'], 'grow', Y - 22],
+    ['小林さん（部活）', 'school', 3, 400, '', 'peer', 'region', 'plus', ['fun'], 'keep', Y - 25],
+    ['加藤さん（大学の寮）', 'school', 4, 1500, '', 'peer', 'abroad', 'plus', ['info'], 'revive', Y - 23],
+    ['吉田さん（中学）', 'school', 5, 2400, '', 'peer', 'far', 'flat', [], 'ease', Y - 29],
+    ['山本さん', 'friend', 2, 25, '', 'peer', 'near', 'plus', ['confide', 'fun'], 'keep', Y - 12],
+    ['松本さん', 'friend', 3, 150, '', 'younger', 'near', 'plus', ['fun'], 'keep', Y - 6],
+    ['井上部長', 'work', 2, 3, '本社 経営企画部', 'older', 'near', 'flat', ['sponsor', 'advice'], 'keep', Y - 5],
+    ['木村さん', 'work', 3, 2, '本社 経営企画部', 'peer', 'near', 'plus', ['peer'], 'keep', Y - 4],
+    ['林さん', 'work', 3, 6, '本社 財務部', 'younger', 'near', 'plus', ['mentee'], 'grow', Y - 3],
+    ['清水さん', 'work', 3, 10, '本社 経理部', 'peer', 'near', 'minus', [], 'ease', Y - 8],
+    ['山崎さん', 'work', 4, 30, '大阪支社', 'older', 'region', 'flat', ['info'], 'keep', Y - 10],
+    ['森さん', 'work', 4, 14, '本社 人事部', 'peer', 'near', 'flat', [], 'keep', Y - 2],
+    ['池田さん', 'work', 4, 60, '本社 IT 部', 'younger2', 'near', 'plus', ['info'], 'grow', Y - 1],
+    ['橋本さん', 'work', 4, 45, '本社 営業部', 'peer', 'near', 'flat', [], 'keep', Y - 7],
+    ['阿部さん', 'work', 4, 90, '名古屋支社', 'older', 'region', 'flat', [], 'keep', Y - 9],
+    ['石川さん', 'work', 5, 120, '本社 法務部', 'peer', 'near', 'flat', [], 'keep', Y - 3],
+    ['前田さん（前職の上司）', 'exwork', 2, 380, '〇〇銀行', 'older2', 'near', 'plus', ['mentor', 'advice'], 'grow', Y - 18],
+    ['藤田さん（前職の同期）', 'exwork', 3, 160, 'スタートアップ CFO', 'peer', 'near', 'plus', ['info', 'connector'], 'keep', Y - 18],
+    ['岡田さん（前職）', 'exwork', 4, 1300, '〇〇銀行', 'older', 'region', 'plus', [], 'revive', Y - 17],
+    ['後藤さん（前職）', 'exwork', 5, null, '', 'peer', '', '', [], 'keep', Y - 16],
+    ['長谷川さん', 'biz', 3, 50, '監査法人', 'older', 'near', 'plus', ['expert', 'info'], 'keep', Y - 6],
+    ['村上さん', 'biz', 4, 210, '地方銀行', 'older', 'far', 'flat', [], 'keep', Y - 4],
+    ['近藤さん', 'biz', 4, 500, 'M&A 仲介', 'peer', 'near', 'flat', ['connector'], 'grow', Y - 5],
+    ['石井さん', 'learn', 3, 35, '中小企業診断士の勉強会', 'younger', 'near', 'plus', ['peer', 'info'], 'grow', Y - 1],
+    ['斎藤さん', 'learn', 4, 70, 'AI 勉強会', 'younger2', 'near', 'plus', ['info'], 'grow', Y],
+    ['坂本さん', 'local', 3, 20, '長女の保育園', 'peer', 'near', 'plus', ['help'], 'keep', Y - 3],
+    ['遠藤さん', 'local', 4, 100, '自治会', 'older2', 'near', 'flat', ['help'], 'keep', Y - 6],
+    ['青木さん', 'hobby', 3, 260, 'フットサル', 'younger', 'near', 'plus', ['fun'], 'revive', Y - 9],
+    ['藤井さん', 'hobby', 4, 1200, '旅の仲間', 'peer', 'abroad', 'plus', ['fun', 'info'], 'revive', Y - 15],
+    ['西村先生', 'pro', 4, 150, 'かかりつけ医', 'older', 'near', 'flat', ['expert'], 'keep', Y - 8],
+    ['福田さん', 'pro', 5, 330, '税理士', 'older2', 'region', 'flat', ['expert'], 'keep', Y - 4],
+  ]
+  const contacts = [], touches = []
+  P.forEach(([name, domain, layer, ago, org, age_band, area, energy, roles, intent, met], i) => {
+    const id = uuid()
+    // 最後の連絡が新しい人は、やりとりの記録から決まるようにし、古い人は「覚えている最後の日」だけを入れる
+    const useTouches = ago != null && ago < 400
+    contacts.push({ id, name, domain, layer, org, field: '', how_met: '', met_year: met, age_band, area, energy, roles, intent, cadence_days: null,
+      last_contact: ago == null || useTouches ? null : day(ago), ended: false, tags: [], note: '', data: {}, position: i + 1, created_at: day(400), updated_at: day(ago ?? 400) })
+    if (useTouches) {
+      const gap = [0, 12, 28, 80, 200, 400][layer]
+      let d = ago
+      while (d < 730) {
+        touches.push({ id: uuid(), contact_id: id, date: day(d), kind: ['meet', 'call', 'message', 'event'][Math.floor(R() * 4)], note: '', created_at: day(d) })
+        d += Math.round(gap * (0.6 + R() * 0.9)) + 1
+      }
+    }
+  })
+  return { ld_contacts: contacts, ld_contact_touches: touches }
+}
 function buildBase() {
   const R = rng(7)
   const now = new Date(), Y = now.getFullYear()

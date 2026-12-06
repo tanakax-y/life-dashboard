@@ -81,6 +81,11 @@ const learnCascade = (d, id) => {
   d.ld_learn_memos = (d.ld_learn_memos || []).map(m => (m.subject_id === id ? { ...m, subject_id: null } : m))
 }
 
+// 人脈（つながりの棚卸）。やりとりの記録は、人を消すと一緒に消える（DB の on delete cascade と同じ）
+TABLES.push('ld_contacts', 'ld_contact_touches')
+Object.assign(ORDER, { ld_contacts: 'position', ld_contact_touches: 'date' })
+HAS_UPDATED.add('ld_contacts')
+
 // 保険・保障（リスク・DD）。リスク台帳とは risk_ids でつなぐ
 TABLES.push('ld_insurance_policies')
 ORDER.ld_insurance_policies = 'created_at'
@@ -239,6 +244,7 @@ class Local {
       if (t === 'ld_accounts') d.ld_balances = d.ld_balances.filter(b => b.account_id !== id)
       if (t === 'ld_people') d.ld_events = d.ld_events.map(e => (e.person_id === id ? { ...e, person_id: null } : e))
       if (t === 'ld_learn_subjects') learnCascade(d, id)
+      if (t === 'ld_contacts') d.ld_contact_touches = (d.ld_contact_touches || []).filter(x => x.contact_id !== id)
       if (t === 'ld_fin_categories') d.ld_fin_transactions = (d.ld_fin_transactions || []).map(x => (x.category_id === id ? { ...x, category_id: null } : x))
     })
   }
@@ -350,10 +356,12 @@ export const api = {
     if (t === 'ld_accounts') S.ld_balances = S.ld_balances.filter(b => b.account_id !== id)
     if (t === 'ld_fin_categories') S.ld_fin_transactions = S.ld_fin_transactions.map(x => (x.category_id === id ? { ...x, category_id: null } : x))
     if (t === 'ld_people') S.ld_events = S.ld_events.map(e => (e.person_id === id ? { ...e, person_id: null } : e))
+    const touchPrev = t === 'ld_contacts' ? S.ld_contact_touches : null
+    if (touchPrev) S.ld_contact_touches = touchPrev.filter(x => x.contact_id !== id)
     const learnPrev = t === 'ld_learn_subjects' ? { e: S.ld_learn_entries, m: S.ld_learn_memos } : null
     if (learnPrev) learnCascade(S, id)
     emit()
-    try { await S.backend.remove(t, id) } catch (e) { fail(e); S[t] = prev; if (learnPrev) { S.ld_learn_entries = learnPrev.e; S.ld_learn_memos = learnPrev.m } emit() }
+    try { await S.backend.remove(t, id) } catch (e) { fail(e); S[t] = prev; if (learnPrev) { S.ld_learn_entries = learnPrev.e; S.ld_learn_memos = learnPrev.m } if (touchPrev) S.ld_contact_touches = touchPrev; emit() }
   },
   async saveProfile(patch) {
     const prev = S.profile

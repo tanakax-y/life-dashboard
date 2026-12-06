@@ -17,6 +17,7 @@ import { LogPage } from './pages/log.js'
 import { Health } from './pages/health.js'
 import { Learn } from './pages/learn.js'
 import { Career } from './pages/career.js'
+import { Network } from './pages/network.js'
 import { Settings } from './pages/settings.js'
 import { useNotices, Bell, NoticePanel, pageMarks } from './notify.js'
 
@@ -30,6 +31,7 @@ export const PAGES = [
   { id: 'library', label: '本・心得・名言', icon: 'book', C: Library, group: '自分' },
   { id: 'learn', label: '学び', icon: 'cap', C: Learn, group: '自分' },
   { id: 'career', label: 'キャリア', icon: 'briefcase', C: Career, group: '自分' },
+  { id: 'network', label: '人脈', icon: 'network', C: Network, group: '自分' },
   { id: 'money', label: 'お金・CF', icon: 'money', C: Money, group: 'ツイン' },
   { id: 'risk', label: 'リスク・DD', icon: 'shield', C: Risk, group: 'ツイン' },
   { id: 'log', label: 'ログ分析', icon: 'pulse', C: LogPage, group: 'ツイン' },
