@@ -58,8 +58,13 @@ export const TABLES = ['ld_people', 'ld_events', 'ld_trips', 'ld_career', 'ld_sk
 const ORDER = { ld_people: 'position', ld_events: 'date', ld_trips: 'start_date', ld_career: 'start_date', ld_skills: 'position', ld_list_items: 'position', ld_quotes: 'created_at', ld_risks: 'created_at', ld_goals: 'position', ld_wheel: 'day', ld_accounts: 'position', ld_balances: 'as_of', ld_cf_plans: 'created_at' }
 const HAS_UPDATED = new Set(['ld_events', 'ld_trips', 'ld_list_items', 'ld_risks', 'ld_goals', 'ld_cf_plans', 'ld_fin_transactions', 'ld_fin_settings', 'ld_asset_months'])
 // 家計・資産の月次（行が多いので、お金の画面を開いたときに読む）
-export const FIN_TABLES = ['ld_fin_categories', 'ld_fin_transactions', 'ld_fin_settings', 'ld_asset_months']
-Object.assign(ORDER, { ld_fin_categories: 'position', ld_fin_transactions: 'date', ld_fin_settings: 'created_at', ld_asset_months: 'ym' })
+export const FIN_TABLES = ['ld_fin_categories', 'ld_fin_transactions', 'ld_fin_settings', 'ld_asset_months', 'ld_espp_months', 'ld_asset_book']
+Object.assign(ORDER, { ld_fin_categories: 'position', ld_fin_transactions: 'date', ld_fin_settings: 'created_at', ld_asset_months: 'ym', ld_espp_months: 'ym', ld_asset_book: 'ym' })
+HAS_UPDATED.add('ld_espp_months').add('ld_asset_book')
+// 住宅ローン（将来の見通しでも使うので最初に読む）
+TABLES.push('ld_loans')
+ORDER.ld_loans = 'created_at'
+HAS_UPDATED.add('ld_loans')
 const TOKEN_KEY = { health_ingest_tokens: 'tokens', ld_fin_ingest_tokens: 'finTokens', ld_world_ingest_tokens: 'worldTokens' }
 // 同じ形の行だけをまとめて送る（upsert で列がそろっていないと、無い列が null で上書きされるため）
 const byShape = rows => { const m = new Map(); for (const r of rows) { const k = Object.keys(r).sort().join(','); if (!m.has(k)) m.set(k, []); m.get(k).push(r) } return [...m.values()] }
@@ -263,6 +268,8 @@ class Local {
     let d = await this.db()
     // 家計の機能より前に作ったデモには家計のサンプルがないので、そこだけ足す
     if (!d.ld_fin_categories) { const { buildFinDemo } = await import('./demo.js'); await this.write(x => Object.assign(x, buildFinDemo(x))); d = await this.db(); return { ...Object.fromEntries(FIN_TABLES.map(t => [t, d[t] || []])), ld_accounts: d.ld_accounts, ld_balances: d.ld_balances } }
+    // 持株会・資産の区分より前に作ったデモには、そのサンプルだけ足す
+    if (!d.ld_espp_months) { const { buildMoneyExtraDemo } = await import('./demo.js'); await this.write(x => Object.assign(x, buildMoneyExtraDemo(x))); d = await this.db() }
     return Object.fromEntries(FIN_TABLES.map(t => [t, d[t] || []]))
   }
   async upsert(t, rows, onConflict, ignoreDuplicates = false) {

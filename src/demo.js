@@ -161,7 +161,9 @@ function buildBase() {
     ld_insurance_policies: demoPolicies(risks),
     ld_value_work: demoValueWork(),
   }
-  return Object.assign(out, buildFinDemo(out))
+  out.ld_loans = [demoLoan(accounts)]
+  Object.assign(out, buildFinDemo(out))
+  return Object.assign(out, buildMoneyExtraDemo(out))
 }
 
 // 家計・資産の月次（架空）。d は既存のデモ（科目・残高に持株会と証券口座の現金を足す）
@@ -734,4 +736,55 @@ function demoValueWork() {
       { be: '学び続けて、人の挑戦を面白がれる人', do: '自分の経験と知恵で、関わる人の挑戦を後押しする', base: '10年後の自分が誇れるほう' }),
     row('mission_v', `${Y - 1}-12-30`, '家族を大切にし、仕事で成果を出し、健康でいる。', {}, { created_at: `${Y - 1}-12-30T03:00:00.000Z` }),
   ]
+}
+
+// 住宅ローン（架空）：7年前に 3,500万円・35年・変動。最近の利上げで金利が上がっている
+export function demoLoan(accounts = []) {
+  const Y = new Date().getFullYear()
+  const acc = accounts.find(a => a.kind === 'loan')
+  return {
+    id: uuid(), name: '住宅ローン（変動）', bank: '〇〇ネット銀行', principal: 35000000, start_date: `${Y - 7}-03-25`, first_payment: `${Y - 7}-04-27`, months: 420, rule: '5y125',
+    rates: [{ from: `${Y - 7}-04`, rate: 0.475 }, { from: `${Y - 1}-01`, rate: 0.725 }, { from: `${Y - 1}-07`, rate: 0.975 }, { from: `${Y}-07`, rate: 1.225 }],
+    payments: [], actuals: [], prepays: [], scenarios: [{ id: uuid(), name: '1年で2%まで上がり、その後1.5%に', steps: [{ ym: `${Y + 1}-04`, rate: 1.6 }, { ym: `${Y + 1}-10`, rate: 2.0 }, { ym: `${Y + 3}-04`, rate: 1.75 }, { ym: `${Y + 3}-10`, rate: 1.5 }] }],
+    scenario_id: 'flat', account_id: acc?.id || null, note: '', archived: false,
+  }
+}
+
+// 持株会の月次と、資産の区分ごとの評価額・元本（架空）。d は既存のデモ（科目・残高・資産の月次）
+export function buildMoneyExtraDemo(d) {
+  const R = rng(23), id = () => uuid()
+  const now = new Date()
+  const ymOf = (y, m) => `${y}-${String(m).padStart(2, '0')}-01`
+  // 持株会：3年分。毎月1万円・賞与月（6・12月）に2万円、奨励金10%、配当は3・9月に1株45円（税20.315%を引いて再投資）
+  const espp = []
+  let shares = 400, cost = 92, price = 2300, avgCostSum = 400 * 2300
+  for (let i = 35; i >= 0; i--) {
+    const dt = new Date(now.getFullYear(), now.getMonth() - i, 1), y = dt.getFullYear(), m = dt.getMonth() + 1
+    price = Math.round(price * (1 + (R() - 0.46) * 0.06))
+    const contrib = 1, bonus = m === 6 || m === 12 ? 2 : 0, incentive = Math.round((contrib + bonus) * 0.1 * 100) / 100
+    let divGross = 0, divTax = 0
+    if (m === 3 || m === 9) { divGross = Math.round(shares * 45 / 100) / 100; divTax = Math.round(divGross * 0.20315 * 100) / 100 }
+    const invest = contrib + bonus + incentive + (divGross - divTax)
+    const bought = Math.round(invest * 10000 / price * 1000) / 1000
+    shares = Math.round((shares + bought) * 1000) / 1000; cost += contrib + bonus; avgCostSum += invest * 10000
+    espp.push({ id: id(), ym: ymOf(y, m), contrib, bonus: bonus || null, incentive, shares_bought: bought, shares_total: shares, avg_cost: Math.round(avgCostSum / shares), price, value: Math.round(shares * price / 100) / 100, div_gross: divGross || null, div_tax: divTax || null, div_reinvest: divGross ? Math.round((divGross - divTax) * 100) / 100 : null, note: '', source: 'manual' })
+  }
+  // 区分ごとの評価額（残高の記録から）と元本
+  const acc = d.ld_accounts || [], bal = d.ld_balances || []
+  const groupOf = a => (/持株/.test(a.name) ? 'espp' : a.kind === 'pension' ? 'dc' : a.kind === 'invest' || /MRF|証券口座/.test(a.name) ? 'invest' : a.kind === 'cash' ? 'cash' : null)
+  const byYm = {}
+  for (const b of bal) { const a = acc.find(x => x.id === b.account_id); const g = a && groupOf(a); if (!g) continue; const k = b.as_of.slice(0, 7); ((byYm[k] ||= {})[g] = (byYm[k][g] || 0) + Number(b.amount)) }
+  const yms = Object.keys(byYm).sort()
+  const book = []
+  const costNow = { invest: (byYm[yms[0]]?.invest || 0) * 0.78, dc: (byYm[yms[0]]?.dc || 0) * 0.86 }
+  const monthly = { invest: 10, dc: 2.3 }
+  yms.forEach((k, i) => {
+    const v = byYm[k]
+    for (const g of ['invest', 'dc']) { if (i) costNow[g] += monthly[g]; book.push({ id: id(), ym: `${k}-01`, bucket: g, value: Math.round(v[g] * 10) / 10, cost: Math.round(costNow[g] * 10) / 10, flow: i ? monthly[g] : null, income: g === 'invest' ? Math.round((0.3 + R() * 0.3) * 100) / 100 : null, note: '', source: 'manual' }) }
+    const e = espp.find(r => r.ym.slice(0, 7) === k)
+    const ec = espp.filter(r => r.ym.slice(0, 7) <= k).reduce((x, r) => x + Number(r.contrib || 0) + Number(r.bonus || 0), 92)
+    if (e) book.push({ id: id(), ym: `${k}-01`, bucket: 'espp', value: e.value, cost: Math.round(ec * 10) / 10, flow: Number(e.contrib || 0) + Number(e.bonus || 0), income: e.div_gross, note: '', source: 'manual' })
+    book.push({ id: id(), ym: `${k}-01`, bucket: 'cash', value: Math.round(v.cash * 10) / 10, cost: Math.round(v.cash * 10) / 10, flow: null, income: null, note: '', source: 'manual' })
+  })
+  return { ld_espp_months: espp, ld_asset_book: book }
 }

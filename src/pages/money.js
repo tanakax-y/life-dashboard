@@ -12,6 +12,7 @@ import { useFin } from '../store.js'
 import { Kakei, Daily, TxBrowser } from './money-kakei.js'
 import { Assets } from './money-assets.js'
 import { Imports } from './money-import.js'
+import { LoanTab } from './money-loan.js'
 
 const KIND_COLOR = { cash: 'var(--s1)', fx: 'var(--s2)', invest: 'var(--s3)', pension: 'var(--s7)', realestate: 'var(--s4)', insurance: 'var(--s5)', other: 'var(--s6)', loan: 'var(--s8)', debt: 'var(--s2)' }
 const KLABEL = { ...KIND_LABEL, cash: '現預金（円）', fx: '外貨預金' }
@@ -29,11 +30,12 @@ export function Money({ sub }) {
   return html`<div class="page">
     <${PageHead} title="お金・キャッシュフロー" sub=${fin ? '家計（円）と資産の計画・実績（万円）。取り込みはブラウザの中で読み、確認してから保存します' : 'いまの資産（バランスシート）と、これからの収支を一続きで見る。金額の単位は万円'} />
     <${PeopleIssues} s=${s} />
-    <${Tabs} tabs=${[['bs', 'バランスシート'], ['cf', 'キャッシュフロー'], ['mc', 'シミュレーション'], ['plan', '前提'], ['kakei', '家計'], ['tx', '明細'], ['daily', '毎日の支出'], ['assets', '資産の計画と実績'], ['import', '取り込み']]} value=${t} onChange=${k => { setTab(k); if (sub) go('money') }} />
+    <${Tabs} tabs=${[['bs', 'バランスシート'], ['cf', 'キャッシュフロー'], ['mc', 'シミュレーション'], ['loan', '住宅ローン'], ['plan', '前提'], ['kakei', '家計'], ['tx', '明細'], ['daily', '毎日の支出'], ['assets', '資産の計画と実績'], ['import', '取り込み']]} value=${t} onChange=${k => { setTab(k); if (sub) go('money') }} />
     ${sim.plan.sample && (t === 'cf' || t === 'mc') && html`<div class="card setup"><div><b>前提はまだサンプル値です</b><p class="sub">収入・生活費・年金などをご自身の数字に変えると、ツインがあなたの未来に近づきます。</p></div><button class="btn" onClick=${() => { setTab('plan'); if (sub) go('money') }}>前提を編集</button></div>`}
     ${t === 'bs' && html`<${BalanceSheet} s=${s} sim=${sim} />`}
     ${t === 'cf' && html`<${Cashflow} s=${s} sim=${sim} />`}
     ${t === 'mc' && html`<${MonteCarlo} s=${s} sim=${sim} />`}
+    ${t === 'loan' && html`<${LoanTab} s=${s} />`}
     ${t === 'plan' && html`<${PlanEditor} s=${s} sim=${sim} />`}
     ${fin && !finReady && (s.finError ? html`<div class="card errbox"><b>家計のデータを読み込めませんでした</b><p>${s.finError}</p></div>` : html`<div class="loading">家計のデータを読み込み中…</div>`)}
     ${fin && finReady && t === 'kakei' && html`<${Kakei} s=${s} />`}
