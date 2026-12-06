@@ -362,6 +362,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .cdcard h3 { font-size: 16px; }
 .cd-big { display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
 .cd-big b { font-size: 36px; font-weight: 700; line-height: 1.1; }
+.since-next { display: grid; gap: 2px; padding-top: 6px; border-top: 1px dashed var(--border2); }
 .cd-big span { font-weight: 700; } .cd-big small { color: var(--muted); margin-left: 8px; font-size: 12.5px; }
 .prep { background: var(--surface2); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
 .prep-h { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; }

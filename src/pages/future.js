@@ -1,5 +1,5 @@
 // 未来年表：自分と家族の年齢・学年・出来事・お金を1枚に（過去の年も振り返れる）。カウントダウンと人生の残り時間
-import { html, useState, useMemo, useRef, useLayoutEffect, ageAt, keyToDate, todayKey, fmtDate, fmtDateW, untilText, daysBetween, wareki, man, ymDiff, cls, birthdayIssue } from '../lib.js'
+import { html, useState, useMemo, useRef, useLayoutEffect, ageAt, keyToDate, todayKey, dayKey, fmtDate, fmtDateW, untilText, daysBetween, wareki, man, ymDiff, cls, birthdayIssue } from '../lib.js'
 import { useStore, api, toast } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, useLocal, go } from '../ui.js'
 import { Icon } from '../icons.js'
@@ -156,12 +156,15 @@ function Timeline({ s, onEdit, onTrip }) {
 
 function Countdowns({ s, onEdit, onTrip }) {
   const [auto, setAuto] = useLocal('future.cdAuto', false)
+  const [mode, setMode] = useLocal('future.cdMode', 'next') // next＝これから（あと何日）／since＝あれから（何日たったか）
   const today = todayKey()
+  const bar = html`<div class="toolbar"><${Tabs} small tabs=${[['next', 'これから'], ['since', 'あれから']]} value=${mode} onChange=${setMode} /><label class="check"><input type="checkbox" checked=${auto} onChange=${e => setAuto(e.target.checked)} /> 入学・節目も表示</label></div>`
   const list = useMemo(() => [...s.ld_events, ...(auto ? autoMilestones(s.profile, s.ld_people) : []), ...tripEvents(s.ld_trips).filter(e => e.trip.status === 'plan')]
     .filter(e => e.date >= today).sort((a, b) => (a.date > b.date ? 1 : -1)), [s.ld_events, auto, s.profile, s.ld_people, s.ld_trips])
+  if (mode === 'since') return html`${bar}<${SinceList} s=${s} auto=${auto} onEdit=${onEdit} onTrip=${onTrip} />`
   const togglePrep = (e, i) => api.update('ld_events', e.id, { prep: e.prep.map((p, j) => (j === i ? { ...p, done: !p.done } : p)) })
   return html`
-    <div class="toolbar"><label class="check"><input type="checkbox" checked=${auto} onChange=${e => setAuto(e.target.checked)} /> 入学・節目も表示</label></div>
+    ${bar}
     ${!list.length ? html`<${Empty} icon="⏳" title="未来の出来事を登録しましょう" text="旅行・受験・転職・独立・リフォームなど。日付と「それまでに必要なこと」を入れると、距離感と準備の進み具合が見えます。" action=${html`<button class="btn" onClick=${() => onEdit({ date: `${new Date().getFullYear() + 1}-01-01` })}>追加する</button>`} />` : html`
     <div class="grid g-cd">
       ${list.map(e => {
@@ -183,6 +186,36 @@ function Countdowns({ s, onEdit, onTrip }) {
         </div>`
       })}
     </div>`}`
+}
+
+// あれから：過ぎた出来事・行った旅・節目から何日たったか。次の◯周年と、次の切りのいい日（100日・1000日…）も出す
+const nextRound = d => { const step = d < 1000 ? 100 : d < 10000 ? 1000 : 5000; return Math.floor(d / step) * step + step }
+function SinceList({ s, auto, onEdit, onTrip }) {
+  const today = todayKey(), now = new Date()
+  const list = useMemo(() => [...s.ld_events, ...(auto ? autoMilestones(s.profile, s.ld_people) : []), ...tripEvents(s.ld_trips)]
+    .filter(e => e.date && e.date < today).sort((a, b) => (a.date < b.date ? 1 : -1)), [s.ld_events, auto, s.profile, s.ld_people, s.ld_trips])
+  if (!list.length) return html`<${Empty} icon="🕰" title="過ぎた出来事はまだありません" text="結婚・入社・引っ越し・子どもの誕生など、過去の日付で出来事を登録すると「あれから何日」が並びます。" action=${html`<button class="btn" onClick=${() => onEdit({ date: today })}>追加する</button>`} />`
+  return html`<div class="grid g-cd">
+    ${list.map(e => {
+      const d0 = keyToDate(e.date), days = daysBetween(d0, now), { y, m } = ymDiff(d0, now)
+      // 次の◯周年（2/29 は平年だと 3/1 になる）
+      let ny = now.getFullYear(); const md = e.date.slice(4)
+      if (`${ny}${md}` <= today) ny++
+      const ann = ny - d0.getFullYear(), annDays = daysBetween(now, keyToDate(`${ny}${md}`))
+      const round = nextRound(days), roundDays = round - days, roundDate = new Date(d0.getTime()); roundDate.setDate(roundDate.getDate() + round)
+      const per = s.ld_people.find(x => x.id === e.person_id)
+      return html`<div class="card cdcard since" style=${{ '--c': per?.color || EVENT_CATS[e.category]?.color }}>
+        <div class="cd-top"><${Pill} color=${EVENT_CATS[e.category]?.color}>${EVENT_CATS[e.category]?.label}<//>${e.auto && html`<${Pill}>自動<//>`}${e.kind === 'trip' && html`<${Pill}>旅の記録<//>`}<span style="flex:1"></span>${!e.auto && html`<button class="icon-btn" onClick=${() => (e.kind === 'trip' ? onTrip(e.trip) : onEdit(e))} aria-label="編集"><${Icon} name="edit" size="16" /></button>`}</div>
+        <h3>${e.title}</h3>
+        <div class="cd-big"><b>${days.toLocaleString()}</b><span>日</span><small>${y ? `${y}年` : ''}${m}ヶ月たった・${fmtDateW(e.date)}</small></div>
+        <div class="since-next small">
+          <div>${annDays === 0 ? html`<b>今日が ${ann}周年</b>` : html`あと <b>${annDays}日</b> で ${ann}周年（${fmtDate(`${ny}${md}`)}）`}</div>
+          <div class="muted">あと ${roundDays}日 で ${round.toLocaleString()}日目（${fmtDate(dayKey(roundDate))}）</div>
+        </div>
+        ${e.note && html`<p class="small muted">${e.note}</p>`}
+      </div>`
+    })}
+  </div>`
 }
 
 function Weeks({ s }) {
