@@ -212,7 +212,7 @@ function MoneyTable({ money }) {
   const rows = [{ name: 'いまの前提のまま', color: 'var(--muted)', m: money.base }, ...money.list.map(x => ({ name: x.sc.title, color: x.sc.data.color, m: x }))]
   const b = money.base
   return html`<${Card} title="お金の見通し" sub="お金の画面の前提（生活費・年金・教育費・運用など）はそのままで、本人の勤労収入だけを案の手取りに置き換えて試算"
-    right=${html`<button class="btn soft small" onClick=${() => go('money', 'mc')}>お金のシミュレーションへ</button>`}>
+    right=${html`<button class="btn soft small" onClick=${() => go('money', 'future')}>お金のシミュレーションへ</button>`}>
     <div class="tbl-wrap"><table class="tbl cr-wide">
       <thead><tr><th>案</th><th class="num">本人の勤労収入の合計（いま〜）</th><th class="num">65歳時点の金融資産</th><th class="num">${b.endAge}歳時点</th><th class="num">資産が尽きない確率</th></tr></thead>
       <tbody>${rows.map(r => html`<tr><td><i class="sw" style=${{ background: r.color }}></i>${r.name}</td>

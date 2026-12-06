@@ -257,6 +257,8 @@ export function defaultPlan(profile, people) {
     includeEvents: true,
   }
 }
+// 将来の見通しの表の列（支出の種類 → 列）
+export const EXP_COL = { living: 'living', leisure: 'living', car: 'living', housing: 'housing', insurance: 'insurance', care: 'other', other: 'other' }
 export const EXPENSE_TYPES = { living: '生活費', housing: '住居', insurance: '保険', car: '車', leisure: 'ゆとり', care: '介護', other: 'その他' }
 
 // バランスシートから「運用に回る金融資産」を計算（不動産は除く・住宅ローンは住居費で計上するため差し引かない）
@@ -317,13 +319,32 @@ export function buildFlows(plan, ctx, mod = {}) {
       if (mod.income) v = mod.income(s, age, t, v)
       // もしもの出来事：収入が変わる（勤労収入だけ）
       for (const w of wf) if (w.type === 'income' && s.type === 'work' && (w.who === 'all' || w.who === s.who)) v = v * (Number(w.pct) || 0) / 100
-      income += v; if (v) items.push({ k: 'in', name: s.name, v })
+      income += v; if (v) items.push({ k: 'in', name: s.name, v, c: s.type === 'work' ? 'work' : s.type === 'pension' ? 'pension' : 'other' })
     }
+    const useHousing = Array.isArray(plan.housing)
     for (const s of plan.expenses || []) {
       if (age < s.from || age > s.to) continue
+      if (useHousing && s.type === 'housing') continue // 住宅関連費の表に移したもの
       let v = Number(s.amount || 0) * (s.inflate ? inf : 1)
       if (mod.expense) v = mod.expense(s, age, t, v)
-      expense += v; if (v) items.push({ k: 'out', name: s.name, v })
+      expense += v; if (v) items.push({ k: 'out', name: s.name, v, c: EXP_COL[s.type] || 'other' })
+    }
+    // 住宅関連費：住宅ローンは住宅ローンのタブで選んだシナリオの返済額（その年の合計）、ほかは金額×インフレ
+    if (useHousing) {
+      for (const h of plan.housing) {
+        let v = 0
+        if (h.kind === 'loan') v = (year >= y0 && ctx.loanYears?.[year]?.pay) || 0
+        else if (age >= Number(h.from ?? 0) && age <= Number(h.to ?? 200)) v = Number(h.amount || 0) * (h.inflate ? inf : 1)
+        if (v) { expense += v; items.push({ k: 'out', name: h.name || (h.kind === 'loan' ? '住宅ローン返済' : '住宅関連費'), v, c: 'housing', loan: h.kind === 'loan' }) }
+      }
+    }
+    // 区分ごとの前提：持株会の奨励金・DC の会社掛金は「収入」だが、現金ではなく持株会・DC に入る
+    const B = plan.buckets
+    if (B) {
+      const ra = profile?.retire_age || 65
+      const espp = B.espp || {}, dc = B.dc || {}
+      if (age <= Number(espp.until ?? ra - 1)) { const own = (Number(espp.monthly) || 0) * 12 + (Number(espp.bonus) || 0); const inc = own * (Number(espp.incentivePct) || 0) / 100; if (inc) { income += inc; items.push({ k: 'in', name: '持株会の奨励金', v: inc, c: 'other', into: 'espp' }) } }
+      if (age <= Number(dc.until ?? 59)) { const co = (Number(dc.company) || 0) * 12; if (co) { income += co; items.push({ k: 'in', name: 'DC の会社掛金', v: co, c: 'other', into: 'dc' }) } }
     }
     for (const w of wf) {
       if (w.type === 'expense' && Number(w.pct) && Number(w.pct) !== 100) {
@@ -355,6 +376,8 @@ export function buildFlows(plan, ctx, mod = {}) {
       if (mod.oneoff) v = mod.oneoff(o, v)
       oneoff += v; items.push({ k: v >= 0 ? 'in' : 'out', name: o.name, v: Math.abs(v), oneoff: true })
     }
+    // 表の列：教育費・出来事・一時金・もしも（生活費の変化）など、まだ列のないもの
+    for (const i of items) if (!i.c) i.c = i.k === 'edu' ? 'edu' : i.k === 'ev' ? 'ev' : i.oneoff ? 'oneoff' : /^もしも/.test(i.name) && i.k === 'out' ? 'living' : 'other'
     const out = expense + edu + ev
     rows.push({ year, age, t, income, expense, edu, ev, oneoff, out, net: income + oneoff - out, infl: inf, items })
   }
@@ -390,6 +413,87 @@ export function runDeterministic(flows, initial, meanPct, shocks = {}, retByT = 
     a += f.net
     return { ...f, assets: a }
   })
+}
+
+/* ---- 区分ごと（現預金・投信・持株会・DC）の決定論 ----
+   plan.buckets = {
+     cash:   { ret（%/年）, keep（手元に残す現預金・万円。超えた分は毎年投信へ。空なら移さない） },
+     invest: { ret, vol, monthly（万円/月）, bonus（万円/年）, until（何歳まで積み立てるか） },
+     espp:   { growth（株価の伸び %/年）, divYield（配当利回り %）, reinvest（配当を再投資）, vol, monthly, bonus, incentivePct, until },
+     dc:     { ret, vol, monthly（自分の掛金 万円/月）, company（会社の掛金 万円/月）, until, payout: 'lump'|'annuity', payoutAge, years } }
+   掛金・積立は現預金からの移し替え。奨励金・会社掛金は buildFlows で収入に入れ、ここで持株会・DC に入れる。
+   現預金が足りなくなったら 投信 → 持株会 → DC の順に取り崩す */
+export const BUCKET_KEYS = ['cash', 'invest', 'espp', 'dc']
+export const BUCKET_LABEL = { cash: '現預金', invest: '投信', espp: '持株会', dc: 'DC' }
+export function defaultBuckets(plan) {
+  const m = Number(plan?.returnMean ?? 3), v = Number(plan?.returnVol ?? 10)
+  return {
+    cash: { ret: 0, keep: 0 }, // 初期値は「全部運用に回す」（区分を入れる前の計算と同じ）
+    invest: { ret: m, vol: v, monthly: 0, bonus: 0, until: null },
+    espp: { growth: Math.max(0, m - 2), divYield: 2.5, reinvest: true, vol: Math.max(v, 20), monthly: 0, bonus: 0, incentivePct: 0, until: null },
+    dc: { ret: m, vol: v, monthly: 0, company: 0, until: 59, payout: 'lump', payoutAge: 65, years: 10 },
+  }
+}
+export const DIV_TAX = 0.20315
+export function runBuckets(flows, init, plan, retireAge = 65, shocks = {}, retByT = {}, loanBal = {}) {
+  const B = { ...defaultBuckets(plan), ...(plan.buckets || {}) }
+  for (const k of BUCKET_KEYS) B[k] = { ...defaultBuckets(plan)[k], ...(plan.buckets?.[k] || {}) }
+  const st = { cash: Number(init.cash) || 0, invest: Number(init.invest) || 0, espp: Number(init.espp) || 0, dc: Number(init.dc) || 0 }
+  const pct = x => (Number(x) || 0) / 100
+  let dcAnnuity = null
+  return flows.map((f, i) => {
+    const flowsOut = { invest: 0, espp: 0, dc: 0 }, gain = { cash: 0, invest: 0, espp: 0, dc: 0 }
+    let div = 0, divCash = 0, dcPay = 0, draw = 0, sweep = 0
+    // 1年分の値動き（最初の年は動かさない：いまの残高が出発点）
+    if (i > 0) {
+      const over = retByT[f.t] // もしも：運用成績が変わる（期待リターンを置き換える）
+      const g = { cash: pct(B.cash.ret), invest: over != null ? pct(over) : pct(B.invest.ret), espp: over != null ? pct(over) - pct(B.espp.divYield) * (1 - DIV_TAX) : pct(B.espp.growth), dc: over != null ? pct(over) : pct(B.dc.ret) }
+      for (const k of BUCKET_KEYS) if (st[k] > 0) { gain[k] = st[k] * g[k]; st[k] += gain[k] }
+      if (st.espp > 0) { div = st.espp * pct(B.espp.divYield); const net = div * (1 - DIV_TAX); if (B.espp.reinvest !== false) { st.espp += net; gain.espp += net } else { st.cash += net; divCash = net } }
+    }
+    if (shocks[f.t]) for (const k of ['invest', 'espp', 'dc']) if (st[k] > 0) { const d = st[k] * (shocks[f.t] - 1); st[k] += d; gain[k] += d }
+    // その年の収支（奨励金・会社掛金は持株会・DC へ）
+    let toCash = f.net
+    for (const it of f.items || []) if (it.into && it.k === 'in') { st[it.into] += it.v; toCash -= it.v }
+    st.cash += toCash
+    // 積立・掛金（現預金から）
+    const ra = retireAge
+    if (f.age <= Number(B.invest.until ?? ra - 1)) flowsOut.invest = (Number(B.invest.monthly) || 0) * 12 + (Number(B.invest.bonus) || 0)
+    if (f.age <= Number(B.espp.until ?? ra - 1)) flowsOut.espp = (Number(B.espp.monthly) || 0) * 12 + (Number(B.espp.bonus) || 0)
+    if (f.age <= Number(B.dc.until ?? 59)) flowsOut.dc = (Number(B.dc.monthly) || 0) * 12
+    for (const k of ['invest', 'espp', 'dc']) { st.cash -= flowsOut[k]; st[k] += flowsOut[k] }
+    // DC の受け取り
+    const pa = Number(B.dc.payoutAge ?? 65)
+    if (f.age >= pa && st.dc > 0) {
+      if (B.dc.payout === 'annuity') { const yrs = Math.max(1, Number(B.dc.years) || 10); if (dcAnnuity == null) dcAnnuity = st.dc / yrs; dcPay = Math.min(st.dc, dcAnnuity) }
+      else dcPay = st.dc
+      st.dc -= dcPay; st.cash += dcPay
+    }
+    // 手元に残す額を超えた現預金は投信へ
+    const keep = B.cash.keep
+    if (keep != null && keep !== '' && st.cash > Number(keep) && f.age < ra + 5) { sweep = st.cash - Number(keep); st.cash -= sweep; st.invest += sweep }
+    // 足りなければ取り崩す
+    for (const k of ['invest', 'espp', 'dc']) { if (st.cash >= 0) break; const take = Math.min(st[k], -st.cash); if (take > 0) { st[k] -= take; st.cash += take; draw += take } }
+    const assets = st.cash + st.invest + st.espp + st.dc
+    const lb = loanBal[f.year] ?? 0
+    return { ...f, assets, by: { ...st }, gain: gain.cash + gain.invest + gain.espp + gain.dc, gainBy: gain, div, divCash, contrib: flowsOut, dcPay, draw, sweep, loanBal: lb, worth: assets - lb }
+  })
+}
+// バランスシートの科目 → 区分（名前と種類から。証券口座の現金・MRF は投信の区分）
+export function bucketOfAccount(a) {
+  const nm = a.name || ''
+  if (a.kind === 'loan' || a.kind === 'debt' || a.kind === 'realestate') return null
+  if (/持株/.test(nm)) return 'espp'
+  if (a.kind === 'pension' || /iDeCo|確定拠出|企業型|DC/i.test(nm)) return 'dc'
+  if (a.kind === 'invest' || /MRF|証券口座|預り金/.test(nm)) return 'invest'
+  if (a.kind === 'cash') return 'cash'
+  return 'cash'
+}
+export function bucketBalances(accounts, balances) {
+  const latest = latestBalances(accounts, balances)
+  const out = { cash: 0, invest: 0, espp: 0, dc: 0 }
+  for (const a of accounts) { if (a.archived) continue; const v = latest[a.id]?.amount; if (v == null) continue; const k = bucketOfAccount(a); if (k) out[k] += Number(v) }
+  return out
 }
 
 /* ---- モンテカルロ（年リターン ~ 正規分布） ---- */
@@ -453,8 +557,11 @@ export const SCENARIOS = [
 export function runScenario(sc, plan, ctx, initial) {
   const mod = sc.mod ? sc.mod(plan) : {}
   const flows = buildFlows(plan, ctx, mod)
-  const rows = runDeterministic(flows, initial, plan.returnMean ?? 3, sc.shocks || {})
-  return { rows, flows, ...summarize(rows, ctx.profile?.retire_age || 65) }
+  const ra = ctx.profile?.retire_age || 65
+  // 区分ごとの前提があれば、将来の見通しと同じ区分ごとの計算で（出発点は computeSim が ctx に入れた区分の残高）
+  const rows = plan.buckets && ctx.bucketInit ? runBuckets(flows, ctx.bucketInit, plan, ra, sc.shocks || {}, {}, ctx.loanBal || {})
+    : runDeterministic(flows, initial, plan.returnMean ?? 3, sc.shocks || {})
+  return { rows, flows, ...summarize(rows, ra) }
 }
 
 /* ================= 人生のステージ ================= */

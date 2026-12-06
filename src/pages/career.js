@@ -98,7 +98,7 @@ function Summary({ s, onJobCard }) {
         <li><b>4S</b>（N.K.シュロスバーグ）… 状況・自己・支援・戦略で移る準備を点検 → セカンドキャリア</li>
         <li><b>人生の輪</b> … 8つの面の満足度 → 夢・目標の「ライフバランス」</li>
       </ul>
-      <div class="row-end"><button class="btn soft small" onClick=${() => go('vision', 'wheel')}>ライフバランス（人生の輪）へ</button><button class="btn soft small" onClick=${() => go('learn')}>学びへ</button><button class="btn soft small" onClick=${() => go('money', 'mc')}>お金のシミュレーションへ</button><span style="flex:1"></span><button class="btn ghost small" onClick=${onJobCard}>ジョブ・カード風にまとめる</button></div>
+      <div class="row-end"><button class="btn soft small" onClick=${() => go('vision', 'wheel')}>ライフバランス（人生の輪）へ</button><button class="btn soft small" onClick=${() => go('learn')}>学びへ</button><button class="btn soft small" onClick=${() => go('money', 'future')}>お金のシミュレーションへ</button><span style="flex:1"></span><button class="btn ghost small" onClick=${onJobCard}>ジョブ・カード風にまとめる</button></div>
     <//>`
 }
 

@@ -163,6 +163,7 @@ export function scenarioById(loan, id) {
 export function loansForSim(loans = [], override) {
   return loans.filter(l => !l.archived).map(l => {
     const sc = scenarioById(l, override || l.scenario_id)
-    return { loan: l, scenario: sc, rows: schedule(l, sc), byYear: loanByYear(schedule(l, sc)) }
+    const rows = schedule(l, sc)
+    return { loan: l, scenario: sc, rows, byYear: loanByYear(rows) }
   })
 }

@@ -1317,3 +1317,22 @@ select.vw-mv-sel { width: auto; padding: 2px 4px; font-size: 11.5px; border-radi
 .bk-sp { display: block; margin-top: 4px; }
 @media (max-width: 640px) { .sp-bk { grid-template-columns: auto 1fr; } .sp-bk-a { grid-column: 1 / -1; justify-content: flex-start; } .sp-bk:not(:has(.cover)) .sp-bk-a { grid-column: 1; } }
 .ll-learn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; background: var(--surface); }
+
+/* お金：2段のタブ（いまの記録／これからの見通し） */
+.tab-groups { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin-bottom: 14px; }
+.tab-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tab-group .tg-label { font-size: 11.5px; color: var(--text3, var(--text2)); letter-spacing: .04em; white-space: nowrap; }
+/* 将来の見通しの明細 */
+.tbl.fut th.grp { text-align: center; font-size: 11px; color: var(--text2); border-bottom: 1px solid var(--line); }
+.tbl.fut td.b { font-weight: 600; }
+.tbl.fut tr.now td { background: color-mix(in srgb, var(--s1) 6%, transparent); }
+.tbl.fut thead tr:first-child th { position: sticky; top: 0; z-index: 2; background: var(--surface); }
+.tbl.fut thead tr:nth-child(2) th { position: sticky; top: 26px; z-index: 2; background: var(--surface); }
+@media (max-width: 640px) {
+  /* カードの右上の切り替えが多いときは、見出しの下に折り返す */
+  .card-h { flex-wrap: wrap; }
+  .card-r { flex: 1 1 100%; flex-wrap: wrap; }
+  .tbl.edit input[type=month] { width: 112px; }
+  .tbl.edit td .cell-in.num { width: 84px; }
+  .tab-group { gap: 4px; }
+}
