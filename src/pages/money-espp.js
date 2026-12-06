@@ -18,20 +18,42 @@ const TAXR = ESPP_TAX / 100
 const listOf = s => String(s || '').split(/[,、\s]+/).map(Number).filter(x => x >= 1 && x <= 12)
 
 // 月ごとの行に累計を足す（古い順）。掛金・奨励金の累計は、記録に累計があればそれを使う（年に1行しかない期間があるため）
+// 取得額（元本）＝ 掛金の累計 ＋ 奨励金の累計 ＋ 再投資した配当の累計（Excel の「資産額」と同じ）。平均取得単価 ＝ 取得額 ÷ 持株数
+// 持株数は報告書の月（昔は3月・9月だけ）しか分からないので、あいだの月は「その月に投じた額 ÷ 株価」の割合で埋めて、次の報告書の株数にぴったり合わせる（est: true）
+export const splitsAfter = (splits, ym) => (splits || []).filter(sp => sp.ym > ym).reduce((f, sp) => f * (Number(sp.ratio) || 1), 1)
 export function useEspp(s) {
-  return useMemo(() => {
-    const rows = [...(s.ld_espp_months || [])].map(r => ({ ...r, ym: r.ym.slice(0, 7) })).sort((a, b) => (a.ym < b.ym ? -1 : 1))
+  return useMemo(() => esppRows(s.ld_espp_months, finSettings().asset_plan?.espp_sim?.splits), [s.ld_espp_months, s.ld_fin_settings])
+}
+export function esppRows(raw, splits = []) {
+  {
+    splits = splits || []
+    const rows = [...(raw || [])].map(r => ({ ...r, ym: r.ym.slice(0, 7) })).sort((a, b) => (a.ym < b.ym ? -1 : 1))
+    // 株数の推定（いまの株数に直した単位で足し上げる）
+    const F = rows.map(r => splitsAfter(splits, r.ym))
+    const buy = rows.map((r, i) => { const p = n(r.price) / F[i]; const inv = n(r.contrib) + n(r.bonus) + n(r.incentive) + n(rows[i - 1]?.div_reinvest); return p > 0 ? inv * 10000 / p : 0 })
+    const est = new Array(rows.length).fill(null)
+    let i0 = -1, a0 = 0
+    rows.forEach((r, k) => {
+      if (r.shares_total == null) return
+      const b = n(r.shares_total) * F[k], seg = buy.slice(i0 + 1, k + 1), sum = seg.reduce((x, v) => x + v, 0), sc = sum > 0 && b >= a0 ? (b - a0) / sum : 0
+      let acc = a0
+      for (let j = i0 + 1; j < k; j++) { acc += buy[j] * sc; est[j] = acc / F[j] }
+      i0 = k; a0 = b
+    })
+    if (i0 >= 0) { let acc = a0; for (let j = i0 + 1; j < rows.length; j++) { acc += buy[j]; est[j] = acc / F[j] } }
     let own = 0, inc = 0, reinv = 0, div = 0, tax = 0, net = 0
-    return rows.map(r => {
+    return rows.map((r, k) => {
       own = r.contrib_cum != null ? n(r.contrib_cum) : own + n(r.contrib) + n(r.bonus)
       inc = r.incentive_cum != null ? n(r.incentive_cum) : inc + n(r.incentive)
       reinv += n(r.div_reinvest); div += n(r.div_gross); tax += n(r.div_tax); net += r.div_gross != null ? n(r.div_gross) - n(r.div_tax) : n(r.div_reinvest)
-      const shares = r.shares_total != null ? n(r.shares_total) : null
+      const known = r.shares_total != null
+      const shares = known ? n(r.shares_total) : est[k]
       const value = r.value != null ? n(r.value) : shares != null && r.price != null ? shares * n(r.price) / 10000 : null
-      const cost = r.avg_cost != null && shares != null ? n(r.avg_cost) * shares / 10000 : own + inc + reinv
-      return { ...r, value, shares, cumOwn: own, cumInc: inc, cumReinv: reinv, cumDiv: div, cumTax: tax, cumNet: net, cost, gain: value != null ? value - cost : null }
+      const cost = own + inc + reinv
+      return { ...r, value, shares, est: !known && shares != null, adjPrice: r.price != null ? n(r.price) / F[k] : null, avg_cost: r.avg_cost != null ? n(r.avg_cost) : shares ? cost * 10000 / shares : null,
+        cumOwn: own, cumInc: inc, cumReinv: reinv, cumDiv: div, cumTax: tax, cumNet: net, cost, gain: value != null ? value - cost : null }
     })
-  }, [s.ld_espp_months])
+  }
 }
 
 // 試算の前提（fin settings の asset_plan.espp_sim）。空の項目は実績から決める
@@ -117,7 +139,7 @@ export function projectEspp(rows, cfg, { balance } = {}) {
     sharesAt[ym] = shares
     const value = shares * p / 10000
     out.push({ ym, forecast: true, contrib, bonus: bonus || null, incentive, shares_bought: bought, shares, price: p, value, cost, gain: value - cost, avg_cost: shares ? cost * 10000 / shares : null,
-      dps, div_gross: gross, div_tax: tax, div_net: dnet, reinvNow: rNow, cumOwn: own, cumInc: inc, cumReinv: reinv, cumDiv: div, cumNet: net, split: sp ? Number(sp.ratio) : null })
+      adjPrice: p / splitsAfter(splits, ym), dps, div_gross: gross, div_tax: tax, div_net: dnet, reinvNow: rNow, cumOwn: own, cumInc: inc, cumReinv: reinv, cumDiv: div, cumNet: net, split: sp ? Number(sp.ratio) : null })
   }
   return out
 }
@@ -155,6 +177,8 @@ export function Espp({ s }) {
   const view = all.filter(r => r.ym >= from)
   const actV = view.filter(r => !r.forecast), fcV = view.filter(r => r.forecast)
   const joinPt = actV.length && fcV.length ? [actV[actV.length - 1]] : []
+  const xFmt = v => { const d = new Date(v); return `${d.getFullYear() % 100}/${d.getMonth() + 1}` }, refX = fcV.length ? [{ x: ymTs(fcV[0].ym), label: "試算" }] : []
+  const splitTxt = (cfg.splits || []).map(x => `${ymLabel(x.ym)} ×${x.ratio}`).join("・")
   const byYear = {}
   for (const r of all) { if (!r.div_gross) continue; const y = r.ym.slice(0, 4); const o = (byYear[y] ||= { gross: 0, net: 0, tax: 0, fc: false }); o.gross += n(r.div_gross); o.tax += n(r.div_tax); o.net += n(r.div_gross) - n(r.div_tax); if (r.forecast) o.fc = true }
   const years = Object.entries(byYear).filter(([y]) => Number(y) >= Number(cur.slice(0, 4)) - 9 && Number(y) <= Number(cur.slice(0, 4)) + 5)
@@ -168,14 +192,24 @@ export function Espp({ s }) {
       <${Stat} label="次の配当（試算）" value=${nextDiv ? man1(divMode === 'net' ? nextDiv.div_net : nextDiv.div_gross) : '—'} sub=${nextDiv ? `${ymLabel(nextDiv.ym)}・1株 ${round(nextDiv.dps, 1)}円 × ${Math.round(all.find(r => r.ym === ymAdd(nextDiv.ym, -3))?.shares || 0).toLocaleString()}株・税引後を翌月に再投資` : ''} />
     </div>
     <div class="grid g-2-1">
-      <${Card} title="持株会の推移" sub=${fcEnd ? `点線の先は試算（${ymLabel(fcEnd.ym)}まで）。${fcEnd ? `その時点の時価 ${man1(fcEnd.value)}・取得額 ${man1(fcEnd.cost)}` : ''}` : ''} right=${html`<${Tabs} small tabs=${[['value', '時価と取得額'], ['shares', '株数'], ['price', '株価']]} value=${chart} onChange=${setChart} /><${Tabs} small tabs=${[['3y', '3年'], ['5y', '5年'], ['10y', '10年'], ['all', 'すべて']]} value=${range} onChange=${setRange} />`}>
-        <${LineChart} height=${260} xFmt=${v => { const d = new Date(v); return `${d.getFullYear() % 100}/${d.getMonth() + 1}` }} yFmt=${chart === 'value' ? manTick : v => Math.round(v).toLocaleString()} yZero=${chart !== 'price'} refX=${fcV.length ? [{ x: ymTs(fcV[0].ym), label: '試算' }] : []}
-          areas=${chart === 'value' ? [{ name: '含み益', color: 'var(--s4)', opacity: 0.15, points: view.filter(r => r.value != null).map(r => ({ x: ymTs(r.ym), lo: Math.min(r.cost, r.value), hi: Math.max(r.cost, r.value) })) }] : []}
-          series=${chart === 'value' ? [{ name: '時価', color: 'var(--s4)', points: actV.filter(r => r.value != null).map(r => ({ x: ymTs(r.ym), y: r.value })) }, { name: '時価（試算）', color: 'var(--s4)', dash: '5 4', points: [...joinPt, ...fcV].filter(r => r.value != null).map(r => ({ x: ymTs(r.ym), y: r.value })) }, { name: '取得額', color: 'var(--text3)', dash: '2 3', points: view.map(r => ({ x: ymTs(r.ym), y: r.cost })) }, { name: '掛金の累計', color: 'var(--s2)', dash: '2 3', points: view.map(r => ({ x: ymTs(r.ym), y: r.cumOwn })) }]
-            : chart === 'shares' ? [{ name: '持株数', color: 'var(--s4)', points: actV.filter(r => r.shares != null).map(r => ({ x: ymTs(r.ym), y: r.shares })) }, { name: '持株数（試算）', color: 'var(--s4)', dash: '5 4', points: [...joinPt, ...fcV].filter(r => r.shares != null).map(r => ({ x: ymTs(r.ym), y: r.shares })) }]
-            : [{ name: '株価（円）', color: 'var(--s4)', points: actV.filter(r => r.price != null).map(r => ({ x: ymTs(r.ym), y: n(r.price) })) }, { name: '株価（前提）', color: 'var(--s4)', dash: '5 4', points: fcV.map(r => ({ x: ymTs(r.ym), y: r.price })) }, { name: '平均取得単価', color: 'var(--text3)', dash: '2 3', points: view.filter(r => r.avg_cost != null).map(r => ({ x: ymTs(r.ym), y: n(r.avg_cost) })) }]}
-          tipFmt=${x => { const r = view.find(q => ymTs(q.ym) === x); return r && html`<b>${ymLabel(r.ym)}${r.forecast ? '（試算）' : ''}</b><div>時価 ${man1(r.value)}</div><div>取得額 ${man1(r.cost)}</div><div>株数 ${r.shares != null ? Math.round(r.shares).toLocaleString() : '—'}株・株価 ${yen(r.price)}</div>${r.split ? html`<div>株式分割 1株→${r.split}株</div>` : ''}` }} />
-        <p class="hint">株価は分割の月に下がって見えます（株数は同じ月に増えます）。</p>
+      <${Card} title="持株会の推移" sub=${fcEnd ? `点線の先は試算（${ymLabel(fcEnd.ym)}まで）。${fcEnd ? `その時点の時価 ${man1(fcEnd.value)}・取得額 ${man1(fcEnd.cost)}` : ''}` : ''} right=${html`<${Tabs} small tabs=${[['value', '時価と元本'], ['shares', '株数']]} value=${chart === 'shares' ? 'shares' : 'value'} onChange=${setChart} /><${Tabs} small tabs=${[['3y', '3年'], ['5y', '5年'], ['10y', '10年'], ['all', 'すべて']]} value=${range} onChange=${setRange} />`}>
+        ${chart !== 'shares' ? html`<${LineChart} height=${300} xFmt=${xFmt} yFmt=${manTick} y2Fmt=${v => `${Math.round(v).toLocaleString()}円`} refX=${refX}
+          areas=${[
+            { name: '掛金の累計', color: 'var(--s2)', opacity: 0.32, points: view.map(r => ({ x: ymTs(r.ym), lo: 0, hi: r.cumOwn })) },
+            { name: '奨励金の累計', color: 'var(--s5)', opacity: 0.45, points: view.map(r => ({ x: ymTs(r.ym), lo: r.cumOwn, hi: r.cumOwn + r.cumInc })) },
+            { name: '再投資した配当の累計', color: 'var(--s3)', opacity: 0.4, points: view.map(r => ({ x: ymTs(r.ym), lo: r.cumOwn + r.cumInc, hi: r.cost })) }]}
+          series=${[{ name: '時価（左・万円）', color: 'var(--s4)', width: 2.5, points: actV.filter(r => r.value != null).map(r => ({ x: ymTs(r.ym), y: r.value })) },
+            { color: 'var(--s4)', width: 2.5, dash: '5 4', points: [...joinPt, ...fcV].filter(r => r.value != null).map(r => ({ x: ymTs(r.ym), y: r.value })) },
+            { name: '株価（右・円）', axis: 'r', color: 'var(--text2)', width: 1.25, points: actV.filter(r => r.adjPrice != null).map(r => ({ x: ymTs(r.ym), y: r.adjPrice })) },
+            { axis: 'r', color: 'var(--text2)', width: 1.25, dash: '3 3', points: [...joinPt, ...fcV].filter(r => r.adjPrice != null).map(r => ({ x: ymTs(r.ym), y: r.adjPrice })) }]}
+          tipFmt=${x => { const r = view.find(q => ymTs(q.ym) === x); return r && html`<b>${ymLabel(r.ym)}${r.forecast ? '（試算）' : ''}</b><div>時価 <b>${man1(r.value)}</b>${r.est ? '（株数は推定）' : ''}</div>
+            <div>元本 ${man1(r.cost)}＝掛金 ${man1(r.cumOwn)}＋奨励金 ${man1(r.cumInc)}＋配当 ${man1(r.cumReinv)}</div><div>含み益 ${man1(r.gain, { sign: true })}</div>
+            <div>株価 ${yen(r.adjPrice)}${r.adjPrice != null && r.price != null && Math.round(r.adjPrice) !== Math.round(r.price) ? `（当時の株価 ${yen(r.price)}）` : ''}・${r.est ? '≈' : ''}${r.shares != null ? Math.round(r.shares).toLocaleString() : '—'}株</div>${r.split ? html`<div>株式分割 1株→${r.split}株</div>` : ''}` }} />
+        <p class="hint">帯は元本の内訳（下から 掛金・奨励金・再投資した配当）、太い線は時価（左の目盛り・万円）、細い線は株価（右の目盛り・円。分割を直して、いまの1株にそろえた値）。点線の先は試算。${rows.some(r => r.est) ? "持株数が報告書の月にしかない期間は、あいだの月の株数（と時価）を推定しています。" : ""}</p>`
+        : html`<${LineChart} height=${300} xFmt=${xFmt} yFmt=${v => Math.round(v).toLocaleString()} refX=${refX}
+          series=${[{ name: '持株数', color: 'var(--s4)', points: actV.filter(r => r.shares != null).map(r => ({ x: ymTs(r.ym), y: r.shares })) }, { name: '持株数（試算）', color: 'var(--s4)', dash: '5 4', points: [...joinPt, ...fcV].filter(r => r.shares != null).map(r => ({ x: ymTs(r.ym), y: r.shares })) }]}
+          tipFmt=${x => { const r = view.find(q => ymTs(q.ym) === x); return r && html`<b>${ymLabel(r.ym)}${r.forecast ? '（試算）' : ''}</b><div>${r.est ? '≈' : ''}${r.shares != null ? round(r.shares, 1).toLocaleString() : '—'}株${r.est ? '（推定）' : ''}</div>${r.split ? html`<div>株式分割 1株→${r.split}株</div>` : ''}` }} />
+        <p class="hint">${splitTxt ? `分割の月に株数が増えます（${splitTxt}）。` : "株式分割は「試算の前提」に入れると、その月に株数が増えます。"}${rows.some(r => r.est) ? "報告書のない月の株数は推定です。" : ""}</p>`}
       <//>
       <${Card} title="年ごとの配当" sub=${`${divMode === 'net' ? '税引後（再投資される額）' : '税引前'}・万円。薄い棒は試算を含む年`} right=${html`<${Tabs} small tabs=${[['net', '税引後'], ['gross', '税引前']]} value=${divMode} onChange=${setDivMode} />`}>
         <${Columns} height=${240} data=${years.map(([y, o]) => ({ x: Number(y), label: y.slice(2), value: divMode === 'net' ? o.net : o.gross, color: o.fc ? 'color-mix(in srgb, var(--s4) 45%, transparent)' : 'var(--s4)', o }))} maxY=${Math.max(0, ...years.map(([, o]) => o.gross))} yFmt=${v => round(v, 1)} color="var(--s4)"
@@ -210,8 +244,8 @@ function EsppTable({ all, cur, onEdit, onAdd }) {
         <td class="sticky-c nowrap">${r.ym.replace('-', '/')}${r.forecast ? html` <small class="muted">試算</small>` : ''}${r.split ? html` <span class="pill small">分割×${r.split}</span>` : ''}</td>
         <td class="num">${r2(r.contrib)}</td><td class="num">${d(r.bonus)}</td><td class="num muted">${r1(r.cumOwn)}</td>
         <td class="num">${r2(r.incentive)}</td><td class="num muted">${r2(r.cumInc)}</td>
-        <td class="num">${r.shares_bought != null ? r2(r.shares_bought) : ''}</td><td class="num">${r.shares != null ? round(r.shares, 2).toLocaleString() : ''}</td><td class="num">${r.avg_cost != null ? Math.round(r.avg_cost).toLocaleString() : ''}</td>
-        <td class="num">${r.price != null ? Math.round(r.price).toLocaleString() : ''}</td><td class="num b">${r.value != null ? r1(r.value) : ''}</td><td class="num muted">${r1(r.cost)}</td><td class=${cls('num', r.gain < 0 && 'neg')}>${r.gain != null ? r1(r.gain) : ''}</td>
+        <td class="num">${r.shares_bought != null ? r2(r.shares_bought) : ''}</td><td class=${cls("num", r.est && "muted")} title=${r.est ? "報告書のない月の推定" : ""}>${r.shares != null ? `${r.est ? "≈" : ""}${round(r.shares, r.est ? 1 : 2).toLocaleString()}` : ''}</td><td class="num">${r.avg_cost != null ? Math.round(r.avg_cost).toLocaleString() : ''}</td>
+        <td class="num" title=${r.adjPrice != null && r.price != null && Math.round(r.adjPrice) !== Math.round(r.price) ? `いまの1株に直すと ${Math.round(r.adjPrice).toLocaleString()}円` : ""}>${r.price != null ? Math.round(r.price).toLocaleString() : ''}</td><td class=${cls("num", !r.est && "b", r.est && "muted")}>${r.value != null ? `${r.est ? "≈" : ""}${r1(r.value)}` : ''}</td><td class="num muted">${r1(r.cost)}</td><td class=${cls('num', r.gain < 0 && 'neg')}>${r.gain != null ? r1(r.gain) : ''}</td>
         <td class="num">${r.dps != null ? r1(r.dps) : ''}</td><td class="num">${d(r.div_gross)}</td><td class="num muted">${d(r.div_tax)}</td><td class="num b">${d(r.div_net)}</td><td class="num muted">${r1(r.cumNet)}</td>
         <td class="muted small">${r.forecast ? (r.reinvNow ? `配当 ${r2(r.reinvNow)} を再投資` : '') : r.note}</td></tr>`)}</tbody>
     </table></div>

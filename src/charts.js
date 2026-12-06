@@ -44,14 +44,16 @@ export function Legend({ items }) {
 
 /* ---------------- 折れ線（帯つき） ----------------
    series: [{ name, color, points:[{x,y}], dash?, dots? }]
-   areas:  [{ name, color, opacity, points:[{x,lo,hi}] }]   */
-export function LineChart({ series = [], areas = [], height = 220, xFmt = String, yFmt = compact, tipFmt, yZero = true, refX = [], refY = [], xTicks, yTicks, legend = true, minY, maxY, onPoint }) {
+   areas:  [{ name, color, opacity, points:[{x,lo,hi}] }]
+   右の軸：series に axis: 'r' をつけると、その線だけ右の目盛り（y2Fmt）で描く  */
+export function LineChart({ series = [], areas = [], height = 220, xFmt = String, yFmt = compact, tipFmt, yZero = true, refX = [], refY = [], xTicks, yTicks, legend = true, minY, maxY, onPoint, y2Fmt = compact }) {
   const [ref, w] = useWidth()
   const [hv, setHv] = useState(null)
-  const M = { l: 44, r: 14, t: 12, b: 26 }
+  const right = series.filter(s => s.axis === 'r'), left = series.filter(s => s.axis !== 'r')
+  const M = { l: 44, r: right.length ? 50 : 14, t: 12, b: 26 }
   const allX = useMemo(() => [...new Set([...series.flatMap(s => s.points.map(p => p.x)), ...areas.flatMap(a => a.points.map(p => p.x))])].sort((a, b) => a - b), [series, areas])
   if (!allX.length) return html`<div ref=${ref} class="empty-chart">データがまだありません</div>`
-  let ys = [...series.flatMap(s => s.points.map(p => p.y)), ...areas.flatMap(a => a.points.flatMap(p => [p.lo, p.hi]))].filter(v => v != null && isFinite(v))
+  let ys = [...left.flatMap(s => s.points.map(p => p.y)), ...areas.flatMap(a => a.points.flatMap(p => [p.lo, p.hi]))].filter(v => v != null && isFinite(v))
   if (yZero) ys.push(0)
   if (minY != null) ys.push(minY); if (maxY != null) ys.push(maxY)
   const ticks = yTicks || niceTicks(Math.min(...ys), Math.max(...ys), height < 160 ? 3 : 4)
@@ -60,7 +62,11 @@ export function LineChart({ series = [], areas = [], height = 220, xFmt = String
   const iw = Math.max(10, w - M.l - M.r), ih = height - M.t - M.b
   const X = v => M.l + (v - x0) / (x1 - x0) * iw
   const Y = v => M.t + (1 - (v - y0) / (y1 - y0)) * ih
-  const path = pts => pts.filter(p => p.y != null && isFinite(p.y)).map((p, i) => `${i ? 'L' : 'M'}${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join('')
+  const ys2 = right.flatMap(s => s.points.map(p => p.y)).filter(v => v != null && isFinite(v))
+  const t2 = ys2.length ? niceTicks(Math.min(0, ...ys2), Math.max(...ys2), ticks.length - 1) : []
+  const Y2 = v => M.t + (1 - (v - t2[0]) / (t2[t2.length - 1] - t2[0] || 1)) * ih
+  const YS = s => (s.axis === 'r' ? Y2 : Y)
+  const path = (pts, YY = Y) => pts.filter(p => p.y != null && isFinite(p.y)).map((p, i) => `${i ? 'L' : 'M'}${X(p.x).toFixed(1)},${YY(p.y).toFixed(1)}`).join('')
   const band = pts => pts.length ? `M${pts.map(p => `${X(p.x).toFixed(1)},${Y(p.hi).toFixed(1)}`).join('L')}L${[...pts].reverse().map(p => `${X(p.x).toFixed(1)},${Y(p.lo).toFixed(1)}`).join('L')}Z` : ''
   const xt = xTicks || niceTicks(x0, x1, Math.max(2, Math.min(8, Math.floor(iw / 70)))).filter(v => v >= x0 && v <= x1)
   const move = e => {
@@ -75,19 +81,20 @@ export function LineChart({ series = [], areas = [], height = 220, xFmt = String
     <div style="position:relative">
       <svg width=${w} height=${height} onMouseMove=${move} onMouseLeave=${() => setHv(null)} onClick=${() => hv && onPoint && onPoint(hv.x)}>
         ${ticks.map(t => html`<g><line x1=${M.l} x2=${w - M.r} y1=${Y(t)} y2=${Y(t)} class=${t === 0 ? 'axis0' : 'grid'} /><text x=${M.l - 6} y=${Y(t) + 4} class="tick" text-anchor="end">${yFmt(t)}</text></g>`)}
+        ${t2.map(t => html`<text x=${w - M.r + 6} y=${Y2(t) + 4} class="tick" text-anchor="start">${y2Fmt(t)}</text>`)}
         ${xt.map(t => html`<text x=${X(t)} y=${height - 6} class="tick" text-anchor="middle">${xFmt(t)}</text>`)}
         ${refX.map(r => html`<g><line x1=${X(r.x)} x2=${X(r.x)} y1=${M.t} y2=${M.t + ih} class="ref" /><text x=${X(r.x) + 4} y=${M.t + 10} class="tick">${r.label}</text></g>`)}
         ${refY.map(r => html`<g><line x1=${M.l} x2=${w - M.r} y1=${Y(r.y)} y2=${Y(r.y)} class="ref" /><text x=${w - M.r} y=${Y(r.y) - 4} class="tick" text-anchor="end">${r.label}</text></g>`)}
         ${areas.map(a => html`<path d=${band(a.points)} fill=${a.color} opacity=${a.opacity ?? 0.14} />`)}
-        ${series.map(s => html`<path d=${path(s.points)} fill="none" stroke=${s.color} stroke-width=${s.width || 2} stroke-dasharray=${s.dash || ''} stroke-linejoin="round" stroke-linecap="round" />`)}
-        ${series.filter(s => s.dots).flatMap(s => s.points.filter(p => p.y != null).map(p => html`<circle cx=${X(p.x)} cy=${Y(p.y)} r="4.5" fill=${s.color} stroke="var(--surface)" stroke-width="2" />`))}
+        ${series.map(s => html`<path d=${path(s.points, YS(s))} fill="none" stroke=${s.color} stroke-width=${s.width || 2} stroke-dasharray=${s.dash || ''} stroke-linejoin="round" stroke-linecap="round" />`)}
+        ${series.filter(s => s.dots).flatMap(s => s.points.filter(p => p.y != null).map(p => html`<circle cx=${X(p.x)} cy=${YS(s)(p.y)} r="4.5" fill=${s.color} stroke="var(--surface)" stroke-width="2" />`))}
         ${hv && html`<g><line x1=${hv.px} x2=${hv.px} y1=${M.t} y2=${M.t + ih} class="cross" />
-          ${series.map(s => { const p = at(s, hv.x); return p && p.y != null ? html`<circle cx=${hv.px} cy=${Y(p.y)} r="4.5" fill=${s.color} stroke="var(--surface)" stroke-width="2" />` : null })}</g>`}
+          ${series.map(s => { const p = at(s, hv.x); return p && p.y != null ? html`<circle cx=${hv.px} cy=${YS(s)(p.y)} r="4.5" fill=${s.color} stroke="var(--surface)" stroke-width="2" />` : null })}</g>`}
       </svg>
       ${hv && html`<${Tip} x=${hv.px} y=${hv.py} w=${w}>
         ${tipFmt ? tipFmt(hv.x) : html`<b>${xFmt(hv.x)}</b>
           ${areas.map(a => { const p = a.points.find(q => q.x === hv.x); return p ? html`<div><i class="bd" style=${{ background: a.color }}></i>${a.name}: ${yFmt(p.lo)} 〜 ${yFmt(p.hi)}</div>` : null })}
-          ${series.map(s => { const p = at(s, hv.x); return p && p.y != null ? html`<div><i class="ln" style=${{ background: s.color }}></i>${s.name ? s.name + ': ' : ''}${yFmt(p.y)}</div>` : null })}`}
+          ${series.map(s => { const p = at(s, hv.x); return p && p.y != null ? html`<div><i class="ln" style=${{ background: s.color }}></i>${s.name ? s.name + ': ' : ''}${(s.axis === 'r' ? y2Fmt : yFmt)(p.y)}</div>` : null })}`}
       <//>`}
     </div>
   </div>`
