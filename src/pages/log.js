@@ -64,7 +64,12 @@ export const METRICS = {
 export function healthNorm(k, ys) {
   const M = METRICS[k], mx = Math.max(...ys)
   if (M?.pct && mx <= 1) return y => y * 100
-  if (k === 'sleep_hours' && mx > 24) return mx > 1440 ? y => y / 3600 : y => y / 60
+  // 睡眠の単位（時間・分・秒）は真ん中の値で決める。24を超えるおかしな日が1つあっても、全部を分とみなさない
+  if (k === 'sleep_hours') {
+    const s = [...ys].sort((a, b) => a - b), md = s[Math.floor(s.length / 2)]
+    if (md > 1440) return y => y / 3600
+    if (md > 24) return y => y / 60
+  }
   return y => y
 }
 
