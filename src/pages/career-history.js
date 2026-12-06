@@ -20,7 +20,8 @@ const REFLECT = [
 ]
 
 /* ================= 経歴 ================= */
-const per = (a, b) => { const d = ymDiff(a, b ? keyToDate(b) : new Date()); return `${d.y}年${d.m}ヶ月` }
+// 終わりの日はその日まで在籍として数える（4/1〜3/31 で1年）
+const per = (a, b) => { const d = ymDiff(a, b ? addDays(keyToDate(b), 1) : new Date()); return d.y && !d.m ? `${d.y}年` : `${d.y ? d.y + '年' : ''}${d.m}ヶ月` }
 const KIND_ICON = { edu: '🎓', other: '🧭' }
 export function CareerHistory({ s }) {
   const [edit, setEdit] = useState(null)
