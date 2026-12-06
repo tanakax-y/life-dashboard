@@ -70,7 +70,10 @@ export function llColumn(ll, key) {
   return (ll.items || []).filter(i => ids.has(i.column_id))
 }
 // LifeLog の本棚のカード → 本棚の本（data.lifelog でつないだもの、なければ書名で）
+// 本棚が数千冊になっても重くならないよう、本ごとの書名の正規化は1回だけ計算して覚えておく
+const normCache = new WeakMap()
+const normOf = b => { let v = normCache.get(b); if (v == null) { v = normTitle(b.title); normCache.set(b, v) } return v }
 export function bookOfLifelog(item, books) {
   const t = normTitle(cleanTitle(item.content))
-  return books.find(b => b.data?.lifelog === item.id) || (t.length >= 3 ? books.find(b => { const x = normTitle(b.title); return x && (x.includes(t) || t.includes(x)) }) : null) || null
+  return books.find(b => b.data?.lifelog === item.id) || (t.length >= 3 ? books.find(b => { const x = normOf(b); return x && (x.includes(t) || t.includes(x)) }) : null) || null
 }

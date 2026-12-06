@@ -20,3 +20,6 @@ desktop.ini
 # その他
 node_modules/
 .DS_Store
+
+# 本の取り込み用の一時データ（購入履歴。コミットしない）
+_import*

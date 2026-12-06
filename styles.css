@@ -510,6 +510,21 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .cover.xs span { font-size: 14px; }
 .bk-amz { margin-left: auto; color: var(--text2); text-decoration: none; }
 .bk-amz:hover { color: var(--text); text-decoration: underline; }
+/* 紙・電子の目印（表紙の左下）、まとめて変える帯、続きを見る */
+.cover { position: relative; }
+.bk-fmt { position: absolute; left: 3px; bottom: 3px; font-size: 10px; font-weight: 700; line-height: 1; padding: 3px 5px; border-radius: 4px; color: #fff; background: rgba(40,40,40,.72); pointer-events: none; }
+.bk-fmt.ebook { background: color-mix(in oklab, var(--s1) 88%, #000); }
+.bk-fmt.audio { background: color-mix(in oklab, var(--s7) 88%, #000); }
+.bk-tools select { max-width: 220px; }
+.bk-bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; margin-bottom: 10px; position: sticky; top: 8px; z-index: 5; box-shadow: 0 0 0 1px var(--accent), 0 4px 14px rgba(0,0,0,.1); }
+.bk-bulk input { width: 200px; padding: 5px 8px; }
+.bk-bulk select { width: auto; padding: 5px 8px; }
+.bk-table tbody tr.on { background: var(--accent-weak); }
+.bk-table .bk-au { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.bk-table small { color: var(--muted); }
+.bk-selall { padding: 8px 12px; border-top: 1px solid var(--border); }
+.bk-more { display: flex; gap: 12px; align-items: center; justify-content: center; margin: 16px 0 6px; }
+.bk-plan { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 8px; background: var(--surface2); }
 .pr-list { list-style: none; display: flex; flex-direction: column; }
 .pr-list li { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .pr-list li:last-child { border: 0; }

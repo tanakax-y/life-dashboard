@@ -119,7 +119,8 @@ class Remote {
   async loadAll() {
     const res = await Promise.all([
       sb.from('ld_profile').select('*').maybeSingle(),
-      ...TABLES.map(t => fetchAll(() => sb.from(t).select('*').order(ORDER[t]))),
+      // 並べる列が同じ値の行があっても、ページの境目で抜けたり重なったりしないよう id でも並べる
+      ...TABLES.map(t => fetchAll(() => sb.from(t).select('*').order(ORDER[t]).order('id'))),
     ])
     const [pr, ...lists] = res
     if (pr.error) throw pr.error
@@ -131,9 +132,13 @@ class Remote {
     const { error } = await sb.from('ld_profile').upsert({ ...row, user_id: this.userId, updated_at: nowIso() })
     if (error) throw error
   }
-  async insert(t, rows) { const { error } = await sb.from(t).insert(rows.map(r => ({ ...r, user_id: this.userId }))); if (error) throw error }
+  async insert(t, rows) { for (const part of chunks(rows)) { const { error } = await sb.from(t).insert(part.map(r => ({ ...r, user_id: this.userId }))); if (error) throw error } }
   async update(t, id, patch) {
     const { error } = await sb.from(t).update(HAS_UPDATED.has(t) ? { ...patch, updated_at: nowIso() } : patch).eq('id', id); if (error) throw error
+  }
+  async updateMany(t, ids, patch) {
+    const p = HAS_UPDATED.has(t) ? { ...patch, updated_at: nowIso() } : patch
+    for (const part of chunks(ids, 200)) { const { error } = await sb.from(t).update(p).in('id', part); if (error) throw error }
   }
   async remove(t, id) { const { error } = await sb.from(t).delete().eq('id', id); if (error) throw error }
   async upsertBalances(rows) {
@@ -191,7 +196,7 @@ class Remote {
     for (const group of byShape(rows.map(({ created_at, ...r }) => ({ ...r, ...stamp, user_id: this.userId }))))
       for (const part of chunks(group)) { const { error } = await sb.from(t).upsert(part, { onConflict, ignoreDuplicates }); if (error) throw error }
   }
-  async reload(t) { return fetchAll(() => sb.from(t).select('*').order(ORDER[t])) }
+  async reload(t) { return fetchAll(() => sb.from(t).select('*').order(ORDER[t]).order('id')) }
   async removeMany(t, ids) { for (const part of chunks(ids, 200)) { const { error } = await sb.from(t).delete().in('id', part); if (error) throw error } }
 }
 
@@ -222,6 +227,7 @@ class Local {
   async saveProfile(row) { await this.write(d => { d.profile = { ...d.profile, ...row } }) }
   async insert(t, rows) { await this.write(d => { (d[t] ||= []).push(...rows.map(r => ({ created_at: nowIso(), ...r }))) }) }
   async update(t, id, patch) { await this.write(d => { d[t] = (d[t] || []).map(r => (r.id === id ? { ...r, ...patch } : r)) }) }
+  async updateMany(t, ids, patch) { const s = new Set(ids); await this.write(d => { d[t] = (d[t] || []).map(r => (s.has(r.id) ? { ...r, ...patch } : r)) }) }
   async remove(t, id) {
     await this.write(d => {
       d[t] = (d[t] || []).filter(r => r.id !== id)
@@ -317,12 +323,19 @@ export const api = {
   async addMany(t, rows) {
     const rs = rows.map((row, i) => ({ id: uuid(), created_at: nowIso(), ...(ORDER[t] === 'position' ? { position: Date.now() + i } : {}), ...row }))
     S[t] = sortRows(t, [...S[t], ...rs]); emit()
-    try { await S.backend.insert(t, rs.map(({ created_at, ...x }) => x)) } catch (e) { fail(e); const ids = new Set(rs.map(r => r.id)); S[t] = S[t].filter(x => !ids.has(x.id)); emit() }
+    try { await S.backend.insert(t, rs.map(({ created_at, ...x }) => x)); return true } catch (e) { fail(e); const ids = new Set(rs.map(r => r.id)); S[t] = S[t].filter(x => !ids.has(x.id)); emit(); return false }
   },
   async update(t, id, patch) {
     const prev = S[t].find(x => x.id === id)
     S[t] = sortRows(t, S[t].map(x => (x.id === id ? { ...x, ...patch } : x))); emit()
     try { await S.backend.update(t, id, patch) } catch (e) { fail(e); if (prev) { S[t] = sortRows(t, S[t].map(x => (x.id === id ? prev : x))); emit() } }
+  },
+  // たくさんの行に同じ変更を当てる（本棚のまとめてカテゴリ分けなど）
+  async updateMany(t, ids, patch) {
+    if (!ids.length) return
+    const prev = S[t], s = new Set(ids)
+    S[t] = sortRows(t, S[t].map(x => (s.has(x.id) ? { ...x, ...patch } : x))); emit()
+    try { await S.backend.updateMany(t, ids, patch) } catch (e) { fail(e); S[t] = prev; emit() }
   },
   async remove(t, id) {
     const prev = S[t]
