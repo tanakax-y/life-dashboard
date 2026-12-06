@@ -1,6 +1,6 @@
 // キャリア：経歴（職歴・ライフライン・資格・棚卸の問い）と、スキル（保有スキル・ポータブルスキル・社会人基礎力）
 // 職歴（ld_career）・スキル（ld_skills）・棚卸の問い（settings.reflect）は、以前「振り返り・棚卸」にあったものをそのまま使う
-import { html, useState, useMemo, keyToDate, todayKey, fmtDate, fmtYM, ymDiff, round, groupBy, avg, cls } from '../lib.js'
+import { html, useState, useMemo, keyToDate, dayKey, addDays, todayKey, fmtDate, fmtYM, ymDiff, round, groupBy, avg, cls } from '../lib.js'
 import { api, toast } from '../store.js'
 import { Card, Empty, Pill, FormModal, InlineText, go } from '../ui.js'
 import { Icon } from '../icons.js'
@@ -77,7 +77,7 @@ export function CareerHistory({ s }) {
     <${Certs} s=${s} />
     <div class="section-h"><h2>棚卸の問い</h2><span class="muted small">答えはクリックして書けます。時々読み返して更新する</span></div>
     <div class="grid g-2">${REFLECT.map(([k, q]) => html`<div class="card reflect"><b>${q}</b><${InlineText} value=${refl[k]} onSave=${v => api.setting('reflect', { ...refl, [k]: v })} placeholder="まだ書いていません" /></div>`)}</div>
-    ${edit && html`<${CareerModal} edit=${edit} orgs=${orgs} onClose=${() => setEdit(null)} />`}
+    ${edit && html`<${CareerModal} edit=${edit} orgs=${orgs} rows=${rows} onClose=${() => setEdit(null)} />`}
   `
 }
 
@@ -86,7 +86,7 @@ const LABELS = {
   edu: { org: '学校名', orgPh: '例：〇〇大学', role: '学部・学科・コース', rolePh: '例：経済学部 経営学科', start: '入学', end: '卒業（在学中なら空欄）', summary: '何を学んだか', ach: '活動・成果（部活・研究・資格など）', title: '学歴' },
   other: { org: '名前', orgPh: '例：ロンドン留学／育児休業／NPO のボランティア', role: '内容・役割', rolePh: '例：語学学校・ホームステイ', start: '始まり', end: '終わり（続いていれば空欄）', summary: '何をしたか', ach: '成果・誇れること', title: '経歴' },
 }
-function CareerModal({ edit, orgs, onClose }) {
+function CareerModal({ edit, orgs, rows, onClose }) {
   const isNew = !edit.id
   const v0 = { ...edit, kind: kindOf(edit) }
   const L = k => LABELS[k] || LABELS.job
@@ -102,7 +102,12 @@ function CareerModal({ edit, orgs, onClose }) {
     { key: 'satisfaction', label: '満足度', type: 'range', min: 1, max: 10 },
   ]
   return html`<${FormModal} title=${`${L(v0.kind).title}を${isNew ? '追加' : '編集'}`} wide value=${v0} onClose=${onClose} fields=${fields}
-    onSave=${row => { const r = { ...row, org: (row.org || '').trim(), role: (row.role || '').trim() }; isNew ? api.add('ld_career', r) : api.update('ld_career', edit.id, r) }}
+    onSave=${row => {
+      const r = { ...row, org: (row.org || '').trim(), role: (row.role || '').trim() }
+      // 同じ会社で「現在」のままの役割があり、新しい役割があとから始まるなら、その前日で終わりにする（異動）
+      if (isNew && r.kind === 'job' && r.start_date) for (const c of rows) if (c.id !== edit.id && kindOf(c) === 'job' && !c.end_date && normName(c.org) === normName(r.org) && c.start_date < r.start_date) api.update('ld_career', c.id, { end_date: dayKey(addDays(keyToDate(r.start_date), -1)) })
+      isNew ? api.add('ld_career', r) : api.update('ld_career', edit.id, r)
+    }}
     onDelete=${!isNew ? () => api.remove('ld_career', edit.id) : null} />`
 }
 
