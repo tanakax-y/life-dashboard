@@ -119,7 +119,7 @@ function Register({ s }) {
         <div class="risk-h"><span class=${'score-b lv-' + level(r.likelihood * r.impact)}>${r.likelihood * r.impact}</span><b>${r.title}</b><span style="flex:1"></span><${Pill}>${RISK_CATS[r.category] || r.category}<//><${Pill}>${STATUS[r.status]}<//></div>
         ${r.mitigation && html`<div class="car-k"><span>対策</span><p>${r.mitigation}</p></div>`}
         ${r.indicator && html`<div class="car-k"><span>兆し</span><p>${r.indicator}</p></div>`}
-        ${(() => { const ps = (s.ld_insurance_policies || []).filter(x => !x.archived && (x.risk_ids || []).includes(r.id)); return ps.length ? html`<div class="car-k"><span>保険</span><p>${ps.map(x => `${x.name}${x.death_benefit ? `（死亡 ${Number(x.death_benefit).toLocaleString()}万円）` : x.hospital_daily ? `（入院日額 ${Number(x.hospital_daily).toLocaleString()}円）` : ''}`).join('・')}</p></div>` : null })()}
+        ${(() => { const ps = (s.ld_insurance_policies || []).filter(x => !x.archived && (x.risk_ids || []).includes(r.id)); return ps.length ? html`<div class="car-k"><span>保険</span><p>${ps.map(x => { const b = benefitSummary(x).slice(0, 2); return `${x.name}${b.length ? `（${b.join('・')}）` : ''}` }).join('・')}</p></div>` : null })()}
         ${r.review_date && html`<small class=${r.review_date < todayKey() ? 'neg' : 'muted'}>見直し日 ${fmtDate(r.review_date)}</small>`}
       </div>`)}</div>
     </div>`}
@@ -137,7 +137,32 @@ function Register({ s }) {
 }
 
 /* ================= 保険・保障 ================= */
-export const INS_TYPES = { life: '生命（死亡）', medical: '医療', cancer: 'がん', income: '就業不能・収入保障', nursing: '介護', pension: '個人年金・貯蓄', fire: '火災', earthquake: '地震', auto: '自動車', liability: '個人賠償', other: 'その他' }
+export const INS_TYPES = { life: '生命（死亡）', medical: '医療', cancer: 'がん', income: '就業不能・収入保障', nursing: '介護', pension: '個人年金・貯蓄', accident: '傷害（ケガ）', fire: '火災', earthquake: '地震', auto: '自動車', liability: '個人賠償', other: 'その他' }
+// 保障の種類ごとに、入力欄を出す金額（主な種類と「ほかに含む保障」のどれかに当たれば出す。入力済みの欄はいつも出す）
+const BENEFIT_FOR = {
+  death_benefit: ['life', 'income', 'accident', 'auto', 'other'],
+  disability_benefit: ['life', 'income', 'accident', 'auto', 'other'],
+  hospital_daily: ['medical', 'cancer', 'accident', 'other'],
+  surgery_benefit: ['medical', 'cancer', 'accident', 'other'],
+  cancer_lump: ['cancer', 'medical', 'other'],
+  illness_lump: ['medical', 'cancer', 'life', 'income', 'nursing', 'other'],
+  pension_yearly: ['pension', 'nursing', 'other'], pension_start_age: ['pension', 'nursing', 'other'], pension_years: ['pension', 'nursing', 'other'],
+  damage_benefit: ['fire', 'earthquake', 'auto', 'other'],
+  liability_benefit: ['liability', 'auto', 'fire', 'accident', 'other'],
+}
+const insTypes = x => [x.type, ...(x.extra_types || []).filter(t => t !== x.type)]
+const showFor = key => v => { const val = v[key]; if (val != null && val !== '') return true; const ts = insTypes(v); return BENEFIT_FOR[key].some(t => ts.includes(t)) }
+const manY = v => `${Number(v).toLocaleString()}万円`
+const has = v => v != null && v !== ''
+// 年金の受け取り方（例：年60万円・65歳から10年間）
+export const pensionText = x => has(x.pension_yearly) ? `年${manY(x.pension_yearly)}${has(x.pension_start_age) ? `・${x.pension_start_age}歳から` : ''}${has(x.pension_years) ? `${x.pension_years}年間` : '終身'}` : ''
+// 保障の要点（リスク台帳などで1行で見せる）
+export const benefitSummary = x => [
+  has(x.death_benefit) && `死亡 ${manY(x.death_benefit)}`, has(x.disability_benefit) && `後遺障害 ${manY(x.disability_benefit)}`,
+  has(x.hospital_daily) && `入院日額 ${Number(x.hospital_daily).toLocaleString()}円`, has(x.surgery_benefit) && `手術 ${manY(x.surgery_benefit)}`,
+  has(x.cancer_lump) && `がん診断 ${manY(x.cancer_lump)}`, has(x.illness_lump) && `疾病一時金 ${manY(x.illness_lump)}`,
+  has(x.pension_yearly) && `年金 ${pensionText(x)}`, has(x.damage_benefit) && `損害 ${manY(x.damage_benefit)}`, has(x.liability_benefit) && `賠償 ${manY(x.liability_benefit)}`,
+].filter(Boolean)
 const FREQ = { monthly: '月払い', yearly: '年払い', lump: '一時払い', done: '払込済み' }
 const yen0 = v => (v == null || v === '' ? '' : `${Number(v).toLocaleString()}円`)
 function Policies({ s }) {
@@ -147,6 +172,8 @@ function Policies({ s }) {
   const death = pols.reduce((a, x) => a + Number(x.death_benefit || 0), 0)
   const hosp = pols.reduce((a, x) => a + Number(x.hospital_daily || 0), 0)
   const surrender = pols.reduce((a, x) => a + Number(x.surrender_value || 0), 0)
+  const sumOf = k => pols.reduce((a, x) => a + Number(x[k] || 0), 0)
+  const cancer = sumOf('cancer_lump'), illness = sumOf('illness_lump'), pension = sumOf('pension_yearly')
   const riskTitle = Object.fromEntries((s.ld_risks || []).map(r => [r.id, r.title]))
   const accName = Object.fromEntries(s.ld_accounts.map(a => [a.id, a.name]))
   return html`
@@ -158,13 +185,20 @@ function Policies({ s }) {
       <${Stat} label="年間の保険料" value=${`${Math.round(yearly).toLocaleString()}円`} sub=${`月あたり ${Math.round(yearly / 12).toLocaleString()}円`} />
       <${Stat} label="死亡保険金の合計" value=${`${death.toLocaleString()}万円`} />
       <${Stat} label="入院日額の合計" value=${`${hosp.toLocaleString()}円`} />
+      ${cancer > 0 && html`<${Stat} label="がん診断一時金の合計" value=${manY(cancer)} />`}
+      ${illness > 0 && html`<${Stat} label="疾病一時金の合計" value=${manY(illness)} sub="三大疾病・特定疾病など" />`}
+      ${pension > 0 && html`<${Stat} label="個人年金の受取" value=${`年${manY(pension)}`} />`}
       <${Stat} label="解約返戻金の目安" value=${`${surrender.toLocaleString()}万円`} />
     </div>
     <div class="stack">${pols.map(x => html`<div class="card risk" onClick=${() => setEdit(x)}>
-      <div class="risk-h"><b>${x.name}</b>${x.insurer && html`<small class="muted">${x.insurer}</small>`}<span style="flex:1"></span><${Pill}>${INS_TYPES[x.type] || x.type}<//><${Pill}>${FREQ[x.premium_freq]}${x.premium ? ` ${yen0(x.premium)}` : ''}<//></div>
+      <div class="risk-h"><b>${x.name}</b>${x.insurer && html`<small class="muted">${x.insurer}</small>`}<span style="flex:1"></span>${insTypes(x).map(t => html`<${Pill}>${INS_TYPES[t] || t}<//>`)}<${Pill}>${FREQ[x.premium_freq]}${x.premium ? ` ${yen0(x.premium)}` : ''}<//></div>
       <div class="ins-grid">
         ${x.insured && html`<div><span>被保険者</span>${x.insured}</div>`}${x.beneficiary && html`<div><span>受取人</span>${x.beneficiary}</div>`}
-        ${x.death_benefit != null && html`<div><span>死亡保険金</span>${Number(x.death_benefit).toLocaleString()}万円</div>`}${x.hospital_daily != null && html`<div><span>入院日額</span>${yen0(x.hospital_daily)}</div>`}
+        ${has(x.death_benefit) && html`<div><span>死亡保険金</span>${manY(x.death_benefit)}</div>`}${has(x.disability_benefit) && html`<div><span>後遺障害・高度障害</span>${manY(x.disability_benefit)}</div>`}
+        ${has(x.hospital_daily) && html`<div><span>入院日額</span>${yen0(x.hospital_daily)}</div>`}${has(x.surgery_benefit) && html`<div><span>手術給付金</span>${manY(x.surgery_benefit)}／回</div>`}
+        ${has(x.cancer_lump) && html`<div><span>がん診断一時金</span>${manY(x.cancer_lump)}</div>`}${has(x.illness_lump) && html`<div><span>疾病一時金（三大疾病など）</span>${manY(x.illness_lump)}</div>`}
+        ${has(x.pension_yearly) && html`<div><span>年金の受け取り</span>${pensionText(x)}</div>`}
+        ${has(x.damage_benefit) && html`<div><span>損害の補償（物）</span>${manY(x.damage_benefit)}</div>`}${has(x.liability_benefit) && html`<div><span>賠償の補償</span>${manY(x.liability_benefit)}</div>`}
         ${x.paid_until && html`<div><span>払込終了</span>${fmtDate(x.paid_until)}</div>`}<div><span>保障</span>${x.coverage_end ? `${fmtDate(x.coverage_end)}まで` : '終身'}</div>
         ${x.surrender_value != null && html`<div><span>解約返戻金</span>${Number(x.surrender_value).toLocaleString()}万円${x.account_id ? `（バランスシート「${accName[x.account_id] || ''}」）` : ''}</div>`}
       </div>
@@ -177,8 +211,20 @@ function Policies({ s }) {
         { key: 'name', label: '保険の名前', full: true, check: v => (!v ? '名前を入れてください' : null), placeholder: '例：終身保険（65歳払込）' },
         { key: 'insurer', label: '保険会社' }, { key: 'type', label: '種類', type: 'select', options: Object.entries(INS_TYPES) },
         { key: 'insured', label: '被保険者', placeholder: '本人・配偶者・子ども など' }, { key: 'beneficiary', label: '受取人' },
-        { key: 'death_benefit', label: '死亡・高度障害の保険金', type: 'number', unit: '万円', min: 0 }, { key: 'hospital_daily', label: '入院日額', type: 'number', unit: '円', min: 0 },
-        { key: 'other_benefits', label: '保障の内容（特約・一時金・給付条件など）', type: 'textarea', full: true },
+        { key: 'extra_types', label: 'ほかに含む保障（死亡と損害の両方がある、特約で医療もつく など）', type: 'custom', full: true,
+          render: (val, set, all) => html`<div class="chips">${Object.entries(INS_TYPES).filter(([k]) => k !== all.type).map(([k, l]) => { const on = (val || []).includes(k); return html`<label class="check"><input type="checkbox" checked=${on} onChange=${() => set(on ? (val || []).filter(x => x !== k) : [...(val || []), k])} /> ${l}</label>` })}</div>` },
+        { key: 'death_benefit', label: '死亡保険金', type: 'number', unit: '万円', min: 0, show: showFor('death_benefit') },
+        { key: 'disability_benefit', label: '後遺障害・高度障害の保険金（死亡と別の額のとき）', type: 'number', unit: '万円', min: 0, show: showFor('disability_benefit') },
+        { key: 'hospital_daily', label: '入院日額', type: 'number', unit: '円', min: 0, show: showFor('hospital_daily') },
+        { key: 'surgery_benefit', label: '手術給付金（1回あたり）', type: 'number', unit: '万円', min: 0, step: 'any', show: showFor('surgery_benefit') },
+        { key: 'cancer_lump', label: 'がん診断一時金', type: 'number', unit: '万円', min: 0, show: showFor('cancer_lump') },
+        { key: 'illness_lump', label: '疾病の一時金（三大疾病・特定疾病など）', type: 'number', unit: '万円', min: 0, show: showFor('illness_lump') },
+        { key: 'pension_yearly', label: '年金の受取額（1年あたり）', type: 'number', unit: '万円', min: 0, step: 'any', show: showFor('pension_yearly') },
+        { key: 'pension_start_age', label: '受け取りを始める年齢', type: 'number', unit: '歳', min: 0, max: 120, show: showFor('pension_start_age') },
+        { key: 'pension_years', label: '受け取る年数（終身なら空）', type: 'number', unit: '年', min: 1, show: showFor('pension_years') },
+        { key: 'damage_benefit', label: '損害の補償（建物・家財・車など物の損害）', type: 'number', unit: '万円', min: 0, show: showFor('damage_benefit') },
+        { key: 'liability_benefit', label: '賠償の補償（相手のケガや物への賠償）', type: 'number', unit: '万円', min: 0, show: showFor('liability_benefit') },
+        { key: 'other_benefits', label: '保障の内容（特約・給付条件・上の欄にない給付など）', type: 'textarea', full: true },
         { key: 'premium', label: '保険料（1回分）', type: 'number', unit: '円', min: 0 }, { key: 'premium_freq', label: '払い方', type: 'select', options: Object.entries(FREQ) },
         { key: 'paid_until', label: '払込が終わる日', type: 'date' }, { key: 'coverage_end', label: '保障が終わる日（終身なら空）', type: 'date' },
         { key: 'surrender_value', label: '解約返戻金の目安', type: 'number', unit: '万円', min: 0 },
@@ -186,7 +232,7 @@ function Policies({ s }) {
         { key: 'note', label: 'メモ', type: 'textarea', full: true },
       ]}
       extra=${(v, set) => html`<div class="field full"><label>この保険で備えるリスク（リスク台帳）</label>${(s.ld_risks || []).length ? html`<ul class="tpl">${s.ld_risks.map(r => html`<li><label class="check"><input type="checkbox" checked=${!!v['r_' + r.id]} onChange=${e => set('r_' + r.id, e.target.checked)} /> ${r.title}</label><small class="muted">${RISK_CATS[r.category] || ''}・影響${r.impact}</small></li>`)}</ul>` : html`<p class="muted small">リスク台帳がまだ空です。「リスク台帳」タブで追加すると、ここでつなげます。</p>`}</div>`}
-      onSave=${(o, v) => { const row = { ...o, account_id: o.account_id || null, risk_ids: (s.ld_risks || []).filter(r => v['r_' + r.id]).map(r => r.id) }; if (edit.id) api.update('ld_insurance_policies', edit.id, row); else api.add('ld_insurance_policies', { ...row, archived: false }) }}
+      onSave=${(o, v) => { const row = { ...o, extra_types: (o.extra_types || []).filter(t => t !== o.type), account_id: o.account_id || null, risk_ids: (s.ld_risks || []).filter(r => v['r_' + r.id]).map(r => r.id) }; if (edit.id) api.update('ld_insurance_policies', edit.id, row); else api.add('ld_insurance_policies', { ...row, archived: false }) }}
       onDelete=${edit.id ? () => api.remove('ld_insurance_policies', edit.id) : null} />`}`
 }
 
