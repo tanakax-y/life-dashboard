@@ -524,6 +524,18 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .bk-table .bk-au { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .bk-table small { color: var(--muted); }
 .bk-selall { padding: 8px 12px; border-top: 1px solid var(--border); }
+/* 並べ替えの区切り（年・あ行・ジャンル…）と、そこへ飛ぶ目次 */
+.bk-index { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.bk-ix { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; display: inline-flex; gap: 5px; align-items: baseline; }
+.bk-ix small { color: var(--muted); font-size: 11px; }
+.bk-ix:hover { background: var(--hover); }
+.bk-ix.on { border-color: var(--accent); background: var(--accent-weak); }
+.bk-head { grid-column: 1 / -1; display: flex; gap: 8px; align-items: baseline; padding: 10px 2px 4px; border-bottom: 1px solid var(--border); scroll-margin-top: 70px; }
+.books > .bk-head:first-child, .bk-shelf > .bk-head:first-child { padding-top: 0; }
+.bk-head b, .bk-head-row b { font-size: 15px; }
+.bk-table tbody tr.bk-head-row { cursor: default; background: var(--hover); scroll-margin-top: 70px; }
+.bk-head-row td { display: table-cell; padding: 8px 10px; }
+.bk-head-row small { margin-left: 8px; }
 .bk-more { display: flex; gap: 12px; align-items: center; justify-content: center; margin: 16px 0 6px; }
 .bk-plan { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 8px; background: var(--surface2); }
 .pr-list { list-style: none; display: flex; flex-direction: column; }

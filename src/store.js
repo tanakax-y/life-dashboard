@@ -54,6 +54,60 @@ export const storedSession = () => {
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: netFetch } })
 
+/* ================= オフライン（段階2：書き込みを端末にためて、電波が戻ったら送る） =================
+   電波がないときの保存は、操作（追加・変更・削除）を順番どおり localStorage にためておく。画面にはすぐ反映し、
+   電波が戻ったら古い順に送る。送るまでに読み込み直しても、ためた操作を重ねて表示する（消えたように見えない） */
+const OUTBOX_PREFIX = 'ld_outbox:'
+export const outbox = {
+  uid: '', list: [], subs: new Set(),
+  load(uid) { this.uid = uid || ''; try { this.list = JSON.parse(localStorage.getItem(OUTBOX_PREFIX + this.uid) || '[]') } catch { this.list = [] } this.emit() },
+  save() { try { if (this.list.length) localStorage.setItem(OUTBOX_PREFIX + this.uid, JSON.stringify(this.list)); else localStorage.removeItem(OUTBOX_PREFIX + this.uid) } catch (e) { console.error(e) } this.emit() },
+  push(op, args) { this.list.push({ op, args, at: nowIso() }); this.save() },
+  shift() { this.list.shift(); this.save() },
+  emit() { this.subs.forEach(f => f(this.list.length)) },
+}
+export function usePending() {
+  const [n, setN] = useState(outbox.list.length)
+  useEffect(() => { outbox.subs.add(setN); setN(outbox.list.length); return () => outbox.subs.delete(setN) }, [])
+  return n
+}
+const OFFLINE_MSG = 'オフラインのため保存できません'
+const isNetErr = e => String(e?.message || e).includes(OFFLINE_MSG)
+// ログインの期限切れ（電波が戻った直後など）は、操作を捨てずに次の機会に送り直す
+const isAuthErr = e => /^PGRST30/.test(e?.code || '') || /JWT/i.test(e?.message || '')
+
+// 追加・変更・削除を、手元のデータ（{ テーブル名: 行の配列 }）に当てる。デモの保存と、ためた操作の重ね表示で共通
+const MUT = {
+  saveProfile(d, row) { d.profile = { ...(d.profile || {}), ...row } },
+  insert(d, t, rows) { const l = (d[t] ||= []); for (const r of rows) if (r.id == null || !l.some(x => x.id === r.id)) l.push({ created_at: nowIso(), ...r }) },
+  update(d, t, id, patch) { d[t] = (d[t] || []).map(r => (r.id === id ? { ...r, ...patch } : r)) },
+  updateMany(d, t, ids, patch) { const s = new Set(ids); d[t] = (d[t] || []).map(r => (s.has(r.id) ? { ...r, ...patch } : r)) },
+  remove(d, t, id) {
+    d[t] = (d[t] || []).filter(r => r.id !== id)
+    if (t === 'ld_accounts' && d.ld_balances) d.ld_balances = d.ld_balances.filter(b => b.account_id !== id)
+    if (t === 'ld_people' && d.ld_events) d.ld_events = d.ld_events.map(e => (e.person_id === id ? { ...e, person_id: null } : e))
+    if (t === 'ld_learn_subjects') learnCascade(d, id)
+    if (t === 'ld_contacts' && d.ld_contact_touches) d.ld_contact_touches = d.ld_contact_touches.filter(x => x.contact_id !== id)
+    if (t === 'ld_fin_categories' && d.ld_fin_transactions) d.ld_fin_transactions = d.ld_fin_transactions.map(x => (x.category_id === id ? { ...x, category_id: null } : x))
+  },
+  upsertBalances(d, rows) { const l = (d.ld_balances ||= []); for (const r of rows) { const i = l.findIndex(b => b.account_id === r.account_id && b.as_of === r.as_of); if (i >= 0) l[i] = { ...l[i], ...r }; else l.push({ id: uuid(), ...r }) } },
+  upsertHealth(d, rows) { const l = (d.health ||= []); for (const r of rows) { const i = l.findIndex(h => h.day === r.day && h.metric === r.metric); if (i >= 0) l[i] = r; else l.push(r) } },
+  upsert(d, t, rows, onConflict, ignoreDuplicates) {
+    const keys = onConflict.split(',').filter(k => k !== 'user_id'), list = (d[t] ||= [])
+    for (const r of rows) { const i = list.findIndex(x => keys.every(k => x[k] === r[k])); if (i >= 0) { if (!ignoreDuplicates) list[i] = { ...list[i], ...r } } else list.push({ created_at: nowIso(), ...r }) }
+  },
+  removeMany(d, t, ids) { const s = new Set(ids); d[t] = (d[t] || []).filter(r => !s.has(r.id)) },
+}
+const WRITES = Object.keys(MUT)
+// その操作が当たるテーブル（読み込んだデータにそのテーブルがあるときだけ重ねる）
+const opTable = ({ op, args }) => (op === 'saveProfile' ? 'profile' : op === 'upsertBalances' ? 'ld_balances' : op === 'upsertHealth' ? 'health' : args[0])
+function applyPending(d) {
+  const touched = new Set()
+  for (const it of outbox.list) { const t = opTable(it); if (!(t in d)) continue; MUT[it.op](d, ...it.args); touched.add(t) }
+  for (const t of touched) if (ORDER[t] && Array.isArray(d[t])) d[t] = sortRows(t, d[t])
+  return d
+}
+
 export const TABLES = ['ld_people', 'ld_events', 'ld_trips', 'ld_career', 'ld_skills', 'ld_list_items', 'ld_quotes', 'ld_risks', 'ld_goals', 'ld_wheel', 'ld_accounts', 'ld_balances', 'ld_cf_plans']
 const ORDER = { ld_people: 'position', ld_events: 'date', ld_trips: 'start_date', ld_career: 'start_date', ld_skills: 'position', ld_list_items: 'position', ld_quotes: 'created_at', ld_risks: 'created_at', ld_goals: 'position', ld_wheel: 'day', ld_accounts: 'position', ld_balances: 'as_of', ld_cf_plans: 'created_at' }
 const HAS_UPDATED = new Set(['ld_events', 'ld_trips', 'ld_list_items', 'ld_risks', 'ld_goals', 'ld_cf_plans', 'ld_fin_transactions', 'ld_fin_settings', 'ld_asset_months'])
@@ -80,6 +134,11 @@ const learnCascade = (d, id) => {
   d.ld_learn_entries = (d.ld_learn_entries || []).filter(e => e.subject_id !== id)
   d.ld_learn_memos = (d.ld_learn_memos || []).map(m => (m.subject_id === id ? { ...m, subject_id: null } : m))
 }
+
+// 人脈（つながりの棚卸）。やりとりの記録は、人を消すと一緒に消える（DB の on delete cascade と同じ）
+TABLES.push('ld_contacts', 'ld_contact_touches')
+Object.assign(ORDER, { ld_contacts: 'position', ld_contact_touches: 'date' })
+HAS_UPDATED.add('ld_contacts')
 
 // 保険・保障（リスク・DD）。リスク台帳とは risk_ids でつなぐ
 TABLES.push('ld_insurance_policies')
@@ -120,7 +179,16 @@ async function fetchAll(make) {
 
 /* ---------------- Supabase ---------------- */
 class Remote {
-  constructor(userId) { this.userId = userId; this.demo = false }
+  constructor(userId) { this.userId = userId; this.demo = false; this.replayAt = null }
+  // 書き込みの時刻（ためた操作を後から送るときは、操作した時刻を使う）
+  now() { return this.replayAt || nowIso() }
+  // 書き込みはすべてここを通る。電波がないとき（または先にためた操作が残っているとき）は端末にためて、成功として返す
+  async send(op, args) {
+    writeVer++
+    if (outbox.list.length || net.offline) return queue(op, args)
+    try { await this.run(op, args) } catch (e) { if (isNetErr(e)) return queue(op, args); throw e }
+  }
+  run(op, args) { return this['_' + op](...args) }
   async loadAll() {
     const res = await Promise.all([
       sb.from('ld_profile').select('*').maybeSingle(),
@@ -131,22 +199,22 @@ class Remote {
     if (pr.error) throw pr.error
     const data = { profile: pr.data || null }
     TABLES.forEach((t, i) => { data[t] = lists[i] })
-    return data
+    return applyPending(data)
   }
-  async saveProfile(row) {
-    const { error } = await sb.from('ld_profile').upsert({ ...row, user_id: this.userId, updated_at: nowIso() })
+  async _saveProfile(row) {
+    const { error } = await sb.from('ld_profile').upsert({ ...row, user_id: this.userId, updated_at: this.now() })
     if (error) throw error
   }
-  async insert(t, rows) { for (const part of chunks(rows)) { const { error } = await sb.from(t).insert(part.map(r => ({ ...r, user_id: this.userId }))); if (error) throw error } }
-  async update(t, id, patch) {
-    const { error } = await sb.from(t).update(HAS_UPDATED.has(t) ? { ...patch, updated_at: nowIso() } : patch).eq('id', id); if (error) throw error
+  async _insert(t, rows) { for (const part of chunks(rows)) { const { error } = await sb.from(t).insert(part.map(r => ({ ...r, user_id: this.userId }))); if (error) throw error } }
+  async _update(t, id, patch) {
+    const { error } = await sb.from(t).update(HAS_UPDATED.has(t) ? { ...patch, updated_at: this.now() } : patch).eq('id', id); if (error) throw error
   }
-  async updateMany(t, ids, patch) {
-    const p = HAS_UPDATED.has(t) ? { ...patch, updated_at: nowIso() } : patch
+  async _updateMany(t, ids, patch) {
+    const p = HAS_UPDATED.has(t) ? { ...patch, updated_at: this.now() } : patch
     for (const part of chunks(ids, 200)) { const { error } = await sb.from(t).update(p).in('id', part); if (error) throw error }
   }
-  async remove(t, id) { const { error } = await sb.from(t).delete().eq('id', id); if (error) throw error }
-  async upsertBalances(rows) {
+  async _remove(t, id) { const { error } = await sb.from(t).delete().eq('id', id); if (error) throw error }
+  async _upsertBalances(rows) {
     const { error } = await sb.from('ld_balances').upsert(rows.map(r => ({ ...r, user_id: this.userId })), { onConflict: 'account_id,as_of' }); if (error) throw error
   }
   // LifeLog（tb_）のデータは読むだけ
@@ -176,10 +244,11 @@ class Remote {
     return { last: data[0]?.[x.col] || null, count: count ?? 0 }
   }
   async health(fromDate) {
-    return fetchAll(() => sb.from('health_metrics_daily').select('day,metric,value,unit,source,updated_at').gte('day', dayKey(fromDate)).order('day'))
+    const list = await fetchAll(() => sb.from('health_metrics_daily').select('day,metric,value,unit,source,updated_at').gte('day', dayKey(fromDate)).order('day'))
+    return applyPending({ health: list }).health
   }
-  async upsertHealth(rows) {
-    const { error } = await sb.from('health_metrics_daily').upsert(rows.map(r => ({ ...r, user_id: this.userId, updated_at: nowIso() })), { onConflict: 'user_id,day,metric' }); if (error) throw error
+  async _upsertHealth(rows) {
+    const { error } = await sb.from('health_metrics_daily').upsert(rows.map(r => ({ ...r, user_id: this.userId, updated_at: this.now() })), { onConflict: 'user_id,day,metric' }); if (error) throw error
   }
   // アプリの開閉：日（日本時間）× アプリの使用時間（DB の関数 ld_phone_usage で集計）と、最近受け取った記録
   async phone(days = 400) {
@@ -194,16 +263,18 @@ class Remote {
   async removeToken(token_hash, t = 'health_ingest_tokens') { const { error } = await sb.from(t).delete().eq('token_hash', token_hash); if (error) throw error }
   async loadFin() {
     const lists = await Promise.all(FIN_TABLES.map(t => fetchAll(() => sb.from(t).select('*').order(ORDER[t]).order('id'))))
-    return Object.fromEntries(FIN_TABLES.map((t, i) => [t, lists[i]]))
+    return applyPending(Object.fromEntries(FIN_TABLES.map((t, i) => [t, lists[i]])))
   }
-  async upsert(t, rows, onConflict, ignoreDuplicates = false) {
-    const stamp = HAS_UPDATED.has(t) ? { updated_at: nowIso() } : {}
+  async _upsert(t, rows, onConflict, ignoreDuplicates = false) {
+    ignoreDuplicates = !!ignoreDuplicates
+    const stamp = HAS_UPDATED.has(t) ? { updated_at: this.now() } : {}
     for (const group of byShape(rows.map(({ created_at, ...r }) => ({ ...r, ...stamp, user_id: this.userId }))))
       for (const part of chunks(group)) { const { error } = await sb.from(t).upsert(part, { onConflict, ignoreDuplicates }); if (error) throw error }
   }
-  async reload(t) { return fetchAll(() => sb.from(t).select('*').order(ORDER[t]).order('id')) }
-  async removeMany(t, ids) { for (const part of chunks(ids, 200)) { const { error } = await sb.from(t).delete().in('id', part); if (error) throw error } }
+  async reload(t) { return applyPending({ [t]: await fetchAll(() => sb.from(t).select('*').order(ORDER[t]).order('id')) })[t] }
+  async _removeMany(t, ids) { for (const part of chunks(ids, 200)) { const { error } = await sb.from(t).delete().in('id', part); if (error) throw error } }
 }
+for (const op of WRITES) Remote.prototype[op] = function (...args) { return this.send(op, args) }
 
 /* ---------------- デモ（この端末の localStorage だけに保存） ---------------- */
 const DEMO_KEY = 'ld_demo_v1'
@@ -229,22 +300,12 @@ class Local {
   }
   async write(f) { const d = await this.db(); f(d); localStorage.setItem(DEMO_KEY, JSON.stringify(d)) }
   async loadAll() { const d = await this.db(); const out = { profile: d.profile }; for (const t of TABLES) out[t] = d[t] || []; return out }
-  async saveProfile(row) { await this.write(d => { d.profile = { ...d.profile, ...row } }) }
-  async insert(t, rows) { await this.write(d => { (d[t] ||= []).push(...rows.map(r => ({ created_at: nowIso(), ...r }))) }) }
-  async update(t, id, patch) { await this.write(d => { d[t] = (d[t] || []).map(r => (r.id === id ? { ...r, ...patch } : r)) }) }
-  async updateMany(t, ids, patch) { const s = new Set(ids); await this.write(d => { d[t] = (d[t] || []).map(r => (s.has(r.id) ? { ...r, ...patch } : r)) }) }
-  async remove(t, id) {
-    await this.write(d => {
-      d[t] = (d[t] || []).filter(r => r.id !== id)
-      if (t === 'ld_accounts') d.ld_balances = d.ld_balances.filter(b => b.account_id !== id)
-      if (t === 'ld_people') d.ld_events = d.ld_events.map(e => (e.person_id === id ? { ...e, person_id: null } : e))
-      if (t === 'ld_learn_subjects') learnCascade(d, id)
-      if (t === 'ld_fin_categories') d.ld_fin_transactions = (d.ld_fin_transactions || []).map(x => (x.category_id === id ? { ...x, category_id: null } : x))
-    })
-  }
-  async upsertBalances(rows) {
-    await this.write(d => { for (const r of rows) { const i = d.ld_balances.findIndex(b => b.account_id === r.account_id && b.as_of === r.as_of); if (i >= 0) d.ld_balances[i] = { ...d.ld_balances[i], ...r }; else d.ld_balances.push({ id: uuid(), ...r }) } })
-  }
+  async saveProfile(row) { await this.write(d => MUT.saveProfile(d, row)) }
+  async insert(t, rows) { await this.write(d => MUT.insert(d, t, rows)) }
+  async update(t, id, patch) { await this.write(d => MUT.update(d, t, id, patch)) }
+  async updateMany(t, ids, patch) { await this.write(d => MUT.updateMany(d, t, ids, patch)) }
+  async remove(t, id) { await this.write(d => MUT.remove(d, t, id)) }
+  async upsertBalances(rows) { await this.write(d => MUT.upsertBalances(d, rows)) }
   async lifelog(fromDate) { const d = await this.db(); const f = fromDate.toISOString(); const l = d.lifelog; return { ...l, logs: l.logs.filter(x => x.started_at >= f), memos: l.memos.filter(x => x.created_at >= f), smokes: (l.smokes || []).filter(x => x.at >= f) } }
   async sourceStatus(x) {
     const d = await this.db()
@@ -253,7 +314,7 @@ class Local {
     return { last: ok.reduce((m, r) => (r[x.col] > m ? r[x.col] : m), '') || null, count: ok.length }
   }
   async health(fromDate) { const d = await this.db(); const k = dayKey(fromDate); return d.health.filter(h => h.day >= k) }
-  async upsertHealth(rows) { await this.write(d => { for (const r of rows) { const i = d.health.findIndex(h => h.day === r.day && h.metric === r.metric); if (i >= 0) d.health[i] = r; else d.health.push(r) } }) }
+  async upsertHealth(rows) { await this.write(d => MUT.upsertHealth(d, rows)) }
   async phone(days = 400) {
     let d = await this.db()
     // スマホの機能より前に作ったデモには開閉の記録がないので、そこだけ足す
@@ -272,12 +333,9 @@ class Local {
     if (!d.ld_espp_months) { const { buildMoneyExtraDemo } = await import('./demo.js'); await this.write(x => Object.assign(x, buildMoneyExtraDemo(x))); d = await this.db() }
     return Object.fromEntries(FIN_TABLES.map(t => [t, d[t] || []]))
   }
-  async upsert(t, rows, onConflict, ignoreDuplicates = false) {
-    const keys = onConflict.split(',').filter(k => k !== 'user_id')
-    await this.write(d => { const list = (d[t] ||= []); for (const r of rows) { const i = list.findIndex(x => keys.every(k => x[k] === r[k])); if (i >= 0) { if (!ignoreDuplicates) list[i] = { ...list[i], ...r } } else list.push({ created_at: nowIso(), ...r }) } })
-  }
+  async upsert(t, rows, onConflict, ignoreDuplicates = false) { await this.write(d => MUT.upsert(d, t, rows, onConflict, ignoreDuplicates)) }
   async reload(t) { const d = await this.db(); return d[t] || [] }
-  async removeMany(t, ids) { const s = new Set(ids); await this.write(d => { d[t] = (d[t] || []).filter(r => !s.has(r.id)) }) }
+  async removeMany(t, ids) { await this.write(d => MUT.removeMany(d, t, ids)) }
 }
 export const resetDemo = () => localStorage.removeItem(DEMO_KEY)
 
@@ -299,7 +357,7 @@ export function useStore() {
 
 let toastTimer
 export function toast(msg, kind = 'info') { S.toast = { msg, kind, id: Math.random() }; emit(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.toast = null; emit() }, kind === 'error' ? 6000 : 2600) }
-const fail = e => { console.error(e); toast(net.offline ? 'オフラインのため保存できません。電波が戻ってからもう一度どうぞ' : '保存に失敗しました: ' + (e?.message || e), 'error') }
+const fail = e => { console.error(e); toast(isNetErr(e) ? 'オフラインのため保存できません。電波が戻ってからもう一度どうぞ' : '保存に失敗しました: ' + (e?.message || e), 'error') }
 
 export async function start(backend) {
   S.backend = backend; S.ready = false; S.error = null; S.lifelog = null; S.health = null; S.phone = null; S.phoneLoading = false
@@ -314,7 +372,61 @@ export async function start(backend) {
   } catch (e) { console.error(e); S.error = e.message || String(e) }
   emit()
 }
-export const startRemote = userId => start(new Remote(userId))
+export const startRemote = async userId => { outbox.load(userId); await start(new Remote(userId)); flushOutbox() }
+
+/* ---------------- ためた書き込みを送る ---------------- */
+let writeVer = 0, queuedNotice = false, flushing = null, retryTimer = null
+function queue(op, args) {
+  outbox.push(op, args)
+  if (!queuedNotice) { queuedNotice = true; toast('オフラインのため端末に保存しました。電波が戻ったら自動で送ります') }
+  if (navigator.onLine !== false) setTimeout(flushOutbox, 0) // 「オフライン」が古いだけかもしれないので、すぐ送ってみる
+  scheduleRetry()
+}
+// ためた操作が残っているあいだは、30秒ごとに送ってみる（iPhone は「オンラインに戻った」の知らせが来ないことがある）
+function scheduleRetry() {
+  if (retryTimer || !outbox.list.length) return
+  retryTimer = setTimeout(() => { retryTimer = null; flushOutbox().finally(scheduleRetry) }, 30000)
+}
+export function flushOutbox() {
+  if (flushing) return flushing
+  const be = S.backend
+  if (!be || be.demo || !outbox.list.length || outbox.uid !== be.userId) return Promise.resolve(0)
+  flushing = (async () => {
+    let sent = 0
+    const failed = []
+    while (outbox.list.length && S.backend === be) {
+      const it = outbox.list[0]
+      try { be.replayAt = it.at; await be.run(it.op, it.args); sent++ }
+      catch (e) {
+        if (isNetErr(e) || isAuthErr(e)) break // まだつながらない → 次の機会に
+        if (it.op === 'insert' && e?.code === '23505') sent++ // 電波が切れる直前に届いていた
+        else { console.error(e); failed.push(e?.message || String(e)) }
+      } finally { be.replayAt = null }
+      outbox.shift()
+    }
+    if (!outbox.list.length) queuedNotice = false
+    if (failed.length) toast(`オフライン中の変更のうち ${failed.length}件は保存できませんでした: ${failed[0]}`, 'error')
+    else if (sent) toast(`オフライン中の変更 ${sent}件を送信しました`)
+    if ((sent || failed.length) && !outbox.list.length) refreshQuiet(be) // 保存できなかったものは画面からも消える
+    return sent
+  })().finally(() => { flushing = null; scheduleRetry() })
+  return flushing
+}
+// 送ったあとに最新を読み直す（端末の保存も新しくなり、次にオフラインで開いたときも今の内容が出る）。そのあいだに編集があれば何もしない
+async function refreshQuiet(be) {
+  const v = writeVer
+  try {
+    const d = await be.loadAll()
+    const f = S.finReady ? await be.loadFin() : null
+    if (S.backend !== be || writeVer !== v || outbox.list.length) return
+    S.profile = { ...emptyProfile(), ...(d.profile || {}) }
+    for (const t of TABLES) S[t] = d[t]
+    if (f) for (const t of FIN_TABLES) S[t] = f[t] || []
+    emit()
+  } catch (e) { console.warn(e) }
+}
+net.subs.add(off => { if (!off) flushOutbox() })
+addEventListener('online', () => flushOutbox())
 export const startDemo = () => start(new Local())
 
 const sortRows = (t, rows) => { const k = ORDER[t]; return [...rows].sort((a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0)) }
@@ -350,10 +462,12 @@ export const api = {
     if (t === 'ld_accounts') S.ld_balances = S.ld_balances.filter(b => b.account_id !== id)
     if (t === 'ld_fin_categories') S.ld_fin_transactions = S.ld_fin_transactions.map(x => (x.category_id === id ? { ...x, category_id: null } : x))
     if (t === 'ld_people') S.ld_events = S.ld_events.map(e => (e.person_id === id ? { ...e, person_id: null } : e))
+    const touchPrev = t === 'ld_contacts' ? S.ld_contact_touches : null
+    if (touchPrev) S.ld_contact_touches = touchPrev.filter(x => x.contact_id !== id)
     const learnPrev = t === 'ld_learn_subjects' ? { e: S.ld_learn_entries, m: S.ld_learn_memos } : null
     if (learnPrev) learnCascade(S, id)
     emit()
-    try { await S.backend.remove(t, id) } catch (e) { fail(e); S[t] = prev; if (learnPrev) { S.ld_learn_entries = learnPrev.e; S.ld_learn_memos = learnPrev.m } emit() }
+    try { await S.backend.remove(t, id) } catch (e) { fail(e); S[t] = prev; if (learnPrev) { S.ld_learn_entries = learnPrev.e; S.ld_learn_memos = learnPrev.m } if (touchPrev) S.ld_contact_touches = touchPrev; emit() }
   },
   async saveProfile(patch) {
     const prev = S.profile

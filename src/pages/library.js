@@ -55,8 +55,21 @@ function Books({ s }) {
   const allCats = [...new Set([...GENRES, ...books.map(b => b.category).filter(Boolean)])]
   const uncategorized = books.filter(b => !b.category)
   // 絞り込みが変わったら、表示数と選択を戻す
-  useEffect(() => { setLimit(PAGE); setSel(new Set()) }, [st, fmt, cat, store, q, sortKey, desc, view])
-  const shown = list.slice(0, limit)
+  const [from, setFrom] = useState(0) // 区切りへ飛んだときの、表示を始める位置
+  useEffect(() => { setLimit(PAGE); setFrom(0); setSel(new Set()) }, [st, fmt, cat, store, q, sortKey, desc, view])
+  const shown = list.slice(from, from + limit)
+  // 区切り：買った日なら年ごと、タイトルなら あ行・A… ごと
+  const groupOf = sortKey === 'auto' ? (st === 'done' ? BOOK_GROUPS.done : null) : BOOK_GROUPS[sortKey]
+  const sections = groupOf ? sectionsOf(list, groupOf) : []
+  const secAt = new Map(sections.map(x => [x.start, x]))
+  const jump = x => {
+    setFrom(x.start); setLimit(Math.max(PAGE, x.n))
+    setTimeout(() => document.getElementById('bk-sec-' + x.start)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30)
+  }
+  // 本を描く間に、区切りの見出しをはさむ
+  const withHeads = (render, head) => shown.flatMap((b, i) => { const x = secAt.get(from + i); return x ? [head(x), render(b)] : [render(b)] })
+  const headLabel = x => html`<b>${x.label}</b><small class="muted">${x.n}冊</small>`
+  const gridHead = x => html`<div class="bk-head" id=${'bk-sec-' + x.start} key=${'h' + x.start}>${headLabel(x)}</div>`
   const toggle = id => setSel(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n })
   const autoGenre = async () => {
     const groups = new Map()
@@ -114,18 +127,20 @@ function Books({ s }) {
       <span style="flex:1"></span>
       <${Tabs} small tabs=${[['card', '▦ カード'], ['shelf', '▥ 本棚'], ['list', '☰ 一覧']]} value=${view} onChange=${setView} />
     </div>
+    ${sections.length > 1 && html`<div class="bk-index">${sections.map(x => html`<button class=${cls('bk-ix', x.start >= from && x.start < from + limit && 'on')} onClick=${() => jump(x)} title=${`${x.label}へ`}>${x.label}<small>${x.n}</small></button>`)}</div>`}
+    ${from > 0 && html`<div class="bk-more"><span class="muted small">${list.length}冊のうち ${from + 1}冊目から表示</span><button class="btn ghost" onClick=${() => { setLimit(limit + from); setFrom(0) }}>前の本も表示</button></div>`}
     ${view === 'list' && sel.size > 0 && html`<${BulkBar} ids=${[...sel]} cats=${allCats} onDone=${() => setSel(new Set())} />`}
     ${!list.length ? html`<${Empty} icon="📚" text=${q || fmt !== 'all' || cat !== 'all' || store !== 'all' ? '条件に合う本はありません' : st === 'doing' ? '読書中の本はありません' : '本を追加しましょう。タイトルで検索すると、著者や表紙を自動で入れられます。'} />`
-    : view === 'shelf' ? html`<div class="bk-shelf">${shown.map(b => html`<div class="bk-sh" onClick=${() => setEdit(b)} title=${`${b.title}${b.subtitle ? '／' + b.subtitle : ''}`}>
+    : view === 'shelf' ? html`<div class="bk-shelf">${withHeads(b => html`<div class="bk-sh" onClick=${() => setEdit(b)} title=${`${b.title}${b.subtitle ? '／' + b.subtitle : ''}`}>
         <div class="cover"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /><${FmtBadge} b=${b} /></div>
         <b>${b.title}</b><small class="muted">${b.subtitle}</small>
         ${b.status === 'done' && b.rating ? html`<small class="bk-stars">${'★'.repeat(b.rating)}</small>` : ''}
-      </div>`)}</div>`
+      </div>`, gridHead)}</div>`
     : view === 'list' ? html`<div class="card bk-table-wrap"><table class="bk-table">
         <thead><tr>
           <th onClick=${e => e.stopPropagation()}><input type="checkbox" title="表示中の本をすべて選ぶ" checked=${shown.length > 0 && shown.every(b => sel.has(b.id))} onChange=${e => setSel(e.target.checked ? new Set([...sel, ...shown.map(b => b.id)]) : new Set())} /></th>
           <th></th><th>タイトル</th><th>著者</th><th>ジャンル</th><th>形態</th><th>状態</th><th>評価</th><th>買った日</th><th>読了日</th><th></th></tr></thead>
-        <tbody>${shown.map(b => html`<tr class=${cls(sel.has(b.id) && 'on')} onClick=${() => setEdit(b)}>
+        <tbody>${withHeads(b => html`<tr class=${cls(sel.has(b.id) && 'on')} onClick=${() => setEdit(b)}>
           <td onClick=${e => e.stopPropagation()}><input type="checkbox" checked=${sel.has(b.id)} onChange=${() => toggle(b.id)} /></td>
           <td><div class="cover xs"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /></div></td>
           <td class="bk-t"><b>${b.title}</b></td><td class="muted bk-au">${b.subtitle}</td><td class="muted">${b.category}</td>
@@ -135,11 +150,11 @@ function Books({ s }) {
           <td class="muted nowrap">${b.data?.bought_at ? fmtDate(b.data.bought_at) : ''}</td>
           <td class="muted nowrap">${b.done_at ? fmtDate(b.done_at) : ''}</td>
           <td class="nowrap" onClick=${e => e.stopPropagation()}>${actions(b)} ${amz(b)}</td>
-        </tr>`)}</tbody></table>
+        </tr>`, x => html`<tr class="bk-head-row" id=${'bk-sec-' + x.start} key=${'h' + x.start}><td colspan="11">${headLabel(x)}</td></tr>`)}</tbody></table>
         ${list.length > shown.length && sel.size > 0 && html`<p class="small bk-selall"><button class="link" onClick=${() => setSel(new Set(list.map(b => b.id)))}>条件に合う ${list.length}冊をすべて選ぶ</button></p>`}
       </div>`
     : html`
-    <div class="books">${shown.map(b => html`<div class="card book" onClick=${() => setEdit(b)}>
+    <div class="books">${withHeads(b => html`<div class="card book" onClick=${() => setEdit(b)}>
       <div class="cover"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /><${FmtBadge} b=${b} /></div>
       <div class="bk-b">
         <b>${b.title}</b><small class="muted">${[b.subtitle, b.category, b.data?.bought_at && `${b.data.store || ''}で${fmtDate(b.data.bought_at)}に購入`].filter(Boolean).join('・')}</small>
@@ -152,10 +167,10 @@ function Books({ s }) {
           ${amz(b)}
         </div>
       </div>
-    </div>`)}</div>`}
-    ${list.length > shown.length && html`<div class="bk-more"><span class="muted small">${list.length}冊のうち ${shown.length}冊を表示</span>
+    </div>`, gridHead)}</div>`}
+    ${list.length > from + shown.length && html`<div class="bk-more"><span class="muted small">${list.length}冊のうち ${shown.length}冊を表示</span>
       <button class="btn ghost" onClick=${() => setLimit(limit + PAGE * 2)}>もっと見る</button>
-      <button class="link small" onClick=${() => setLimit(list.length)}>すべて表示</button></div>`}
+      <button class="link small" onClick=${() => { setLimit(list.length); setFrom(0) }}>すべて表示</button></div>`}
     ${edit && html`<${BookModal} value=${edit} cats=${allCats} onClose=${() => setEdit(null)} />`}
     ${importing && html`<${ImportModal} books=${books} onClose=${() => setImporting(false)} />`}`
 }
@@ -309,6 +324,36 @@ const BOOK_SORTS = [
   ['rating', '評価', (a, b, d) => last(a.rating, b.rating, () => d * (a.rating - b.rating)), true],
   ['priority', '優先度', (a, b, d) => d * (a.priority - b.priority)],
 ]
+// 並べ替えごとの区切り（見出し）。日付は年、名前は頭の文字（あ行・A…）、ジャンル・評価・優先度はその値
+const yearOf = v => (v ? `${String(v).slice(0, 4)}年` : '日付なし')
+const KANA_ROWS = [[0x3041, 'あ'], [0x304B, 'か'], [0x3055, 'さ'], [0x305F, 'た'], [0x306A, 'な'], [0x306F, 'は'], [0x307E, 'ま'], [0x3083, 'や'], [0x3089, 'ら'], [0x308E, 'わ'], [0x3094, 'あ'], [0x3095, 'か'], [0x3097, '']] // ゔ（ヴ）は う と並ぶ
+const headOf = s => {
+  const c = String(s || '').normalize('NFKC').trim()[0]
+  if (!c) return 'なし'
+  if (/[0-9]/.test(c)) return '0–9'
+  if (/[a-z]/i.test(c)) return c.toUpperCase()
+  let n = c.charCodeAt(0)
+  if (n >= 0x30A1 && n <= 0x30F6) n -= 0x60 // カタカナはひらがなと同じ行に
+  const r = KANA_ROWS.findIndex(([x], i) => n >= x && n < KANA_ROWS[i + 1]?.[0])
+  if (r >= 0) return `${KANA_ROWS[r][1]}行`
+  return /\p{Script=Han}/u.test(c) ? '漢字' : '記号・その他'
+}
+const BOOK_GROUPS = {
+  added: b => yearOf(b.created_at),
+  done: b => yearOf(b.done_at),
+  bought: b => yearOf(b.data?.bought_at),
+  title: b => headOf(b.title),
+  author: b => headOf(b.subtitle),
+  category: b => b.category || '未分類',
+  rating: b => (b.rating ? '★'.repeat(b.rating) : '評価なし'),
+  priority: b => `優先度 ${({ 1: '高', 2: '中', 3: '低' })[b.priority] || '—'}`,
+}
+// 並んだ順に、同じ見出しが続く所をひとまとまりにする（start は list の中の位置）
+const sectionsOf = (list, f) => {
+  const out = []
+  list.forEach((b, i) => { const k = f(b); if (!out.length || out[out.length - 1].label !== k) out.push({ label: k, start: i, n: 0 }); out[out.length - 1].n++ })
+  return out
+}
 
 // ---- 書誌検索・表紙・Amazon リンク ----
 // 検索は国立国会図書館サーチ（キー不要・日本語の本に強い）を主に、見つからなければ Google Books。

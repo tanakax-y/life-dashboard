@@ -1,6 +1,6 @@
 // LifeDashboard 本体：ログイン・レイアウト・画面の切り替え
 import { html, render, useState, useEffect, cls } from './lib.js'
-import { sb, useStore, startRemote, startDemo, S, resetDemo, net, useOffline, storedSession, clearDataCache, setCacheUser } from './store.js'
+import { sb, useStore, startRemote, startDemo, S, resetDemo, net, useOffline, storedSession, clearDataCache, setCacheUser, usePending, flushOutbox } from './store.js'
 import { reloadStudyplus } from './studyplus.js'
 import { Toast } from './ui.js'
 import { Icon } from './icons.js'
@@ -17,6 +17,7 @@ import { LogPage } from './pages/log.js'
 import { Health } from './pages/health.js'
 import { Learn } from './pages/learn.js'
 import { Career } from './pages/career.js'
+import { Network } from './pages/network.js'
 import { Settings } from './pages/settings.js'
 import { useNotices, Bell, NoticePanel, pageMarks } from './notify.js'
 
@@ -30,6 +31,7 @@ export const PAGES = [
   { id: 'library', label: '本・心得・名言', icon: 'book', C: Library, group: '自分' },
   { id: 'learn', label: '学び', icon: 'cap', C: Learn, group: '自分' },
   { id: 'career', label: 'キャリア', icon: 'briefcase', C: Career, group: '自分' },
+  { id: 'network', label: '人脈', icon: 'network', C: Network, group: '自分' },
   { id: 'money', label: 'お金・CF', icon: 'money', C: Money, group: 'ツイン' },
   { id: 'risk', label: 'リスク・DD', icon: 'shield', C: Risk, group: 'ツイン' },
   { id: 'log', label: 'ログ分析', icon: 'pulse', C: LogPage, group: 'ツイン' },
@@ -58,13 +60,14 @@ function Shell({ session, demo }) {
   const mark = id => marks[id] && html`<i class=${cls('nav-dot', marks[id].warn && 'warn')} title=${marks[id].warn ? '更新漏れがあります' : '更新があります'}>${marks[id].n}</i>`
   const P = PAGES.find(p => p.id === page)
   const lifelogUrl = s.profile.settings?.lifelogUrl || 'https://tanakax-y.github.io/task-board/'
-  const signOut = () => { if (demo) { localStorage.removeItem('ld:demo'); location.reload() } else sb.auth.signOut() }
+  const signOut = () => { if (!demo && pending && !confirm(`まだ送っていない変更が ${pending}件あります。ログアウトしても端末には残り、次にログインしたときに送ります。ログアウトしますか？`)) return; if (demo) { localStorage.removeItem('ld:demo'); location.reload() } else sb.auth.signOut() }
   useEffect(() => { document.title = `${P.label}｜LifeDashboard` }, [P])
   const offline = useOffline()
+  const pending = usePending()
   // 電波が戻ったら、最新のデータを読み直す
   useEffect(() => {
     if (demo) return
-    const f = () => { if (S.backend && !S.backend.demo) { startRemote(S.backend.userId); reloadStudyplus() } }
+    const f = () => { if (S.backend && !S.backend.demo) { const uid = S.backend.userId; flushOutbox().finally(() => { startRemote(uid); reloadStudyplus() }) } }
     addEventListener('online', f); return () => removeEventListener('online', f)
   }, [demo])
   const atText = net.at ? new Date(net.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
@@ -82,7 +85,8 @@ function Shell({ session, demo }) {
       </div>
     </aside>
     <main class="main">
-      ${offline && !demo && html`<div class="offbar" role="status">📴 オフライン：保存済みの内容を表示中${atText ? `（${atText} 時点）` : ''}・編集はできません</div>`}
+      ${offline && !demo && html`<div class="offbar" role="status">📴 オフライン：保存済みの内容を表示中${atText ? `（${atText} 時点）` : ''}・変更は端末に保存し、電波が戻ったら自動で送ります${pending ? `（未送信 ${pending}件）` : ''}</div>`}
+      ${!offline && !demo && pending > 0 && html`<div class="offbar" role="status">⏳ オフライン中の変更 ${pending}件を送信待ちです <button class="link" onClick=${() => flushOutbox()}>いま送る</button></div>`}
       ${demo && html`<div class="demobar">デモモード：架空のサンプルデータです（この端末にだけ保存）。<button class="link" onClick=${() => { if (confirm('サンプルデータを最初の状態に戻しますか？')) { resetDemo(); startDemo() } }}>初期化</button></div>`}
       ${!s.ready && !s.error && html`<div class="loading">読み込み中…</div>`}
       ${s.error && html`<div class="card errbox"><b>データを読み込めませんでした</b><p>${s.error}</p><button class="btn" onClick=${() => (demo ? startDemo() : startRemote(session.user.id))}>再読み込み</button></div>`}

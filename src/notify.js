@@ -20,6 +20,7 @@ const TABLE_PAGE = {
   ld_accounts: 'money', ld_balances: 'money', ld_cf_plans: 'money', ld_fin_transactions: 'money', ld_asset_months: 'money',
   ld_learn_subjects: 'learn', ld_learn_entries: 'learn', ld_learn_memos: 'learn',
   ld_screen_time_weeks: 'log', ld_mobile_data_months: 'log',
+  ld_contacts: 'network', ld_contact_touches: 'network',
 }
 // 世の中の予定は毎朝すべての行の updated_at が新しくなるので、新しく増えた行（created_at）だけを数える
 const CREATED_ONLY = new Set(['ld_world_events'])
@@ -43,7 +44,7 @@ export const RULES = [
 ]
 export const KINDS = { stale: { label: '更新漏れ', icon: '!' }, new: { label: '更新あり', icon: '●' }, info: { label: 'もうすぐ', icon: '◷' } }
 
-const PAGE_LABEL = { future: '未来年表', past: '振り返り・棚卸', world: '世の中の予定', vision: '夢・目標', library: '本・心得・名言', learn: '学び', career: 'キャリア', money: 'お金・CF', risk: 'リスク・DD', log: 'ログ分析', health: '健康' }
+const PAGE_LABEL = { future: '未来年表', past: '振り返り・棚卸', world: '世の中の予定', vision: '夢・目標', library: '本・心得・名言', learn: '学び', career: 'キャリア', money: 'お金・CF', risk: 'リスク・DD', log: 'ログ分析', health: '健康', network: '人脈' }
 
 /* ---------- この端末に保存する記録（ログインしている人ごと） ---------- */
 const keyOf = (uid, k) => `ld:notify.${k}:${uid || 'none'}`
@@ -107,7 +108,7 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
     const n = (s[t] || []).filter(r => { const x = f(r); return x > since && x < loadedAt }).length
     if (n) (fresh[pg] ||= []).push([t, n])
   }
-  const newText = { ld_world_events: '新しい予定', ld_balances: '残高の記録', ld_fin_transactions: '家計の明細', ld_learn_entries: '学びのマス', ld_events: '出来事', ld_trips: '旅の記録', ld_career_items: 'キャリアの記録', ld_quotes: '言葉・心得', ld_risks: 'リスク', ld_goals: '目標', ld_insurance_policies: '保険', ld_screen_time_weeks: 'スクリーンタイム', ld_mobile_data_months: '通信量' }
+  const newText = { ld_world_events: '新しい予定', ld_balances: '残高の記録', ld_fin_transactions: '家計の明細', ld_learn_entries: '学びのマス', ld_events: '出来事', ld_trips: '旅の記録', ld_career_items: 'キャリアの記録', ld_quotes: '言葉・心得', ld_risks: 'リスク', ld_goals: '目標', ld_insurance_policies: '保険', ld_screen_time_weeks: 'スクリーンタイム', ld_mobile_data_months: '通信量', ld_contacts: '人脈', ld_contact_touches: '人とのやりとり' }
   for (const [pg, list] of Object.entries(fresh)) {
     const total = list.reduce((a, [, n]) => a + n, 0)
     const what = list.map(([t, n]) => `${newText[t] || '記録'} ${n}件`).join('・')
