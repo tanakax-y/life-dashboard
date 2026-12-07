@@ -1,4 +1,4 @@
-// ログ分析：LifeLog（時間・習慣・タスク・メモ）とスマホ（スクリーンタイムと通信量）を俯瞰する（ヘルスケアは「健康」へ）
+// ログ分析：LifeLog（時間・習慣・タスク・メモ）を俯瞰する（ヘルスケアは「健康」、スマホは「デジタル」へ）
 import { html, useState, useMemo, useEffect, dayKey, keyToDate, addDays, startOfWeek, round, avg, cls, fmtDate, WD, hours, pct, daysBetween } from '../lib.js'
 import { useStore, api, useLifelog, useHealth, reloadLifelog } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, useLocal, go, Stat } from '../ui.js'
@@ -8,7 +8,6 @@ import { DIMS, dimOf, weekList, dimHoursPerWeek, healthOk } from '../analysis.js
 import { useLogSummary } from '../derived.js'
 import { useStudyplusWindow } from '../studyplus.js'
 import { subjectOf, spSubject } from '../learn.js'
-import { Phone } from './log-phone.js'
 
 // ヘルスケアの指標。名前は iPhone のショートカットが送る名前（docs/iphone-health.md）。
 // g = 表示する見出し、d = 小数の桁、z = 0 を軸に含めない（体重・心拍など）、pct = 0〜1 で届いたら % に直す
@@ -83,21 +82,20 @@ export function LogPage({ sub }) {
   const ll = useLifelog()
   const sum = useLogSummary(s)
   const [tab, setTab] = useLocal('log.tab', 'time')
-  // ヘルスケアは「健康」ボードに移った。古いリンク（#/log/health）や前回のタブはそちらへ
-  const t0 = sub || tab, t = t0 === 'health' ? 'time' : t0
-  useEffect(() => { if (sub === 'health') go('health') }, [sub])
+  // ヘルスケアは「健康」、スマホは「デジタル」ボードに移った。古いリンク（#/log/health・#/log/phone）や前回のタブはそちらへ
+  const t0 = sub || tab, t = t0 === 'health' || t0 === 'phone' ? 'time' : t0
+  useEffect(() => { if (sub === 'health') go('health'); if (sub === 'phone') go('digital', 'phone') }, [sub])
   const [range, setRange] = useLocal('log.range', 12)
   return html`<div class="page">
     <${PageHead} title="ログ分析" sub="LifeLog で毎日つけている記録を、週・月・年の単位で振り返る（ヘルスケアは「健康」へ）"
       right=${html`<${Tabs} small tabs=${[[4, '4週'], [12, '12週'], [26, '半年'], [52, '1年']]} value=${range} onChange=${setRange} /><button class="icon-btn" onClick=${reloadLifelog} title="LifeLog から読み直す"><${Icon} name="refresh" /></button>`} />
-    <${Tabs} tabs=${[['time', '時間の使い方'], ['habit', '習慣'], ['task', 'タスク・メモ'], ['phone', 'スマホ']]} value=${t} onChange=${k => { setTab(k); if (sub) go('log') }} />
+    <${Tabs} tabs=${[['time', '時間の使い方'], ['habit', '習慣'], ['task', 'タスク・メモ']]} value=${t} onChange=${k => { setTab(k); if (sub) go('log') }} />
 
     ${ll?.error && html`<div class="card errbox"><b>LifeLog のデータを読めませんでした</b><p>${ll.error}</p></div>`}
     ${!ll && html`<div class="loading">LifeLog を読み込み中…</div>`}
     ${sum && t === 'time' && html`<${Time} s=${s} sum=${sum} range=${range} />`}
     ${sum && t === 'habit' && html`<${Habits} s=${s} sum=${sum} range=${range} />`}
     ${sum && t === 'task' && html`<${Tasks} s=${s} sum=${sum} range=${range} />`}
-    ${t === 'phone' && html`<${Phone} s=${s} sum=${sum} range=${range} />`}
   </div>`
 }
 

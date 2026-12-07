@@ -152,13 +152,13 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
   if (s.ld_screen_time_weeks?.length) {
     const last = maxBy(s.ld_screen_time_weeks, r => r.week_start)
     const n = last ? Math.floor((ago(last) - 7) / 7) : 0
-    if (n >= 1) add({ kind: 'stale', rule: 'screentime', page: 'log', key: `stale:screentime:${last}`, title: n === 1 ? 'スクリーンタイムの先週の分がまだです' : `スクリーンタイムが${n}週分入っていません`, text: `${md(dayKey(addDays(keyToDate(last), 7)))}からの週がまだです。設定 → スクリーンタイム の「週」の画面を見て入れましょう`, go: ['log', 'phone'] })
+    if (n >= 1) add({ kind: 'stale', rule: 'screentime', page: 'digital', key: `stale:screentime:${last}`, title: n === 1 ? 'スクリーンタイムの先週の分がまだです' : `スクリーンタイムが${n}週分入っていません`, text: `${md(dayKey(addDays(keyToDate(last), 7)))}からの週がまだです。設定 → スクリーンタイム の「週」の画面を見て入れましょう`, go: ['digital', 'phone'] })
   }
   // モバイル通信量（月1回の手入力）：先月の分がまだ
   if (s.ld_mobile_data_months?.length) {
     const last = maxBy(s.ld_mobile_data_months, r => r.month).slice(0, 7)
     const pm = dayKey(new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 2, 1)).slice(0, 7)
-    if (last && last < pm) add({ kind: 'stale', rule: 'mobiledata', page: 'log', key: `stale:mobiledata:${pm}`, title: `${Number(pm.slice(5))}月の通信量がまだです`, text: `携帯会社のアプリ（マイページ）で先月のデータ利用量を見て入れましょう（最後の記録：${Number(last.slice(0, 4))}年${Number(last.slice(5))}月）`, go: ['log', 'phone'] })
+    if (last && last < pm) add({ kind: 'stale', rule: 'mobiledata', page: 'digital', key: `stale:mobiledata:${pm}`, title: `${Number(pm.slice(5))}月の通信量がまだです`, text: `携帯会社のアプリ（マイページ）で先月のデータ利用量を見て入れましょう（最後の記録：${Number(last.slice(0, 4))}年${Number(last.slice(5))}月）`, go: ['digital', 'phone'] })
   }
   const overdue = [
     [s.ld_goals.filter(g => g.status === 'active' && g.target_date && g.target_date < today), '目標', 'vision', 'goals'],

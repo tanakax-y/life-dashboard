@@ -37,11 +37,18 @@ export const SOURCES = [
     go: ['world'], setup: ['world', 'auto', '世の中の予定 → 自動更新'] },
   // スマホ：週・月の手入力は、お知らせ（notify.js の screentime・mobiledata）が週・月の区切りで見る
   { id: 'screentime', label: 'スクリーンタイム（週）', table: 'ld_screen_time_weeks', col: 'week_start',
-    how: '週1回の手入力（iPhone の設定 → スクリーンタイム）', when: '毎週', go: ['log', 'phone'] },
+    how: '週1回の手入力（iPhone の設定 → スクリーンタイム）', when: '毎週', go: ['digital', 'phone'] },
   { id: 'phoneapps', label: 'アプリの開閉', table: 'ld_phone_app_events', col: 'at', ts: true,
-    how: 'iPhone のショートカット → phone-ingest', when: '随時', go: ['log', 'phone'], setup: ['log', 'phone', 'ログ分析 → スマホ'] },
+    how: 'iPhone のショートカット → phone-ingest', when: '随時', go: ['digital', 'phone'], setup: ['digital', 'phone', 'デジタル → スマホ'] },
   { id: 'mobiledata', label: 'モバイル通信量', table: 'ld_mobile_data_months', col: 'month',
-    how: '月1回の手入力（携帯会社のアプリ）', when: '毎月', go: ['log', 'phone'] },
+    how: '月1回の手入力（携帯会社のアプリ）', when: '毎月', go: ['digital', 'phone'] },
+  // デジタル：Takeout の書き出し（2か月ごとの定期エクスポートを手で取り込む）。Chrome の履歴は直近9か月ほどしか入らないので、止まると抜けが出る
+  { id: 'youtube', label: 'YouTube の再生', table: 'ld_yt_watches', col: 'watched_at', ts: true,
+    how: 'Google データエクスポート（Takeout）の取り込み', when: '2か月ごと', go: ['digital', 'yt'], setup: ['digital', 'import', 'デジタル → 取り込み'] },
+  { id: 'chrome', label: 'Chrome の閲覧', table: 'ld_web_days', col: 'day', stale: 75,
+    how: 'Google データエクスポート（Takeout）の取り込み', when: '2か月ごと',
+    fix: 'Drive の Takeout フォルダに届いた書き出しを、デジタル → 取り込み で取り込んでください（Chrome の履歴は9か月ほどで消えます）',
+    go: ['digital', 'web'], setup: ['digital', 'import', 'デジタル → 取り込み'] },
   { id: 'diary', label: '日記の場所', table: 'ld_diary_days', col: 'date',
     how: 'タイムライン・写真の位置情報の取り込み', when: '随時', go: ['diary'] },
 ]

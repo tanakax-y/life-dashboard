@@ -15,6 +15,7 @@ import { Money } from './pages/money.js'
 import { Risk } from './pages/risk.js'
 import { LogPage } from './pages/log.js'
 import { Health } from './pages/health.js'
+import { Digital } from './pages/digital.js'
 import { Learn } from './pages/learn.js'
 import { Career } from './pages/career.js'
 import { Network } from './pages/network.js'
@@ -36,6 +37,7 @@ export const PAGES = [
   { id: 'risk', label: 'リスク・DD', icon: 'shield', C: Risk, group: 'ツイン' },
   { id: 'log', label: 'ログ分析', icon: 'pulse', C: LogPage, group: 'ツイン' },
   { id: 'health', label: '健康', icon: 'heart', C: Health, group: 'ツイン' },
+  { id: 'digital', label: 'デジタル', icon: 'screen', C: Digital, group: 'ツイン' },
   { id: 'settings', label: '設定', icon: 'gear', C: Settings, group: '' },
 ]
 const MOBILE = ['home', 'future', 'money', 'log']
