@@ -49,7 +49,7 @@ function Books({ s }) {
   const list = base.filter(b => (fmt === 'all' || (b.data?.format || '') === fmt) && (cat === 'all' || (b.category || '') === cat) && (store === 'all' || (b.data?.store || '') === store)
       && (!q || (b.title + b.subtitle + b.category + b.note).toLowerCase().includes(ql)))
     .sort((a, b) => sortKey === 'auto' ? (st === 'done' ? cmpStr(b.done_at, a.done_at) : a.priority - b.priority || a.position - b.position) : sorter[2](a, b, desc ? -1 : 1) || cmpStr(a.title, b.title))
-  const counts = { todo: books.filter(b => b.status === 'todo').length, doing: books.filter(b => b.status === 'doing').length, done: books.filter(b => b.status === 'done').length }
+  const counts = books.reduce((m, b) => { m[b.status] = (m[b.status] || 0) + 1; return m }, {})
   const countBy = f => base.reduce((m, b) => { const k = f(b) || ''; m[k] = (m[k] || 0) + 1; return m }, {})
   const fmtN = countBy(b => b.data?.format), catN = countBy(b => b.category), storeN = countBy(b => b.data?.store)
   const allCats = [...new Set([...GENRES, ...books.map(b => b.category).filter(Boolean)])]
@@ -82,7 +82,8 @@ function Books({ s }) {
   }
   const setStatus = (b, status) => api.update('ld_list_items', b.id, { status, done_at: status === 'done' ? (b.done_at || todayKey()) : null })
   const actions = b => html`
-    ${b.status === 'todo' && html`<button class="btn small soft" onClick=${() => setStatus(b, 'doing')}>読みはじめる</button>`}
+    ${(b.status === 'todo' || b.status === 'unread') && html`<button class="btn small soft" onClick=${() => setStatus(b, 'doing')}>読みはじめる</button>`}
+    ${b.status === 'unread' && html`<button class="btn small ghost" onClick=${() => setStatus(b, 'todo')} title="これから読む本として「読みたい」に移します">読みたいへ</button>`}
     ${b.status === 'doing' && html`<button class="btn small soft" onClick=${() => setStatus(b, 'done')}>読み終えた</button>`}`
   const amz = b => html`<a class="bk-amz small" href=${bookLink(b)} target="_blank" rel="noopener noreferrer" title="Amazon で見る" onClick=${e => e.stopPropagation()}>Amazon ↗</a>`
   return html`
@@ -96,7 +97,7 @@ function Books({ s }) {
     <${SpShelf} list=${spList} error=${sp.error} />
     <${LifelogShelf} s=${s} books=${books} onAdd=${setEdit} />
     <div class="toolbar">
-      <${Tabs} small tabs=${[['doing', `読書中 ${counts.doing}`], ['todo', `読みたい ${counts.todo}`], ['done', `読了 ${counts.done}`], ['all', 'すべて']]} value=${st} onChange=${setSt} />
+      <${Tabs} small tabs=${[['doing', `読書中 ${counts.doing || 0}`], ['todo', `読みたい ${counts.todo || 0}`], ['unread', `未読 ${counts.unread || 0}`], ['done', `読了 ${counts.done || 0}`], ['all', 'すべて']]} value=${st} onChange=${setSt} />
       <span style="flex:1"></span>
       <button class="btn ghost" onClick=${() => setImporting(true)} title="Amazon の購入履歴（データのリクエストで届く CSV）から本を取り込みます">購入履歴から取り込む</button>
       <button class="btn" onClick=${() => setEdit({ status: st === 'all' ? 'todo' : st, priority: 2 })}><${Icon} name="plus" size="15" /> 本を追加</button>
@@ -206,7 +207,7 @@ function BulkBar({ ids, cats, onDone }) {
 function ImportModal({ books, onClose }) {
   const [items, setItems] = useState(null)
   const [names, setNames] = useState([])
-  const [status, setStatus] = useState('todo')
+  const [status, setStatus] = useState('unread') // 買った本は、まず「未読」に
   const [busy, setBusy] = useState('')
   const [result, setResult] = useState(null)
   const pick = async e => {
@@ -310,7 +311,8 @@ function LifelogShelf({ s, books, onAdd }) {
 // ---- 並べ替え ----
 const coll = new Intl.Collator('ja') // 数千冊を並べても速いように、比較の準備は1回だけ
 const cmpStr = (a, b) => coll.compare(a || '', b || '')
-const STATUS_L = { todo: '読みたい', doing: '読書中', done: '読了', dropped: '中断' }
+// 未読＝買ってまだ読んでいない本（購入履歴から入れた本など）。読みたい＝これから読もうと決めた本
+const STATUS_L = { doing: '読書中', todo: '読みたい', unread: '未読', done: '読了', dropped: '中断' }
 // [キー, 表示名, 比較(a, b, 向き 1/-1), 既定で降順か]　空の値はいつも後ろに回す
 const last = (x, y, f) => (!x && !y ? 0 : !x ? 1 : !y ? -1 : f())
 const BOOK_SORTS = [
@@ -465,7 +467,7 @@ function BookModal({ value, cats = [], onClose }) {
     { key: '_format', label: '形態', type: 'select', options: [['', '—'], ['paper', '紙の本'], ['ebook', '電子書籍'], ['audio', 'オーディオブック']] },
     { key: '_store', label: '買った店', placeholder: '例：Amazon・Kindle・楽天ブックス', list: ['Amazon', 'Kindle', '楽天ブックス', '楽天Kobo', '書店', '図書館'] },
     { key: '_bought', label: '買った日', type: 'date' },
-    { key: 'status', label: '状態', type: 'select', options: [['todo', '読みたい'], ['doing', '読書中'], ['done', '読了'], ['dropped', '中断']] },
+    { key: 'status', label: '状態', type: 'select', options: [['doing', '読書中'], ['todo', '読みたい'], ['unread', '未読'], ['done', '読了'], ['dropped', '中断']] },
     { key: 'priority', label: '優先度', type: 'select', numeric: true, options: [[1, '高'], [2, '中'], [3, '低']] },
     { key: 'done_at', label: '読み終えた日', type: 'date', show: x => x.status === 'done' }, { key: 'rating', label: '評価', type: 'stars', show: x => x.status === 'done' },
     { key: 'note', label: '学び・ひとこと', type: 'textarea', full: true, placeholder: '一番の学び／明日から変えること' },
