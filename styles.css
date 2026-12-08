@@ -629,7 +629,8 @@ select.cell-in { padding-right: 4px; }
 .lr-sh { display: inline-flex; align-items: center; font-weight: 700; font-size: 12.5px; color: var(--text); text-align: left; }
 .lr-sh:hover { color: var(--accent-ink); }
 .lr td { padding: 5px 8px; }
-.lr td.lr-c { white-space: normal; position: relative; padding-right: 26px; min-width: 150px; }
+/* ＋は各マスの左上に置く（右端だと隣の列のボタンに見えるため）。中身はその右から */
+.lr td.lr-c { white-space: normal; position: relative; padding-left: 28px; padding-right: 8px; min-width: 150px; box-shadow: inset 1px 0 0 var(--border); }
 .lr td.lr-mc { min-width: 240px; max-width: 320px; }
 .lr td.lr-ym { white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 76px; }
 .lr-ym b { font-size: 12.5px; margin-right: 4px; }
@@ -637,8 +638,9 @@ select.cell-in { padding-right: 4px; }
 .lr-mo { font-weight: 600; }
 .lr-ym small { display: block; font-size: 10.5px; color: var(--muted); }
 .lr tr.ny td { box-shadow: inset 0 2px 0 var(--axis); }
+.lr tr.ny td.lr-c { box-shadow: inset 0 2px 0 var(--axis), inset 1px 0 0 var(--border); }
 .lr-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 20px; min-width: 0; }
-.lr-add { position: absolute; right: 2px; top: 4px; }
+.lr-add { position: absolute; left: 3px; top: 4px; }
 .le { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 0 5px; max-width: 100%; text-align: left; font-size: 12.5px; line-height: 1.45; padding: 1px 7px; border-radius: 6px; color: var(--text); }
 button.le:hover { background: var(--hover); }
 .le.s-planned { outline: 1px dashed var(--muted2); outline-offset: -1px; }
@@ -710,6 +712,10 @@ button.le.imp:hover { background: color-mix(in oklab, var(--warning) 55%, var(--
 .imp-prev { max-height: 340px; border: 1px solid var(--border); border-radius: 10px; margin-top: 6px; }
 .imp-row td { background: color-mix(in oklab, var(--warning) 18%, var(--surface)); }
 .imp-memo { white-space: pre-wrap; }
+.ex-add { width: 26px; height: 26px; margin: -4px 4px -4px -6px; vertical-align: middle; }
+.ex-saved { margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: var(--surface2); }
+.ex-saved ul { list-style: none; display: flex; flex-direction: column; gap: 3px; margin-top: 6px; max-height: 180px; overflow: auto; }
+.ex-saved li { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto auto; gap: 10px; align-items: baseline; font-size: 12.5px; }
 .sp-mats { max-height: 560px; }
 .sp-mats td .sel-s { max-width: 150px; }
 .sp-recent { list-style: none; display: flex; flex-direction: column; max-height: 420px; overflow: auto; }
