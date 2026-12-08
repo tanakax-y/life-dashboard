@@ -1,0 +1,97 @@
+// お金：給付と保険。子育ての給付（国・東京都・江東区）を子どもの誕生日から月ごとに出し、家計の明細の入金と照らす。保険の契約の表（保険料・年金・満期金）
+import { html, useState, useMemo, uuid, cls } from '../lib.js'
+import { Card, Stat, Tabs, useLocal } from '../ui.js'
+import { StackedColumns } from '../charts.js'
+import { BENEFITS, benefitCfg, benefitFlows, benefitsByYear } from '../benefits.js'
+import { POLICY_KINDS, DED_LABEL, policyFlows, lifeInsFromPolicies, totalPremium, fxOf } from '../policies.js'
+import { useFin } from '../store.js'
+import { W, savePlan } from './money-income.js'
+
+const ymNow = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
+const ymAdd = (s, n) => { const y = Number(s.slice(0, 4)), m = Number(s.slice(5, 7)) - 1 + n; return `${y + Math.floor(m / 12)}-${String(((m % 12) + 12) % 12 + 1).padStart(2, '0')}` }
+const yen = v => `${Math.round(v).toLocaleString('ja-JP')}円`
+
+export function Benefits({ s, sim }) {
+  const plan = sim.plan
+  const cur = ymNow(), Y = Number(cur.slice(0, 4))
+  const finReady = useFin()
+  const flows = useMemo(() => benefitFlows(plan, s.ld_people, ymAdd(cur, -12), ymAdd(cur, 24)), [plan, s.ld_people])
+  const byYear = useMemo(() => benefitsByYear(plan, s.ld_people, Y, Y + 20), [plan, s.ld_people])
+  // 家計の明細の入金と照らす（同じ月・制度の名前に合う入金）
+  const tx = finReady ? (s.ld_fin_transactions || []) : []
+  const got = p => { const b = BENEFITS.find(x => x.id === p.id); if (!b?.match) return null; return tx.find(t => Number(t.amount) > 0 && t.date?.slice(0, 7) === p.ym && b.match.test(`${t.merchant || ''}${t.item || ''}${t.memo || ''}`)) }
+  // 同じ月・同じ制度は子どもをまとめて1行に
+  const grouped = Object.values(flows.pays.reduce((o, p) => { const k = `${p.ym}|${p.id}`; const g = (o[k] ||= { ...p, amount: 0, child: [] }); g.amount += p.amount; g.child.push(p.child); return o }, {})).map(g => ({ ...g, child: g.child.join('・') }))
+  const past = grouped.filter(p => p.ym < cur && p.ym >= ymAdd(cur, -12)), next = grouped.filter(p => p.ym >= cur)
+  const yrs = Object.keys(byYear).map(Number).sort((a, b) => a - b)
+  const setCfg = (id, patch) => savePlan(sim, p => { p.benefits = { ...(p.benefits || {}), [id]: { ...(p.benefits?.[id] || {}), ...patch } } })
+  const total12 = next.filter(p => p.ym < ymAdd(cur, 12)).reduce((x, p) => x + p.amount, 0)
+  if (!flows.kids.length) return html`<${Card} title="子育ての給付">${html`<p class="small">家族に子ども（誕生日つき）を登録すると、児童手当・018サポートなどが月ごとに出ます。</p>`}<//><${Policies} s=${s} sim=${sim} />`
+  return html`
+    <div class="stats">
+      <${Stat} label="これから12か月の給付" value=${`${W(total12, 1)}万円`} sub=${`児童手当・018サポートなど（${flows.kids.map(k => k.name).join('・')}）`} />
+      <${Stat} label=${`${Y}年の給付と浮く額`} value=${`${W((byYear[Y]?.income || 0) + (byYear[Y]?.saving || 0), 1)}万円`} sub=${`入金 ${W(byYear[Y]?.income || 0, 1)}万・無償化などで浮く ${W(byYear[Y]?.saving || 0, 1)}万`} />
+      <${Stat} label="18歳までの合計（これから）" value=${`${W(yrs.reduce((x, y) => x + byYear[y].income + byYear[y].saving, 0), 0)}万円`} sub="制度が今のまま続いた場合" />
+    </div>
+    <div class="grid g-2">
+      <${Card} title="制度の一覧" sub="使う制度にチェック。額は1人あたり（月ごとの制度は月額、年ごとの制度は年額）。浮く額は、教育費・医療費の支出が減る分" pad=${false}>
+        <div class="tbl-wrap"><table class="tbl small edit">
+          <thead><tr><th></th><th>制度</th><th>どこ</th><th class="num">額（円）</th><th>内容</th></tr></thead>
+          <tbody>${BENEFITS.map(b => { const c = benefitCfg(plan, b); return html`<tr class=${cls(!c.on && 'muted')}>
+            <td><input type="checkbox" checked=${c.on} onChange=${e => setCfg(b.id, { on: e.target.checked })} /></td>
+            <td><b>${b.name}</b><div class="muted">${b.kind === 'income' ? '入金' : '浮く額'}・${b.unit === 'month' ? '月' : '年'}</div></td><td class="small">${b.level}</td>
+            <td class="num"><input class="cell-in num" type="number" style="width:84px" value=${plan.benefits?.[b.id]?.amount ?? ''} placeholder=${String(b.amount)} onChange=${e => setCfg(b.id, { amount: e.target.value === '' ? null : Number(e.target.value) })} /></td>
+            <td class="small">${b.note} <a href=${b.url} target="_blank" rel="noopener">出典</a></td></tr>` })}</tbody>
+        </table></div>
+        <p class="hint" style="padding:0 16px">確かめた日：2026年12月。制度は年度ごとに変わるため、4月に見直してください。扶養控除（16歳から）は「収入と税」で計算しています。</p>
+      <//>
+      <${Card} title="入金の予定と記録" sub=${finReady ? '過去12か月は家計の明細の入金と照らしています（同じ月に名前の合う入金があれば「入金あり」）' : '家計の明細を読み込むと、入金の記録と照らします'} pad=${false}>
+        <div class="tbl-wrap" style="max-height:460px"><table class="tbl small">
+          <thead><tr><th>月</th><th>制度</th><th>子ども</th><th class="num">額</th><th>対象の月</th><th></th></tr></thead>
+          <tbody>${[...past, ...next].map(p => { const g = p.ym < cur ? got(p) : null; return html`<tr class=${cls(p.ym < cur && 'muted', p.ym === cur && 'now')}>
+            <td>${p.ym.replace('-', '/')}</td><td>${p.name}</td><td>${p.child}</td><td class="num">${yen(p.amount)}</td><td class="small muted">${p.months[0].slice(5).replace(/^0/, '')}〜${p.months[p.months.length - 1].slice(5).replace(/^0/, '')}月分</td>
+            <td class="small">${p.ym < cur ? (g ? html`<span class="pos">入金あり（${yen(g.amount)}）</span>` : finReady ? html`<span class="neg">記録なし</span>` : '') : '予定'}</td></tr>` })}</tbody>
+        </table></div>
+      <//>
+    </div>
+    <${Card} title="年ごとの給付と浮く額" sub="万円。入金（児童手当・018サポート）と、無償化・助成で支出が減る分">
+      <${StackedColumns} height=${200} keys=${[{ key: "income", label: "入金", color: "var(--s3)" }, { key: "saving", label: "浮く額", color: "var(--s4)" }]} rows=${yrs.map(y => ({ label: `${String(y).slice(2)}年`, values: { income: byYear[y].income / 10000, saving: byYear[y].saving / 10000 } }))} yFmt=${v => `${Math.round(v)}万`} />
+    <//>
+    <${Policies} s=${s} sim=${sim} />`
+}
+
+/* 保険の契約の表 */
+function Policies({ s, sim }) {
+  const plan = sim.plan
+  const by = s.profile.birthday ? Number(s.profile.birthday.slice(0, 4)) : new Date().getFullYear() - 40
+  const Y = new Date().getFullYear(), age = Y - by
+  const [P, setP] = useState(() => JSON.parse(JSON.stringify(plan.policies || [])))
+  const [fx, setFx] = useState(plan.fx ?? 150)
+  const [dirty, setDirty] = useState(false)
+  const up = (i, k, v) => { setP(ps => ps.map((p, j) => (j === i ? { ...p, [k]: v } : p))); setDirty(true) }
+  const pl = { ...plan, policies: P, fx }
+  const now = policyFlows(pl, by, age)
+  const ded = lifeInsFromPolicies(pl, by, Y)
+  const save = () => { savePlan(sim, p => { p.policies = P; p.fx = fx }); setDirty(false) }
+  const toTax = () => savePlan(sim, p => { p.policies = P; p.fx = fx; p.tax = { ...(p.tax || {}), lifeIns: ded } })
+  const ni = (v, on, w = 76, step = 'any') => html`<input class="cell-in num" type="number" step=${step} style=${{ width: `${w}px` }} value=${v ?? ''} onInput=${e => on(e.target.value === '' ? null : Number(e.target.value))} />`
+  const sel = (v, on, opts) => html`<select class="cell-in" value=${v || ''} onChange=${e => on(e.target.value)}>${Object.entries(opts).map(([k, l]) => html`<option value=${k} selected=${v === k}>${l}</option>`)}</select>`
+  return html`<${Card} title="保険" sub=${`保険料は将来の見通しの支出に、年金・満期金は収入に入ります（年金は雑所得、満期金は一時所得で税を引く）。金額は契約の通貨（円・ドル）で1回の額。今年の保険料 ${W(now.premium, 1)}万円`} pad=${false}
+    right=${html`<span class="small muted">1ドル</span>${ni(fx, v => { setFx(v); setDirty(true) }, 60)}<span class="small muted">円</span>${dirty && html`<button class="btn small" onClick=${save}>保存</button>`}<button class="btn small ghost" onClick=${() => { setP(ps => [...ps, { id: uuid(), name: '', kind: 'annuity', currency: 'JPY', premium: null, mode: 'month', startYm: null, payUntil: 60, ded: 'pensionNew' }]); setDirty(true) }}>契約を足す</button>`}>
+    <div class="tbl-wrap"><table class="tbl small edit">
+      <thead><tr><th>名前</th><th>種類</th><th>通貨</th><th class="num">保険料</th><th></th><th>払い始め</th><th class="num">何歳まで払う</th><th>控除</th><th class="num">年金：何歳から</th><th class="num">何年</th><th class="num">年額</th><th class="num">満期金：何歳</th><th class="num">額</th><th class="num">払込の合計</th><th></th></tr></thead>
+      <tbody>${P.map((p, i) => { const tp = totalPremium(p, { fx }, by); return html`<tr>
+        <td><input class="cell-in" style="width:150px" value=${p.name || ''} placeholder="会社・商品" onInput=${e => up(i, 'name', e.target.value)} /></td>
+        <td>${sel(p.kind, v => up(i, 'kind', v), POLICY_KINDS)}</td><td>${sel(p.currency, v => up(i, 'currency', v), { JPY: '円', USD: 'ドル' })}</td>
+        <td>${ni(p.premium, v => up(i, 'premium', v), 84)}</td><td>${sel(p.mode, v => up(i, 'mode', v), { month: '月', year: '年' })}</td>
+        <td><input class="cell-in" type="month" value=${p.startYm || ''} onInput=${e => up(i, 'startYm', e.target.value || null)} /></td>
+        <td>${ni(p.payUntil, v => up(i, 'payUntil', v), 50, 1)}</td><td>${sel(p.ded, v => up(i, 'ded', v), DED_LABEL)}</td>
+        <td>${ni(p.annStart, v => up(i, 'annStart', v), 50, 1)}</td><td>${ni(p.annYears, v => up(i, 'annYears', v), 44, 1)}</td><td>${ni(p.annAmount, v => up(i, 'annAmount', v), 90)}</td>
+        <td>${ni(p.lumpAge, v => up(i, 'lumpAge', v), 50, 1)}</td><td>${ni(p.lumpAmount, v => up(i, 'lumpAmount', v), 90)}</td>
+        <td class="num muted">${tp != null ? `${W(tp, 0)}万` : '—'}</td>
+        <td><button class="icon-btn" onClick=${() => { setP(ps => ps.filter((_, j) => j !== i)); setDirty(true) }}>✕</button></td></tr>` })}</tbody>
+    </table></div>
+    <div class="row-end" style="padding:8px 16px"><span class="small muted">今年の生命保険料（控除の区分ごと）：${Object.entries(ded).map(([k, v]) => `${DED_LABEL[k]} ${v.toLocaleString()}円`).join('・') || 'なし'}</span><span style="flex:1"></span>
+      <button class="btn small ghost" disabled=${!Object.keys(ded).length} onClick=${toTax}>「収入と税」の生命保険料に入れる</button></div>
+  <//>`
+}

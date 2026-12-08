@@ -4,6 +4,7 @@
 //   国税庁 No.1420 退職金を受け取ったとき（重複期間の調整）、令和7年度改正（DC一時金→退職金の調整期間を10年に）
 import { retirementKojo, incomeTaxRaw, floorTo, FUKKO, JUMIN_RATE, pensionKojo, annualTax, kokuhoPremium } from './tax.js'
 import { salaryYear, incomeYear, YEN } from './income.js'
+import { policyFlows } from './policies.js'
 
 export const BASIC_FULL = 847300 // 老齢基礎年金の満額（2026年度・年額）
 export const KAKYU_DEFAULT = 42.4 // 加給年金（配偶者・特別加算込み・万円/年。2026年度の目安）
@@ -147,7 +148,6 @@ export function payoutRows(plan, ctx, pat, { dcValueAt = () => 0, endAge } = {})
   const lumps = lumpTaxes(ev)
   const dbPay = pat.db === 'annuity' ? annuityPay(ret.annuity, R.rate ?? 1.5, pat.dbYears) : 0
   const dcPay = pat.dc === 'annuity' && dcVal > 0 ? annuityPay(dcVal, R.dcRate ?? 0, pat.dcYears) : 0
-  const policies = (plan.policies || [])
   const rows = []
   for (let age = Math.min(leave, dcAge, 60); age <= end; age++) {
     const year = by + age
@@ -164,17 +164,13 @@ export function payoutRows(plan, ctx, pat, { dcValueAt = () => 0, endAge } = {})
     const pp = pAge != null && pAge >= Math.floor(Number(pat.partnerStart) || 65) ? (partnerBasic + partnerKosei) * fPartner : 0 // パートナーの年金（税は小さいため見ない）
     const db = dbPay && age >= leave && age < leave + Number(pat.dbYears) ? dbPay : 0
     const dc = dcPay && age >= dcAge && age < dcAge + Number(pat.dcYears) ? dcPay : 0
-    // 保険（年金型）：受け取る年齢の範囲で年額
-    let ins = 0, insPrem = 0
-    for (const po of policies) {
-      const fx = po.currency === 'USD' ? Number(po.fx || plan.fx || 150) : 1
-      if (po.payStart != null && age >= Number(po.payStart) && age < Number(po.payStart) + Math.max(1, Number(po.payYears) || 1)) ins += (Number(po.payAmount) || 0) * fx * (po.unit === 'yen' ? 1 : YEN)
-    }
-    // 税：公的年金等（本人の公的年金＋DB年金＋DC年金）の雑所得＋給与
+    // 保険：年金・満期金（保険料は将来の見通しの支出で数える）
+    const pf = policyFlows(plan, by, age)
+    const ins = pf.ann + pf.lump
+    // 税：公的年金等（本人の公的年金＋DB年金＋DC年金）の雑所得＋保険の年金（雑所得）・満期金（一時所得の1/2）＋給与
     const pubIncome = basic + kosei + db + dc
-    const insIncome = ins // 年金型保険は雑所得（必要経費は保険料の按分。ここでは受取額の1/3を経費とみなす目安）
     const kyuyoTotal = sal.gross ? Math.max(0, sal.gross - 1950000) : 0
-    const zatsu = Math.max(0, pubIncome - pensionKojo(pubIncome, age, kyuyoTotal)) + insIncome * 2 / 3
+    const zatsu = Math.max(0, pubIncome - pensionKojo(pubIncome, age, kyuyoTotal)) + pf.zatsu + pf.ichiji
     let incomeTax, resident, premium
     if (sal.gross) { // 給与のある年：年金の受け取りで増えた税だけ（社会保険料は給与から）
       const a = incomeYear(plan, ctx, year), b = zatsu ? incomeYear(plan, ctx, year, { otherIncome: zatsu }) : a
