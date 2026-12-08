@@ -185,7 +185,8 @@ export function StackedColumns({ keys, rows, height = 220, yFmt = v => `${round(
   const ticks = niceTicks(0, Math.max(1, ...totals), 4)
   const y1 = ticks[ticks.length - 1]
   const iw = w - M.l - M.r, ih = height - M.t - M.b
-  const bw = iw / rows.length, bar = Math.max(4, Math.min(24, bw - 4))
+  // 棒が多くて狭いとき（スマホで日ごとの90本など）は、重ならないように細くする
+  const bw = iw / rows.length, bar = Math.max(Math.min(4, Math.max(1, bw - 1)), Math.min(24, bw - 4))
   const Y = v => M.t + (1 - v / y1) * ih
   const step = every || Math.max(1, Math.ceil(rows.length / Math.max(2, Math.floor(iw / 50))))
   return html`<div class="chart" ref=${ref}>
