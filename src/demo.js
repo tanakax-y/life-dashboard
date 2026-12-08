@@ -199,6 +199,8 @@ function buildBase() {
   // 収入と税のデモ：月の額面・賞与・控除（架空）
   plan.salary = { periods: [{ from: `${Y}-01`, monthly: 52 }, { from: `${Y}-07`, monthly: 54 }], bonuses: [{ month: 6, amount: 120 }, { month: 12, amount: 130 }], bonusYear: Y, growth: 1.5, extra: 0,
     history: [{ year: Y - 1, pay: 8700000, social: 1250000, withheld: 312000 }] }
+  plan.pension = { joinYm: `${Y - 19}-04`, basicMonths: 468, partner: { basic: 80, kosei: 25 }, kakyuOn: true }
+  plan.retirement = { table: [{ age: 45, total: 900, annuity: 400 }, { age: 55, total: 1700, annuity: 750 }, { age: 60, total: 2100, annuity: 950 }], growLump: 50, growAnnuity: 30, extraLump: 0, age: 60, joinYm: `${Y - 19}-04`, dcJoinYm: `${Y - 10}-04`, rate: 1.5 }
   plan.tax = { rates: {}, lifeIns: { generalNew: 96000, pensionNew: 120000, medical: 36000 }, quake: 18000, medical: 0, spouseIncome: 260, furusatoDefault: 10, housingCap: 21 }
 
   // 旅の記録（架空）
