@@ -66,6 +66,12 @@ export function scenarioList(loan) {
   const custom = (loan.scenarios || []).map(c => ({ ...c, preset: false, steps: sortedBy(c.steps || [], 'ym') }))
   return { list: [...presets, ...custom], lastRate: last, nextReview: rv }
 }
+// 当初の想定：借入時の金利が完済まで変わらなかった場合（利上げで増えた利息を比べる元）
+export function originalScenario(loan) {
+  const rates = sortedBy(loan.rates || [], 'from')
+  const rate = rates.length ? Number(rates[0].rate) : 0
+  return { id: 'orig', name: `当初の想定（${Math.round(rate * 1000) / 1000}%のまま）`, desc: '借入時の金利が完済まで変わらなかった場合', original: true, rate, steps: [] }
+}
 const sortedBy = (a, k) => [...a].sort((x, y) => (x[k] < y[k] ? -1 : x[k] > y[k] ? 1 : 0))
 
 /* ---- 返済予定 ----
@@ -76,13 +82,15 @@ export function schedule(loan, scenario) {
   const first = ym(loan.first_payment)
   const lastYm = ymAdd(first, n - 1)
   // 金利の表：実績 ＋ シナリオ（実績より後に効くものだけ）
-  const actualRates = sortedBy((loan.rates || []).map(r => ({ from: r.from, rate: Number(r.rate) })), 'from')
+  // 当初の想定（scenario.original）は金利の実績・あとの返済額の実績・残高の照合点を使わず、借入時の金利だけで計算する
+  const orig = !!scenario?.original
+  const actualRates = orig ? [{ from: first, rate: Number(scenario.rate) }] : sortedBy((loan.rates || []).map(r => ({ from: r.from, rate: Number(r.rate) })), 'from')
   const lastActual = actualRates.length ? actualRates[actualRates.length - 1].from : ''
   const scen = (scenario?.steps || []).map(s => ({ from: effectiveYm(s.ym), rate: Number(s.rate), scen: true })).filter(s => s.from > lastActual)
   const rateTable = sortedBy([...actualRates, ...scen], 'from')
   const rateAt = m => { let r = rateTable.length ? rateTable[0].rate : 0; for (const x of rateTable) { if (x.from <= m) r = x.rate; else break } return r }
-  const payFix = Object.fromEntries((loan.payments || []).map(p => [p.from, Number(p.amount)]))
-  const actual = Object.fromEntries((loan.actuals || []).map(a => [a.ym, Number(a.balance)]))
+  const payFix = Object.fromEntries((loan.payments || []).filter(p => !orig || p.from <= first).map(p => [p.from, Number(p.amount)]))
+  const actual = orig ? {} : Object.fromEntries((loan.actuals || []).map(a => [a.ym, Number(a.balance)]))
   const prepays = {}; for (const p of loan.prepays || []) (prepays[p.ym] ||= []).push(p)
   const reviews = new Set(loan.rule === 'recalc' ? [] : paymentReviewYms(loan, lastYm))
   let bal = Number(loan.principal), unpaid = 0, pay = null, prevRate = null

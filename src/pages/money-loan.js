@@ -3,7 +3,7 @@ import { html, useState, useMemo, uuid, cls, round } from '../lib.js'
 import { api } from '../store.js'
 import { Card, Empty, Stat, Tabs, FormModal, useLocal } from '../ui.js'
 import { LineChart } from '../charts.js'
-import { schedule, summarizeLoan, scenarioList, ymAdd, ymJa, ymShort, ym as toYm, nextReviewYm } from '../loan.js'
+import { schedule, summarizeLoan, scenarioList, originalScenario, ymAdd, ymJa, ymShort, ym as toYm, nextReviewYm } from '../loan.js'
 
 const yen = v => (v == null || isNaN(v) ? '—' : `${Math.round(v).toLocaleString('ja-JP')}円`)
 const manYen = v => (v == null || isNaN(v) ? '—' : `${Math.round(v / 10000).toLocaleString('ja-JP')}万円`)
@@ -47,16 +47,17 @@ function LoanModal({ value, s, onClose }) {
 function LoanView({ loan, s, onEdit }) {
   const today = toYm(new Date())
   const { list, lastRate, nextReview } = useMemo(() => scenarioList(loan), [loan])
-  const results = useMemo(() => list.map(sc => { const rows = schedule(loan, sc); return { sc, rows, sum: summarizeLoan(rows, today) } }), [list, loan])
+  const results = useMemo(() => [...list, originalScenario(loan)].map((sc, i) => { const rows = schedule(loan, sc); return { sc, rows, sum: summarizeLoan(rows, today), color: sc.original ? 'var(--muted)' : COLORS[i % COLORS.length] } }), [list, loan])
   const [shown, setShown] = useLocal('loan.shown', ['flat', 'up', 'peak', 'down'])
   const [chart, setChart] = useLocal('loan.chart', 'pay')
   const [range, setRange] = useLocal('loan.range', 'future')
   const [tableSc, setTableSc] = useState(loan.scenario_id || 'flat')
   const use = results.find(r => r.sc.id === loan.scenario_id) || results[0]
   const base = results[0]
+  const orig = results.find(r => r.sc.original)
   const visible = results.filter(r => shown.includes(r.sc.id) || r.sc.id === loan.scenario_id)
   const fromX = range === 'future' ? ymX(ymAdd(today, -24)) : -Infinity
-  const ser = key => visible.map((r, i) => ({ name: r.sc.name, color: COLORS[results.indexOf(r) % COLORS.length], dash: r.sc.id === loan.scenario_id ? null : results.indexOf(r) ? '5 3' : null, points: r.rows.filter(x => ymX(x.ym) >= fromX).map(x => ({ x: ymX(x.ym), y: key(x) })) }))
+  const ser = key => visible.map((r, i) => ({ name: r.sc.name, color: r.color, dash: r.sc.id === loan.scenario_id ? null : results.indexOf(r) ? '5 3' : null, points: r.rows.filter(x => ymX(x.ym) >= fromX).map(x => ({ x: ymX(x.ym), y: key(x) })) }))
   const cur = base.sum.cur
   const save = patch => api.update('ld_loans', loan.id, patch)
   const pct = v => `${round(v, 3)}%`
@@ -77,24 +78,25 @@ function LoanView({ loan, s, onEdit }) {
       <${LineChart} height=${280} xFmt=${x => `${String(Math.floor(x + 1e-6)).slice(2)}年`} yFmt=${chart === 'rate' ? v => `${round(v, 2)}%` : chart === 'bal' ? v => `${Math.round(v / 10000).toLocaleString()}万` : v => `${(v / 10000).toFixed(1)}万`}
         refX=${[{ x: ymX(today), label: '今月' }]} yZero=${chart !== 'pay' && chart !== 'rate'}
         series=${ser(chart === 'pay' ? x => (x.flags.final ? null : x.pay) : chart === 'bal' ? x => x.balance : chart === 'rate' ? x => x.rate : x => x.unpaid)}
-        tipFmt=${x => html`<b>${ymJa(xYm(x))}</b>${visible.map(r => { const q = r.rows.find(z => z.ym === xYm(x)); return q && html`<div><i class="sw" style=${{ background: COLORS[results.indexOf(r) % COLORS.length] }}></i>${r.sc.name}：${chart === 'rate' ? pct(q.rate) : chart === 'bal' ? manYen(q.balance) : chart === 'unpaid' ? yen(q.unpaid) : yen(q.pay)}${q.flags.capped ? '（125%で抑えた）' : ''}</div>` })}`} />
+        tipFmt=${x => html`<b>${ymJa(xYm(x))}</b>${visible.map(r => { const q = r.rows.find(z => z.ym === xYm(x)); return q && html`<div><i class="sw" style=${{ background: r.color }}></i>${r.sc.name}：${chart === 'rate' ? pct(q.rate) : chart === 'bal' ? manYen(q.balance) : chart === 'unpaid' ? yen(q.unpaid) : yen(q.pay)}${q.flags.capped ? '（125%で抑えた）' : ''}</div>` })}`} />
       <div class="tbl-wrap"><table class="tbl small loan-cmp">
-        <thead><tr><th>表示</th><th>シナリオ</th><th class="num">次の見直し後の返済額</th><th class="num">いちばん高い返済額</th><th class="num">これからの返済総額</th><th class="num">うち利息</th><th class="num">125%で抑えた回数</th><th>未払利息</th><th class="num">最終回の返済額</th><th>完済</th><th>見通しに使う</th></tr></thead>
-        <tbody>${results.map((r, i) => html`<tr class=${cls(r.sc.id === loan.scenario_id && 'now')}>
+        <thead><tr><th>表示</th><th>シナリオ</th><th class="num">次の見直し後の返済額</th><th class="num">いちばん高い返済額</th><th class="num">これからの返済総額</th><th class="num">うち利息</th><th class="num" title="借入からの利息の合計。下は当初の想定との差">利息の総額（借入から）</th><th class="num">125%で抑えた回数</th><th>未払利息</th><th class="num">最終回の返済額</th><th>完済</th><th>見通しに使う</th></tr></thead>
+        <tbody>${results.map((r, i) => html`<tr class=${cls(r.sc.id === loan.scenario_id && 'now', r.sc.original && 'orig')}>
           <td><input type="checkbox" checked=${shown.includes(r.sc.id) || r.sc.id === loan.scenario_id} onChange=${e => setShown(e.target.checked ? [...shown, r.sc.id] : shown.filter(x => x !== r.sc.id))} /></td>
-          <td><i class="sw" style=${{ background: COLORS[i % COLORS.length] }}></i>${r.sc.name}${r.sc.desc && html`<div class="muted small">${r.sc.desc}</div>`}</td>
+          <td><i class="sw" style=${{ background: r.color }}></i>${r.sc.name}${r.sc.desc && html`<div class="muted small">${r.sc.desc}</div>`}</td>
           <td class="num">${r.sum.nextReview ? html`${yen(r.sum.nextReview.pay)}<div class="muted small">${ymShort(r.sum.nextReview.ym)}〜</div>` : '—'}</td>
           <td class="num">${yen(r.sum.maxPay)}</td>
-          <td class="num">${manYen(r.sum.futurePaid)}${i > 0 && html`<div class=${cls('small', r.sum.futurePaid > base.sum.futurePaid ? 'neg' : 'pos')}>${r.sum.futurePaid >= base.sum.futurePaid ? '+' : '−'}${manYen(Math.abs(r.sum.futurePaid - base.sum.futurePaid))}</div>`}</td>
+          <td class="num">${manYen(r.sum.futurePaid)}${i > 0 && !r.sc.original && html`<div class=${cls('small', r.sum.futurePaid > base.sum.futurePaid ? 'neg' : 'pos')}>${r.sum.futurePaid >= base.sum.futurePaid ? '+' : '−'}${manYen(Math.abs(r.sum.futurePaid - base.sum.futurePaid))}</div>`}</td>
           <td class="num">${manYen(r.sum.futureInterest)}</td>
+          <td class="num">${manYen(r.sum.totalInterest)}${!r.sc.original && orig && html`<div class=${cls('small', r.sum.totalInterest > orig.sum.totalInterest ? 'neg' : 'pos')} title="当初の想定との差（利上げで増えた利息）">${r.sum.totalInterest >= orig.sum.totalInterest ? '+' : '−'}${manYen(Math.abs(r.sum.totalInterest - orig.sum.totalInterest))}</div>`}</td>
           <td class="num">${r.sum.capped || ''}</td>
           <td class="small">${r.sum.firstUnpaid ? html`<span class="neg">${ymShort(r.sum.firstUnpaid)}から・最大 ${yen(r.sum.maxUnpaid)}</span>` : 'なし'}</td>
           <td class=${cls('num', r.sum.finalPay > r.sum.lastRegular * 1.5 && 'neg')}>${yen(r.sum.finalPay)}</td>
           <td>${ymShort(r.sum.endYm)}</td>
-          <td><input type="radio" name="loan-use" checked=${r.sc.id === loan.scenario_id} onChange=${() => save({ scenario_id: r.sc.id })} title="将来の見通し（キャッシュフロー）の住宅ローン返済に使う" /></td>
+          <td>${!r.sc.original && html`<input type="radio" name="loan-use" checked=${r.sc.id === loan.scenario_id} onChange=${() => save({ scenario_id: r.sc.id })} title="将来の見通し（キャッシュフロー）の住宅ローン返済に使う" />`}</td>
         </tr>`)}</tbody>
       </table></div>
-      <p class="hint">「見通しに使う」で選んだシナリオの返済額が、将来の見通しの住宅関連費に入ります。利息は 残高×年利÷12（円未満切り捨て）で計算しているため、銀行の返済予定表と数円ずれることがあります。</p>
+      <p class="hint">「見通しに使う」で選んだシナリオの返済額が、将来の見通しの住宅関連費に入ります。「当初の想定」は借入時の金利が完済まで続いた場合で、「利息の総額」の下の数字はそれとの差（利上げで増えた利息）です。利息は 残高×年利÷12（円未満切り捨て）で計算しているため、銀行の返済予定表と数円ずれることがあります。</p>
     <//>
     <${ScenarioEditor} loan=${loan} save=${save} lastRate=${lastRate} nextReview=${nextReview} />
     <div class="grid g-2">
