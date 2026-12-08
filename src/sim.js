@@ -1,5 +1,6 @@
 // ライフ計算エンジン：年齢・学年・未来年表の自動マイルストーン・キャッシュフロー・モンテカルロ・ストレステスト
 import { keyToDate, ageAt, uuid, rng, gauss, clamp, todayKey, birthdayIssue } from './lib.js'
+import { extraFlows, salaryMode } from './flows-plus.js'
 
 export const RELATIONS = { partner: 'パートナー', child: '子ども', parent: '親', sibling: 'きょうだい', other: 'その他' }
 
@@ -308,13 +309,18 @@ export function buildFlows(plan, ctx, mod = {}) {
   const today = todayKey()
   const kids = people.filter(p => p.relation === 'child' && p.birthday && !birthdayIssue(p.birthday))
   const rows = []
+  // 足す流れ（src/flows-plus.js）：額面からの給与・老後の受け取り・給付・保険・見落としがちなCF
+  const X = mod.noExtra ? null : extraFlows(plan, ctx, age0, endAge, { dcValueAt: ctx.dcValueAt })
+  const salOn = X && salaryMode(plan), payOn = !!X?.payout, polOn = !!plan.policies?.length
   for (let age = age0; age <= endAge; age++) {
     const year = by + age, t = year - y0, inf = (1 + infl) ** t
-    let income = 0, expense = 0, edu = 0, ev = 0, oneoff = 0
+    let income = 0, expense = 0, edu = 0, ev = 0, oneoff = 0, dcOut = null
     const items = []
     const wf = activeWhatifs(plan, age)
     for (const s of plan.incomes || []) {
       if (age < s.from || age > s.to) continue
+      if (salOn && s.who === 'self' && s.type === 'work') continue // 額面から計算した給与に置き換え
+      if (payOn && s.type === 'pension') continue // 老後の受け取り（パターン）に置き換え
       let v = Number(s.amount || 0) * (1 + (Number(s.growth) || 0) / 100) ** Math.max(0, age - Math.max(s.from, age0))
       if (mod.income) v = mod.income(s, age, t, v)
       // もしもの出来事：収入が変わる（勤労収入だけ）
@@ -325,6 +331,7 @@ export function buildFlows(plan, ctx, mod = {}) {
     for (const s of plan.expenses || []) {
       if (age < s.from || age > s.to) continue
       if (useHousing && s.type === 'housing') continue // 住宅関連費の表に移したもの
+      if (polOn && s.type === 'insurance') continue // 保険の表に移したもの
       let v = Number(s.amount || 0) * (s.inflate ? inf : 1)
       if (mod.expense) v = mod.expense(s, age, t, v)
       expense += v; if (v) items.push({ k: 'out', name: s.name, v, c: EXP_COL[s.type] || 'other' })
@@ -335,7 +342,7 @@ export function buildFlows(plan, ctx, mod = {}) {
         let v = 0
         if (h.kind === 'loan') v = (year >= y0 && ctx.loanYears?.[year]?.pay) || 0
         else if (age >= Number(h.from ?? 0) && age <= Number(h.to ?? 200)) v = Number(h.amount || 0) * (h.inflate ? inf : 1)
-        if (v) { expense += v; items.push({ k: 'out', name: h.name || (h.kind === 'loan' ? '住宅ローン返済' : '住宅関連費'), v, c: 'housing', loan: h.kind === 'loan' }) }
+        if (v) { expense += v; items.push({ k: 'out', name: h.name || (h.kind === 'loan' ? '住宅ローン返済' : '住宅関連費'), v, c: 'housing', loan: h.kind === 'loan', months: h.kind === 'tax' ? [6, 9, 12, 2] : undefined }) }
       }
     }
     // 区分ごとの前提：持株会の奨励金・DC の会社掛金は「収入」だが、現金ではなく持株会・DC に入る
@@ -370,8 +377,25 @@ export function buildFlows(plan, ctx, mod = {}) {
         const v = Number(e.cost); ev += v; items.push({ k: 'ev', name: e.title, v })
       }
     }
+    const xa = X?.byAge[age]
+    if (xa) {
+      for (const it of xa.items) {
+        let v = it.v * (it.infl ? inf : 1)
+        if (it.self) { // 給与：減収・失業のシナリオと、もしもの出来事（収入の変化）を同じように
+          const s = { who: 'self', type: 'work', name: it.name }
+          if (mod.income) v = mod.income(s, age, t, v)
+          for (const w of wf) if (w.type === 'income' && (w.who === 'all' || w.who === 'self')) v = v * (Number(w.pct) || 0) / 100
+        }
+        if (it.oneoff && mod.oneoff) v = mod.oneoff({ name: '退職金' }, v)
+        if (!v) continue
+        if (it.k === 'in') { if (it.oneoff) oneoff += v; else income += v } else expense += v
+        items.push({ ...it, v })
+      }
+      if (payOn) dcOut = xa.dcOut
+    }
     for (const o of plan.oneoffs || []) {
       if (Number(o.age) !== age) continue
+      if (payOn && /退職/.test(o.name || '')) continue // 老後の受け取り（パターン）の一時金に置き換え
       let v = Number(o.amount || 0)
       if (mod.oneoff) v = mod.oneoff(o, v)
       oneoff += v; items.push({ k: v >= 0 ? 'in' : 'out', name: o.name, v: Math.abs(v), oneoff: true })
@@ -379,7 +403,7 @@ export function buildFlows(plan, ctx, mod = {}) {
     // 表の列：教育費・出来事・一時金・もしも（生活費の変化）など、まだ列のないもの
     for (const i of items) if (!i.c) i.c = i.k === 'edu' ? 'edu' : i.k === 'ev' ? 'ev' : i.oneoff ? 'oneoff' : /^もしも/.test(i.name) && i.k === 'out' ? 'living' : 'other'
     const out = expense + edu + ev
-    rows.push({ year, age, t, income, expense, edu, ev, oneoff, out, net: income + oneoff - out, infl: inf, items })
+    rows.push({ year, age, t, income, expense, edu, ev, oneoff, out, net: income + oneoff - out, infl: inf, items, dcOut: payOn ? dcOut || 0 : null })
   }
   return rows
 }
@@ -464,7 +488,10 @@ export function runBuckets(flows, init, plan, retireAge = 65, shocks = {}, retBy
     for (const k of ['invest', 'espp', 'dc']) { st.cash -= flowsOut[k]; st[k] += flowsOut[k] }
     // DC の受け取り
     const pa = Number(B.dc.payoutAge ?? 65)
-    if (f.age >= pa && st.dc > 0) {
+    if (f.dcOut != null) {
+      // 老後の受け取り（パターン）を使うとき：受け取った額は収支（税引後）に入っているので、DC の残高から引くだけ
+      dcPay = Math.min(Math.max(0, st.dc), f.dcOut); st.dc -= dcPay
+    } else if (f.age >= pa && st.dc > 0) {
       if (B.dc.payout === 'annuity') { const yrs = Math.max(1, Number(B.dc.years) || 10); if (dcAnnuity == null) dcAnnuity = st.dc / yrs; dcPay = Math.min(st.dc, dcAnnuity) }
       else dcPay = st.dc
       st.dc -= dcPay; st.cash += dcPay

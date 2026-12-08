@@ -2,6 +2,7 @@
 import { useMemo, todayKey } from './lib.js'
 import { defaultPlan, financialAssets, buildFlows, runMonteCarlo, summarize, whatifMarket, runBuckets, bucketBalances, defaultBuckets, BUCKET_KEYS, DIV_TAX } from './sim.js'
 import { loansForSim } from './loan.js'
+import { payoutMode } from './flows-plus.js'
 import { summarizeLifelog, learnTime, exerciseTime, learnPerWeek } from './analysis.js'
 import { useStudyplusWindow } from './studyplus.js'
 import { S } from './store.js'
@@ -33,14 +34,21 @@ export function computeSim(s, plan, opts = {}) {
   const loanYears = {}, loanBal = {}
   for (const L of loans) for (const [y, o] of Object.entries(L.byYear)) { (loanYears[y] ||= { pay: 0 }).pay += o.pay; loanBal[y] = (loanBal[y] || 0) + o.balance }
   const ctx = { profile: s.profile, people: s.ld_people, events: [...s.ld_events, ...planned], loanYears, loanBal, loans: s.ld_loans || [] }
-  const flows = buildFlows(plan, ctx)
-  const mk = whatifMarket(plan, flows) // もしもの出来事：暴落・運用成績の変化
+  let flows = buildFlows(plan, ctx)
+  let mk = whatifMarket(plan, flows) // もしもの出来事：暴落・運用成績の変化
   // 区分（現預金・投信・持株会・DC）ごとに別々の利回りで計算。出発点はバランスシートの残高（前提で金額を指定したら、その割合で割り振る）
   const ra = s.profile.retire_age || 65
   let init = bucketBalances(s.ld_accounts, s.ld_balances)
   const tot = BUCKET_KEYS.reduce((x, k) => x + init[k], 0)
   if (plan.initialAssets != null) init = tot > 0 ? Object.fromEntries(BUCKET_KEYS.map(k => [k, init[k] * initial / tot])) : { cash: initial, invest: 0, espp: 0, dc: 0 }
-  const rows = runBuckets(flows, init, plan, ra, mk.shocks, mk.ret, loanBal)
+  let rows = runBuckets(flows, init, plan, ra, mk.shocks, mk.ret, loanBal)
+  // 老後の受け取り（パターン）を使うとき：1回目の DC の残高から受け取りを決めて、もう1回組み立てる
+  if (payoutMode(plan)) {
+    const r1 = rows, at = age => { const r = r1.find(x => x.age === age); return r ? ((r.by.dc || 0) + (r.dcPay || 0)) * 10000 : 0 }
+    ctx.dcValueAt = at
+    flows = buildFlows(plan, ctx); mk = whatifMarket(plan, flows)
+    rows = runBuckets(flows, init, plan, ra, mk.shocks, mk.ret, loanBal)
+  }
   ctx.bucketInit = init; ctx.loanBal = loanBal // リスクのシナリオも同じ出発点・ローン残高で
   // モンテカルロは合計で：区分の利回り・変動を残高で重みづけ（区分どうしは同じ向きに動くとして単純化）
   const B = { ...defaultBuckets(plan) }; for (const k of BUCKET_KEYS) B[k] = { ...B[k], ...(plan.buckets?.[k] || {}) }

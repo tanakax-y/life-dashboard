@@ -7,6 +7,7 @@ import { WHATIF_TYPES, BUCKET_LABEL, BUCKET_KEYS, defaultBuckets, schoolStage } 
 import { computeSim } from '../derived.js'
 import { scenarioList } from '../loan.js'
 import { useBook, twr } from './money-book.js'
+import { MonthlyCF, Checklist } from './money-monthly.js'
 
 const ageFmt = v => `${v}歳`
 const BCOLOR = { cash: '#7fb0e6', invest: 'var(--s1)', espp: 'var(--s4)', dc: 'var(--s7)' }
@@ -32,6 +33,7 @@ export function Future({ s, sim }) {
     if (p.buckets && dRet) { for (const k of ['invest', 'dc']) if (p.buckets[k]) p.buckets[k].ret = Number(p.buckets[k].ret ?? base.returnMean) + dRet; if (p.buckets.espp) p.buckets.espp.growth = Number(p.buckets.espp.growth ?? 0) + dRet }
     const d = w.retire - ra0
     for (const i of p.incomes) { if (i.type === 'work' && i.to >= ra0 - 1) i.to = i.to + d; if (i.type === 'work' && i.who === 'self') i.growth = (Number(i.growth) || 0) + w.raise }
+    if (p.salary && w.raise) p.salary.growth = (Number(p.salary.growth) || 0) + w.raise
     for (const e of p.expenses) if (e.type === 'living' || e.type === 'leisure') e.amount = e.amount * (1 + w.living / 100)
     for (const o of p.oneoffs) if (/退職/.test(o.name)) o.age = Number(o.age) + d
     return p
@@ -81,7 +83,9 @@ export function Future({ s, sim }) {
       <//>
     </div>
     <${WorthChart} rows=${rows} adj=${adj} retire=${w.retire} />
+    <${MonthlyCF} r=${r} plan=${plan} />
     <${FlowTable} s=${s} r=${r} rows=${rows} adj=${adj} retire=${w.retire} plan=${plan} />
+    <${Checklist} sim=${sim} plan=${base} />
     <${WhatIfEvents} s=${s} wi=${wi} setWi=${setWi} r=${r} base=${sim} />`
 }
 
@@ -105,7 +109,7 @@ function WorthChart({ rows, adj, retire }) {
 /* 年ごと・月ごとの明細（年金シミュのような列）。月ごとは年額を12で割り、住宅ローンは返済予定表の月の額、持株会の賞与拠出は6・12月 */
 const COLS = [
   { g: '収入', k: 'work', l: '給与' }, { g: '収入', k: 'pension', l: '年金' }, { g: '収入', k: 'divCash', l: '配当（受取）' }, { g: '収入', k: 'inOther', l: 'その他' },
-  { g: '支出', k: 'living', l: '生活費' }, { g: '支出', k: 'housing', l: '住宅関連' }, { g: '支出', k: 'insurance', l: '保険' }, { g: '支出', k: 'edu', l: '教育' }, { g: '支出', k: 'outOther', l: 'その他' },
+  { g: '支出', k: 'living', l: '生活費' }, { g: '支出', k: 'housing', l: '住宅関連' }, { g: '支出', k: 'insurance', l: '保険' }, { g: '支出', k: 'edu', l: '教育' }, { g: '支出', k: 'tax', l: '税・社保' }, { g: '支出', k: 'outOther', l: 'その他' },
   { g: '', k: 'net', l: '収支', b: true },
   { g: '移し替え', k: 'cInvest', l: '投信へ' }, { g: '移し替え', k: 'cEspp', l: '持株会へ' }, { g: '移し替え', k: 'cDc', l: 'DC へ' }, { g: '移し替え', k: 'dcPay', l: 'DC 受取' }, { g: '移し替え', k: 'draw', l: '取り崩し' },
   { g: '年末の資産', k: 'bCash', l: '現預金' }, { g: '年末の資産', k: 'bInvest', l: '投信' }, { g: '年末の資産', k: 'bEspp', l: '持株会' }, { g: '年末の資産', k: 'bDc', l: 'DC' }, { g: '年末の資産', k: 'loanBal', l: 'ローン残高', neg: true }, { g: '年末の資産', k: 'worth', l: '純資産', b: true },
@@ -115,9 +119,9 @@ function colsOf(r) {
   const inAll = (r.items || []).filter(i => i.k === 'in').reduce((x, i) => x + i.v, 0)
   const work = sumC('in', 'work'), pension = sumC('in', 'pension')
   const outC = c => (r.items || []).filter(i => i.k !== 'in' && i.c === c).reduce((x, i) => x + i.v, 0)
-  const living = outC('living'), housing = outC('housing'), insurance = outC('insurance'), edu = outC('edu')
+  const living = outC('living'), housing = outC('housing'), insurance = outC('insurance'), edu = outC('edu'), tax = outC('tax')
   const outAll = (r.items || []).filter(i => i.k !== 'in').reduce((x, i) => x + i.v, 0)
-  return { work, pension, divCash: r.divCash || 0, inOther: inAll - work - pension, living, housing, insurance, edu, outOther: outAll - living - housing - insurance - edu, net: r.net + (r.divCash || 0),
+  return { work, pension, divCash: r.divCash || 0, inOther: inAll - work - pension, living, housing, insurance, edu, tax, outOther: outAll - living - housing - insurance - edu - tax, net: r.net + (r.divCash || 0),
     cInvest: (r.contrib?.invest || 0) + (r.sweep || 0), cEspp: r.contrib?.espp || 0, cDc: r.contrib?.dc || 0, dcPay: r.dcPay || 0, draw: r.draw || 0,
     bCash: r.by?.cash, bInvest: r.by?.invest, bEspp: r.by?.espp, bDc: r.by?.dc, loanBal: r.loanBal || 0, worth: r.worth }
 }
@@ -146,10 +150,10 @@ function FlowTable({ s, r, rows, adj, retire, plan }) {
       const esppBonus = Number(B.espp?.bonus) || 0
       for (let m = 1; m <= 12; m++) {
         const f = m / 12, c = {}
-        for (const k of ['work', 'pension', 'divCash', 'inOther', 'living', 'insurance', 'edu', 'outOther', 'cInvest', 'cDc', 'dcPay', 'draw']) c[k] = y[k] / 12
+        for (const k of ['work', 'pension', 'divCash', 'inOther', 'living', 'insurance', 'edu', 'tax', 'outOther', 'cInvest', 'cDc', 'dcPay', 'draw']) c[k] = y[k] / 12
         c.housing = (y.housing - loanItem) / 12 + (loanItem ? (lm[m] || 0) : 0)
         c.cEspp = (y.cEspp - esppBonus) / 12 + (m === 6 || m === 12 ? esppBonus / 2 : 0)
-        c.net = c.work + c.pension + c.divCash + c.inOther - c.living - c.housing - c.insurance - c.edu - c.outOther
+        c.net = c.work + c.pension + c.divCash + c.inOther - c.living - c.housing - c.insurance - c.edu - c.tax - c.outOther
         const lerp = (a, b2) => (a ?? 0) + ((b2 ?? 0) - (a ?? 0)) * f
         c.bCash = lerp(prev.by?.cash, row.by?.cash); c.bInvest = lerp(prev.by?.invest, row.by?.invest); c.bEspp = lerp(prev.by?.espp, row.by?.espp); c.bDc = lerp(prev.by?.dc, row.by?.dc)
         c.loanBal = lerp(prev.loanBal, row.loanBal); c.worth = c.bCash + c.bInvest + c.bEspp + c.bDc - c.loanBal
