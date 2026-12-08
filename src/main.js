@@ -104,7 +104,7 @@ function Shell({ session, demo }) {
       <a class="nav-i" href=${lifelogUrl} target="_blank" rel="noopener"><${Icon} name="external" /><span>LifeLog を開く</span></a>
       <button class="nav-i" onClick=${signOut}><${Icon} name="logout" /><span>${demo ? 'デモを終了' : 'ログアウト'}</span></button>
     </div></div>`}
-    ${ntOpen && html`<${NoticePanel} list=${nt.list} uid=${nt.uid} onClose=${() => setNtOpen(false)} />`}
+    ${ntOpen && html`<${NoticePanel} list=${nt.list} read=${nt.read} uid=${nt.uid} onClose=${() => setNtOpen(false)} />`}
     <${Toast} t=${s.toast} />
   </div>`
 }

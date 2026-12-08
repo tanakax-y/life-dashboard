@@ -774,6 +774,14 @@ textarea.full-w { width: 100%; }
 .ntf-gh.k-stale i { background: var(--warning); color: #3a2800; }
 .ntf-gh.k-new i { background: var(--accent); color: #fff; }
 .ntf-gh span { color: var(--muted); font-weight: 600; }
+.ntf-read { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 6px; }
+button.ntf-gh { width: 100%; text-align: left; border-radius: 8px; }
+button.ntf-gh:hover { background: var(--hover); }
+.ntf-gh small { margin-left: auto; font-weight: 600; color: var(--accent-ink); font-size: 11.5px; }
+.ntf-gh.k-read i { background: color-mix(in oklab, var(--good) 16%, var(--surface)); color: var(--good-ink); }
+.ntf li.read .ntf-i { border-left-color: var(--border); opacity: .72; }
+.ntf li.read:hover .ntf-i { opacity: 1; }
+.ntf-ra { font-size: 11px; color: var(--muted); }
 .ntf ul { list-style: none; }
 .ntf li { display: flex; align-items: flex-start; gap: 2px; border-radius: 10px; }
 .ntf li:hover { background: var(--hover); }

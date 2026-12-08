@@ -73,15 +73,49 @@ function dismissedOf(uid) {
   return out
 }
 export function dismiss(uid, n) {
+  stamp(uid, [n])
   if (n.kind === 'new') return markSeen(uid, [n.page])
   const v = dismissedOf(uid)
   v[n.key] = n.kind === 'stale' ? Date.now() + SNOOZE_DAYS * 864e5 : Date.now() + 400 * 864e5
   writeJ(keyOf(uid, 'dismissed'), v); ping()
 }
 export function dismissAll(uid, list) {
+  stamp(uid, list)
   const v = dismissedOf(uid), pages = []
   for (const n of list) { if (n.kind === 'new') pages.push(n.page); else v[n.key] = n.kind === 'stale' ? Date.now() + SNOOZE_DAYS * 864e5 : Date.now() + 400 * 864e5 }
   writeJ(keyOf(uid, 'dismissed'), v); markSeen(uid, pages)
+}
+
+// 既読の記録：一覧に出ていたお知らせを覚えておき、消えたもの（✕・すべて既読・ボードを開いた・解消した）を5日間「既読」として見せる
+export const READ_DAYS = 5
+const histKey = n => (n.kind === 'new' ? `${n.key}:${n.at || ''}` : n.key)
+function logOf(uid) {
+  const v = readJ(keyOf(uid, 'log'), {}), min = Date.now() - READ_DAYS * 864e5, out = {}
+  for (const [k, x] of Object.entries(v)) if (x?.t > min) out[k] = x
+  return out
+}
+// いま出ているお知らせを記録する（同じものは1分に1回だけ書き直す）
+function remember(uid, list) {
+  const v = logOf(uid), now = Date.now()
+  let changed = false
+  for (const n of list) {
+    const k = histKey(n), x = v[k]
+    if (x && now - x.t < 6e4 && x.n.title === n.title) continue
+    v[k] = { t: now, n: { kind: n.kind, page: n.page, key: n.key, title: n.title, text: n.text || '', at: n.at || '', go: n.go } }
+    changed = true
+  }
+  if (changed) writeJ(keyOf(uid, 'log'), v)
+}
+// 既読：記録にあって、いま一覧に出ていないもの。読んだ時刻（＝最後に一覧に出ていた時刻）の新しい順
+function readOf(uid, list) {
+  const now = new Set(list.map(histKey))
+  return Object.entries(logOf(uid)).filter(([k]) => !now.has(k)).map(([, x]) => ({ ...x.n, readAt: x.t })).sort((a, b) => b.readAt - a.readAt)
+}
+// 消したときは、その時刻を既読の時刻にする
+function stamp(uid, list) {
+  const v = logOf(uid), now = Date.now()
+  for (const n of list) { const k = histKey(n); if (v[k]) v[k].t = now }
+  writeJ(keyOf(uid, 'log'), v)
 }
 
 const ts = r => r?.updated_at && r.updated_at > (r.created_at || '') ? r.updated_at : r?.created_at || ''
@@ -230,10 +264,21 @@ export function useNotices(page) {
   const prev = useRef(null)
   useEffect(() => { if (!uid) return; markSeen(uid, [prev.current, page]); prev.current = page }, [page, uid])
   useEffect(() => { if (!uid) return; const f = () => markSeen(uid, [prev.current]); addEventListener('pagehide', f); return () => removeEventListener('pagehide', f) }, [uid])
-  if (!s.ready || !uid) return { list: [], all: [], uid }
-  const seen = seenOf(uid), dis = dismissedOf(uid)
-  const all = buildNotices({ s, ll, health: s.health, sp, seen, loadedAt: loaded.current.at, page })
-  return { list: all.filter(n => !dis[n.key]), all, uid }
+  const ready = s.ready && uid
+  const seen = ready ? seenOf(uid) : null, dis = ready ? dismissedOf(uid) : {}
+  const all = ready ? buildNotices({ s, ll, health: s.health, sp, seen, loadedAt: loaded.current.at, page }) : []
+  const list = all.filter(n => !dis[n.key])
+  const sig = list.map(n => histKey(n) + n.title).join('|')
+  useEffect(() => { if (ready) remember(uid, list) }, [sig, ready])
+  if (!ready) return { list: [], all: [], read: [], uid }
+  return { list, all, read: readOf(uid, list), uid }
+}
+
+// 既読にした時刻
+function readText(t) {
+  const d = new Date(t), now = new Date(), dd = daysBetween(d, now)
+  const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`
+  return `既読 ${dd === 0 ? `今日 ${hm}` : dd === 1 ? `昨日 ${hm}` : `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]}) ${hm}`}`
 }
 
 /* ---------- ベルとお知らせの一覧 ---------- */
@@ -246,9 +291,10 @@ export function Bell({ n, onClick, warn }) {
   return html`<button class=${c} onClick=${onClick} aria-label=${`お知らせ${n ? ` ${n}件` : ''}`} title="お知らせ">${inner}</button>`
 }
 
-export function NoticePanel({ list, uid, onClose }) {
+export function NoticePanel({ list, read = [], uid, onClose }) {
   const s = useStore()
   const [setup, setSetup] = useState(false)
+  const [showRead, setShowRead] = useState(false)
   // 家計の明細は重いので、一覧を開いたときにだけ読む
   useEffect(() => { ensureFin() }, [])
   useEffect(() => { const k = e => { if (e.key === 'Escape') onClose() }; addEventListener('keydown', k); return () => removeEventListener('keydown', k) }, [])
@@ -256,6 +302,7 @@ export function NoticePanel({ list, uid, onClose }) {
   const toggle = id => api.setting('notifyOff', off.has(id) ? [...off].filter(x => x !== id) : [...off, id])
   const groups = ['stale', 'new', 'info'].map(k => [k, list.filter(n => n.kind === k)]).filter(([, l]) => l.length)
   const open = n => { onClose(); go(...n.go) }
+  const item = (n, extra) => html`<button class="ntf-i" onClick=${() => open(n)}><b>${n.title}</b>${n.text && html`<small>${n.text}</small>`}<span class="ntf-m"><em>${PAGE_LABEL[n.page] || ''} ›</em>${(t => t && html`<time datetime=${n.at} title=${t.title}>${t.label}</time>`)(noticeTime(n))}</span>${extra && html`<span class="ntf-ra">${extra}</span>`}</button>`
   return html`<div class="ntf-ov" onMouseDown=${e => { if (e.target === e.currentTarget) onClose() }}>
     <section class="ntf" role="dialog" aria-label="お知らせ">
       <header class="ntf-h"><h3>${setup ? 'お知らせの設定' : 'お知らせ'}</h3>
@@ -269,9 +316,12 @@ export function NoticePanel({ list, uid, onClose }) {
         : groups.map(([k, l]) => html`<div class="ntf-g">
             <div class=${'ntf-gh k-' + k}><i>${KINDS[k].icon}</i>${KINDS[k].label}<span>${l.length}</span></div>
             <ul>${l.map(n => html`<li class=${'k-' + n.kind}>
-              <button class="ntf-i" onClick=${() => open(n)}><b>${n.title}</b>${n.text && html`<small>${n.text}</small>`}<span class="ntf-m"><em>${PAGE_LABEL[n.page] || ''} ›</em>${(t => t && html`<time datetime=${n.at} title=${t.title}>${t.label}</time>`)(noticeTime(n))}</span></button>
+              ${item(n)}
               <button class="icon-btn ntf-x" onClick=${() => dismiss(uid, n)} title=${n.kind === 'new' ? '既読にする' : n.kind === 'stale' ? `${SNOOZE_DAYS}日後にまた知らせる` : 'このお知らせを消す'} aria-label="閉じる">✕</button>
             </li>`)}</ul></div>`)}
+        ${!setup && read.length > 0 && html`<div class="ntf-g ntf-read">
+            <button class="ntf-gh k-read" onClick=${() => setShowRead(!showRead)} aria-expanded=${showRead}><i>✓</i>既読（${READ_DAYS}日間）<span>${read.length}</span><small>${showRead ? '閉じる' : '見る'}</small></button>
+            ${showRead && html`<ul>${read.map(n => html`<li class=${'read k-' + n.kind}>${item(n, readText(n.readAt))}</li>`)}</ul>`}</div>`}
       </div>
       ${!setup && html`<footer class="ntf-f muted small">${groups.length > 0 && `✕ で閉じると、更新漏れは${SNOOZE_DAYS}日後にまた知らせます。`}<button class="link small" onClick=${() => { onClose(); go('settings', 'sources') }}>取り込み元の状態（データ連携）›</button></footer>`}
     </section>
