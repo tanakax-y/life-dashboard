@@ -3,7 +3,7 @@
 //   更新漏れ … 毎日・毎月の記録が止まっている、期限を過ぎたもの
 //   もうすぐ … 近い予定・誕生日・試験・期限・保険の満了など
 // 「見た」記録と「閉じた」記録はこの端末に保存する。種類ごとのオン・オフは設定（プロフィール）に保存して、どの端末でも同じにする
-import { html, useState, useEffect, useRef, todayKey, keyToDate, daysBetween, dayKey, addDays, fmtDate, cls, hashStr } from './lib.js'
+import { html, useState, useEffect, useRef, todayKey, keyToDate, daysBetween, dayKey, addDays, fmtDate, cls, hashStr, WD } from './lib.js'
 import { useStore, useLifelog, ensureFin, api } from './store.js'
 import { useStudyplusWindow } from './studyplus.js'
 import { autoMilestones } from './sim.js'
@@ -44,7 +44,7 @@ export const RULES = [
 ]
 export const KINDS = { stale: { label: '更新漏れ', icon: '!' }, new: { label: '更新あり', icon: '●' }, info: { label: 'もうすぐ', icon: '◷' } }
 
-const PAGE_LABEL = { future: '未来年表', past: '振り返り・棚卸', world: '世の中の予定', vision: '夢・目標', library: '本・心得・名言', learn: '学び', career: 'キャリア', money: 'お金・CF', risk: 'リスク・DD', log: 'ログ分析', health: '健康', network: '人脈' }
+const PAGE_LABEL = { future: '未来年表', past: '振り返り・棚卸', world: '世の中の予定', vision: '夢・目標', library: '本・心得・名言', learn: '学び', career: 'キャリア', money: 'お金・CF', risk: 'リスク・DD', log: 'ログ分析', health: '健康', network: '人脈', digital: 'デジタル', settings: '設定' }
 
 /* ---------- この端末に保存する記録（ログインしている人ごと） ---------- */
 const keyOf = (uid, k) => `ld:notify.${k}:${uid || 'none'}`
@@ -89,6 +89,22 @@ const ago = k => daysBetween(keyToDate(k), new Date())
 const maxBy = (rows, f) => { let m = ''; for (const r of rows) { const x = f(r); if (x && x > m) m = x } return m }
 const inDays = k => daysBetween(new Date(), keyToDate(k))
 const md = k => fmtDate(k, false)
+// お知らせの時刻：更新ありは届いた時刻（1時間以内は「◯分前」、今日・昨日はそう書く）、更新漏れはいつから、もうすぐはその日
+export function noticeTime(n, now = new Date()) {
+  if (!n.at) return null
+  if (n.at.length > 10) {
+    const d = new Date(n.at), min = Math.floor((now - d) / 6e4)
+    if (isNaN(d)) return null
+    const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`
+    const dd = daysBetween(d, now)
+    const label = min < 1 ? 'たった今' : min < 60 ? `${min}分前` : dd === 0 ? `今日 ${hm}` : dd === 1 ? `昨日 ${hm}` : `${d.getFullYear() !== now.getFullYear() ? d.getFullYear() + '/' : ''}${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]}) ${hm}`
+    return { label, title: `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${hm}` }
+  }
+  const d = keyToDate(n.at), day = `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`
+  const full = `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`
+  if (n.kind === 'stale') { const ago = daysBetween(d, now); return { label: ago <= 0 ? '今日から' : `${day}から・${ago}日`, title: `${full}から` } }
+  return { label: day, title: full }
+}
 const leftText = d => (d === 0 ? '今日' : d === 1 ? '明日' : `あと${d}日`)
 
 /* ---------- お知らせを組み立てる ---------- */
@@ -100,30 +116,30 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
   const start = seen._start || ''
 
   /* 更新あり */
-  const fresh = {}
+  const fresh = {}, freshAt = {}
   for (const [t, pg] of Object.entries(TABLE_PAGE)) {
     const since = seen[pg] || start
     if (pg === page) continue
     const f = CREATED_ONLY.has(t) ? r => r.created_at || '' : ts
-    const n = (s[t] || []).filter(r => { const x = f(r); return x > since && x < loadedAt }).length
-    if (n) (fresh[pg] ||= []).push([t, n])
+    const rows = (s[t] || []).filter(r => { const x = f(r); return x > since && x < loadedAt })
+    if (rows.length) { (fresh[pg] ||= []).push([t, rows.length]); const m = maxBy(rows, f); if (m > (freshAt[pg] || '')) freshAt[pg] = m }
   }
   const newText = { ld_world_events: '新しい予定', ld_balances: '残高の記録', ld_fin_transactions: '家計の明細', ld_learn_entries: '学びのマス', ld_events: '出来事', ld_trips: '旅の記録', ld_career_items: 'キャリアの記録', ld_quotes: '言葉・心得', ld_risks: 'リスク', ld_goals: '目標', ld_insurance_policies: '保険', ld_screen_time_weeks: 'スクリーンタイム', ld_mobile_data_months: '通信量', ld_contacts: '人脈', ld_contact_touches: '人とのやりとり' }
   for (const [pg, list] of Object.entries(fresh)) {
     const total = list.reduce((a, [, n]) => a + n, 0)
     const what = list.map(([t, n]) => `${newText[t] || '記録'} ${n}件`).join('・')
-    add({ kind: 'new', rule: 'new', page: pg, key: `new:${pg}`, title: `${PAGE_LABEL[pg]}が更新されました`, text: what, count: total, go: [pg] })
+    add({ kind: 'new', rule: 'new', page: pg, key: `new:${pg}`, title: `${PAGE_LABEL[pg]}が更新されました`, text: what, count: total, at: freshAt[pg], go: [pg] })
   }
   // Studyplus とヘルスケアは取り込まれた時刻で数える
   if (page !== 'learn' && sp?.recs) {
     const since = seen.learn || start
-    const days = new Set(sp.recs.filter(r => r.imported_at && r.imported_at > since).map(r => r.date))
-    if (days.size) add({ kind: 'new', rule: 'new', page: 'learn', key: 'new:learn:sp', title: 'Studyplus の記録が取り込まれました', text: `${days.size}日分`, count: days.size, go: ['learn'] })
+    const got = sp.recs.filter(r => r.imported_at && r.imported_at > since), days = new Set(got.map(r => r.date))
+    if (days.size) add({ at: maxBy(got, r => r.imported_at), kind: 'new', rule: 'new', page: 'learn', key: 'new:learn:sp', title: 'Studyplus の記録が取り込まれました', text: `${days.size}日分`, count: days.size, go: ['learn'] })
   }
   if (page !== 'health' && health?.length) {
     const since = seen.health || start
-    const days = new Set(health.filter(h => h.updated_at && h.updated_at > since && h.updated_at < loadedAt).map(h => h.day))
-    if (days.size) add({ kind: 'new', rule: 'new', page: 'health', key: 'new:health', title: 'ヘルスケアのデータが届きました', text: `${days.size}日分（${[...days].sort().slice(-1).map(md)}まで）`, count: days.size, go: ['health'] })
+    const got = health.filter(h => h.updated_at && h.updated_at > since && h.updated_at < loadedAt), days = new Set(got.map(h => h.day))
+    if (days.size) add({ at: maxBy(got, h => h.updated_at), kind: 'new', rule: 'new', page: 'health', key: 'new:health', title: 'ヘルスケアのデータが届きました', text: `${days.size}日分（${[...days].sort().slice(-1).map(md)}まで）`, count: days.size, go: ['health'] })
   }
 
   /* 更新漏れ（取り込み元の一覧 sources.js から。一度も使っていないもの・まだ読み込んでいないものは知らせない） */
@@ -142,23 +158,23 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
   }
   if (s.ld_wheel.length) {
     const last = maxBy(s.ld_wheel, w => w.day)
-    if (last && ago(last) >= 30) add({ kind: 'stale', rule: 'wheel', page: 'vision', key: `stale:wheel:${last}`, title: 'ライフバランスの自己評価が古くなっています', text: `最後は${fmtDate(last)}（${ago(last)}日前）。月に1回つけると変化が見えます`, go: ['vision', 'wheel'] })
+    if (last && ago(last) >= 30) add({ kind: 'stale', rule: 'wheel', page: 'vision', key: `stale:wheel:${last}`, at: dayKey(addDays(keyToDate(last), 30)), title: 'ライフバランスの自己評価が古くなっています', text: `最後は${fmtDate(last)}（${ago(last)}日前）。月に1回つけると変化が見えます`, go: ['vision', 'wheel'] })
   }
   if (s.ld_learn_subjects.length && s.ld_learn_entries.length) {
     const has = s.ld_learn_entries.some(e => (e.month || '').slice(0, 7) === ym)
-    if (!has) add({ kind: 'stale', rule: 'learnplan', page: 'learn', key: `stale:learnplan:${ym}`, title: `${Number(ym.slice(5))}月の学びの予定がまだ空です`, text: 'ロードマップに今月やることを入れておきましょう', go: ['learn'] })
+    if (!has) add({ kind: 'stale', rule: 'learnplan', page: 'learn', key: `stale:learnplan:${ym}`, at: `${ym}-01`, title: `${Number(ym.slice(5))}月の学びの予定がまだ空です`, text: 'ロードマップに今月やることを入れておきましょう', go: ['learn'] })
   }
   // スクリーンタイム（週1回の手入力）：前に入れた週の次の週が終わって1週間たっても入っていない（日曜はじまりなら日曜、月曜はじまりなら月曜に知らせる）
   if (s.ld_screen_time_weeks?.length) {
     const last = maxBy(s.ld_screen_time_weeks, r => r.week_start)
     const n = last ? Math.floor((ago(last) - 7) / 7) : 0
-    if (n >= 1) add({ kind: 'stale', rule: 'screentime', page: 'digital', key: `stale:screentime:${last}`, title: n === 1 ? 'スクリーンタイムの先週の分がまだです' : `スクリーンタイムが${n}週分入っていません`, text: `${md(dayKey(addDays(keyToDate(last), 7)))}からの週がまだです。設定 → スクリーンタイム の「週」の画面を見て入れましょう`, go: ['digital', 'phone'] })
+    if (n >= 1) add({ kind: 'stale', rule: 'screentime', page: 'digital', key: `stale:screentime:${last}`, at: dayKey(addDays(keyToDate(last), 14)), title: n === 1 ? 'スクリーンタイムの先週の分がまだです' : `スクリーンタイムが${n}週分入っていません`, text: `${md(dayKey(addDays(keyToDate(last), 7)))}からの週がまだです。設定 → スクリーンタイム の「週」の画面を見て入れましょう`, go: ['digital', 'phone'] })
   }
   // モバイル通信量（月1回の手入力）：先月の分がまだ
   if (s.ld_mobile_data_months?.length) {
     const last = maxBy(s.ld_mobile_data_months, r => r.month).slice(0, 7)
     const pm = dayKey(new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 2, 1)).slice(0, 7)
-    if (last && last < pm) add({ kind: 'stale', rule: 'mobiledata', page: 'digital', key: `stale:mobiledata:${pm}`, title: `${Number(pm.slice(5))}月の通信量がまだです`, text: `携帯会社のアプリ（マイページ）で先月のデータ利用量を見て入れましょう（最後の記録：${Number(last.slice(0, 4))}年${Number(last.slice(5))}月）`, go: ['digital', 'phone'] })
+    if (last && last < pm) add({ kind: 'stale', rule: 'mobiledata', page: 'digital', key: `stale:mobiledata:${pm}`, at: `${ym}-01`, title: `${Number(pm.slice(5))}月の通信量がまだです`, text: `携帯会社のアプリ（マイページ）で先月のデータ利用量を見て入れましょう（最後の記録：${Number(last.slice(0, 4))}年${Number(last.slice(5))}月）`, go: ['digital', 'phone'] })
   }
   const overdue = [
     [s.ld_goals.filter(g => g.status === 'active' && g.target_date && g.target_date < today), '目標', 'vision', 'goals'],
@@ -168,31 +184,32 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
   ]
   for (const [rows, label, pg, sub] of overdue) {
     if (!rows.length) continue
+    const due = rows.map(r => r.target_date || r.data?.due || r.review_date).filter(Boolean).sort()[0]
     const names = rows.slice(0, 3).map(r => r.title || r.name || '').filter(Boolean).join('、')
-    add({ kind: 'stale', rule: 'overdue', page: pg, key: `stale:overdue:${pg}:${sub}:${hashStr(rows.map(r => r.id).sort().join(','))}`, title: `期限を過ぎた${label}が${rows.length}件`, text: `${names}${rows.length > 3 ? ' ほか' : ''}。終わったもの・延ばすものを記録しましょう`, go: [pg, sub] })
+    add({ kind: 'stale', rule: 'overdue', page: pg, key: `stale:overdue:${pg}:${sub}:${hashStr(rows.map(r => r.id).sort().join(','))}`, at: due && dayKey(addDays(keyToDate(due), 1)), title: `期限を過ぎた${label}が${rows.length}件`, text: `${names}${rows.length > 3 ? ' ほか' : ''}。終わったもの・延ばすものを記録しましょう`, go: [pg, sub] })
   }
 
   /* もうすぐ */
   const soon = (k, n) => k && k >= today && inDays(k) <= n
   const evs = [...s.ld_events, ...autoMilestones(s.profile, s.ld_people), ...tripEvents(s.ld_trips).filter(e => e.trip.status === 'plan')]
-  for (const e of evs) if (soon(e.date, 7)) add({ kind: 'info', rule: 'events', page: 'future', key: `info:event:${e.id}:${e.date}`, title: `${leftText(inDays(e.date))}：${e.title}`, text: md(e.date), days: inDays(e.date), go: ['future', 'countdown'] })
+  for (const e of evs) if (soon(e.date, 7)) add({ kind: 'info', rule: 'events', page: 'future', key: `info:event:${e.id}:${e.date}`, title: `${leftText(inDays(e.date))}：${e.title}`, at: e.date, days: inDays(e.date), go: ['future', 'countdown'] })
   for (const p of [{ id: 'me', name: 'あなた', birthday: s.profile.birthday }, ...s.ld_people]) {
     if (!p.birthday) continue
     const y = Number(today.slice(0, 4)), b = p.birthday.slice(5)
     const next = `${y}-${b}` >= today ? `${y}-${b}` : `${y + 1}-${b}`
     const age = Number(next.slice(0, 4)) - Number(p.birthday.slice(0, 4))
-    if (age > 0 && soon(next, 7)) add({ kind: 'info', rule: 'birthdays', page: 'future', key: `info:bday:${p.id}:${next}`, title: `${leftText(inDays(next))}：${p.name}の誕生日（${age}歳）`, text: md(next), days: inDays(next), go: ['future'] })
+    if (age > 0 && soon(next, 7)) add({ kind: 'info', rule: 'birthdays', page: 'future', key: `info:bday:${p.id}:${next}`, title: `${leftText(inDays(next))}：${p.name}の誕生日（${age}歳）`, at: next, days: inDays(next), go: ['future'] })
   }
   for (const e of s.ld_learn_entries) {
     const k = e.day || null
-    if (e.kind === 'exam' && e.status === 'planned' && soon(k, 30)) add({ kind: 'info', rule: 'deadlines', page: 'learn', key: `info:exam:${e.id}:${k}`, title: `${leftText(inDays(k))}：試験「${e.title || '試験'}」`, text: md(k), days: inDays(k), go: ['learn'] })
+    if (e.kind === 'exam' && e.status === 'planned' && soon(k, 30)) add({ kind: 'info', rule: 'deadlines', page: 'learn', key: `info:exam:${e.id}:${k}`, title: `${leftText(inDays(k))}：試験「${e.title || '試験'}」`, at: k, days: inDays(k), go: ['learn'] })
   }
-  for (const g of s.ld_goals) if (g.status === 'active' && soon(g.target_date, 14)) add({ kind: 'info', rule: 'deadlines', page: 'vision', key: `info:goal:${g.id}:${g.target_date}`, title: `目標の期限まで${leftText(inDays(g.target_date))}：${g.title}`, text: md(g.target_date), days: inDays(g.target_date), go: ['vision', 'goals'] })
-  for (const a of s.ld_career_items || []) if (a.kind === 'action' && a.data?.status !== 'done' && soon(a.data?.due, 7)) add({ kind: 'info', rule: 'deadlines', page: 'career', key: `info:act:${a.id}:${a.data.due}`, title: `行動計画の期限まで${leftText(inDays(a.data.due))}：${a.title}`, text: md(a.data.due), days: inDays(a.data.due), go: ['career', 'plan'] })
-  for (const r of s.ld_risks) if ((r.status === 'open' || r.status === 'mitigating') && soon(r.review_date, 7)) add({ kind: 'info', rule: 'deadlines', page: 'risk', key: `info:risk:${r.id}:${r.review_date}`, title: `リスクの見直し日まで${leftText(inDays(r.review_date))}：${r.title}`, text: md(r.review_date), days: inDays(r.review_date), go: ['risk', 'register'] })
+  for (const g of s.ld_goals) if (g.status === 'active' && soon(g.target_date, 14)) add({ kind: 'info', rule: 'deadlines', page: 'vision', key: `info:goal:${g.id}:${g.target_date}`, title: `目標の期限まで${leftText(inDays(g.target_date))}：${g.title}`, at: g.target_date, days: inDays(g.target_date), go: ['vision', 'goals'] })
+  for (const a of s.ld_career_items || []) if (a.kind === 'action' && a.data?.status !== 'done' && soon(a.data?.due, 7)) add({ kind: 'info', rule: 'deadlines', page: 'career', key: `info:act:${a.id}:${a.data.due}`, title: `行動計画の期限まで${leftText(inDays(a.data.due))}：${a.title}`, at: a.data.due, days: inDays(a.data.due), go: ['career', 'plan'] })
+  for (const r of s.ld_risks) if ((r.status === 'open' || r.status === 'mitigating') && soon(r.review_date, 7)) add({ kind: 'info', rule: 'deadlines', page: 'risk', key: `info:risk:${r.id}:${r.review_date}`, title: `リスクの見直し日まで${leftText(inDays(r.review_date))}：${r.title}`, at: r.review_date, days: inDays(r.review_date), go: ['risk', 'register'] })
   for (const x of s.ld_insurance_policies || []) {
     if (x.archived) continue
-    for (const [k, what] of [[x.paid_until, '払込'], [x.coverage_end, '保障']]) if (soon(k, 60)) add({ kind: 'info', rule: 'insurance', page: 'risk', key: `info:ins:${x.id}:${what}:${k}`, title: `保険「${x.name}」の${what}が${md(k)}で終わります`, text: `${leftText(inDays(k))}。更新・見直しが要るか確かめましょう`, days: inDays(k), go: ['risk', 'ins'] })
+    for (const [k, what] of [[x.paid_until, '払込'], [x.coverage_end, '保障']]) if (soon(k, 60)) add({ kind: 'info', rule: 'insurance', page: 'risk', key: `info:ins:${x.id}:${what}:${k}`, title: `保険「${x.name}」の${what}が${md(k)}で終わります`, text: `${leftText(inDays(k))}。更新・見直しが要るか確かめましょう`, at: k, days: inDays(k), go: ['risk', 'ins'] })
   }
 
   const order = { stale: 0, new: 1, info: 2 }
@@ -252,7 +269,7 @@ export function NoticePanel({ list, uid, onClose }) {
         : groups.map(([k, l]) => html`<div class="ntf-g">
             <div class=${'ntf-gh k-' + k}><i>${KINDS[k].icon}</i>${KINDS[k].label}<span>${l.length}</span></div>
             <ul>${l.map(n => html`<li class=${'k-' + n.kind}>
-              <button class="ntf-i" onClick=${() => open(n)}><b>${n.title}</b>${n.text && html`<small>${n.text}</small>`}<em>${PAGE_LABEL[n.page] || ''} ›</em></button>
+              <button class="ntf-i" onClick=${() => open(n)}><b>${n.title}</b>${n.text && html`<small>${n.text}</small>`}<span class="ntf-m"><em>${PAGE_LABEL[n.page] || ''} ›</em>${(t => t && html`<time datetime=${n.at} title=${t.title}>${t.label}</time>`)(noticeTime(n))}</span></button>
               <button class="icon-btn ntf-x" onClick=${() => dismiss(uid, n)} title=${n.kind === 'new' ? '既読にする' : n.kind === 'stale' ? `${SNOOZE_DAYS}日後にまた知らせる` : 'このお知らせを消す'} aria-label="閉じる">✕</button>
             </li>`)}</ul></div>`)}
       </div>

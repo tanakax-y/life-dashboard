@@ -1,6 +1,6 @@
 // 取り込み元の一覧（ソース台帳）。どこから・いつ・どのテーブルにデータが入るかを1か所に書く
 // 設定の「データ連携」、お知らせの「更新漏れ」は、ここから作る（docs/redesign-2026-12.md 5-1）
-import { todayKey, keyToDate, daysBetween, dayKey, fmtDate } from './lib.js'
+import { todayKey, keyToDate, daysBetween, dayKey, addDays, fmtDate } from './lib.js'
 
 // stale … この日数データが来なければ「止まっている」とみなす（monthly は毎月1日に前の月の末日付けで入るもの）
 // col / ts … 日付の列（ts は時刻つきの列。日にちに直して比べる）
@@ -78,7 +78,7 @@ export function staleNotice(x, lastDay, today = todayKey()) {
   if (state !== 'stale') return null
   if (x.monthly) {
     const pe = prevMonthEnd(today), m = Number(pe.slice(5, 7))
-    return { kind: 'stale', rule: x.id, page: x.go[0], key: `stale:${x.id}:${pe}`, title: `${m}月末の${x.label.replace(/^.*の/, '')}がまだです`, text: `${x.fix}（最後の記録：${fmtDate(lastDay)}）`, go: x.go }
+    return { kind: 'stale', rule: x.id, page: x.go[0], key: `stale:${x.id}:${pe}`, at: dayKey(addDays(keyToDate(pe), 2)), title: `${m}月末の${x.label.replace(/^.*の/, '')}がまだです`, text: `${x.fix}（最後の記録：${fmtDate(lastDay)}）`, go: x.go }
   }
-  return { kind: 'stale', rule: x.id, page: x.go[0], key: `stale:${x.id}:${lastDay}`, title: `${x.label}${/[A-Za-z]$/.test(x.label) ? ' ' : ''}の記録が${days}日ありません`, text: `最後は${fmtDate(lastDay, false)}です。${x.fix || ''}`, go: x.go }
+  return { kind: 'stale', rule: x.id, page: x.go[0], key: `stale:${x.id}:${lastDay}`, at: dayKey(addDays(keyToDate(lastDay), x.stale)), title: `${x.label}${/[A-Za-z]$/.test(x.label) ? ' ' : ''}の記録が${days}日ありません`, text: `最後は${fmtDate(lastDay, false)}です。${x.fix || ''}`, go: x.go }
 }

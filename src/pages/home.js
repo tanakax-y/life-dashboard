@@ -1,5 +1,5 @@
 // ホーム：今日の言葉・人生の現在地・ツインの所見・カウントダウン・今週の自分
-import { html, useState, useMemo, ageAt, daysBetween, keyToDate, todayKey, fmtDateW, untilText, round, man, pct, avg, dayKey, addDays, WD, hours } from '../lib.js'
+import { html, useState, useMemo, ageAt, daysBetween, keyToDate, todayKey, fmtDateW, untilText, round, man, pct, avg, dayKey, addDays, WD, hours, cls } from '../lib.js'
 import { useStore, useLifelog, useHealth, api } from '../store.js'
 import { Card, Stat, Empty, go, Pill } from '../ui.js'
 import { Icon } from '../icons.js'
@@ -67,8 +67,7 @@ function Hero({ s, age }) {
       ${lived != null ? html`
         <div class="hero-n"><b>${age}</b><span>歳</span><small>人生 ${lived.toLocaleString()}日目</small></div>
         <div class="life-bar" title=${`${life}歳までの ${pct(ratio, 1)}`}><i style=${{ width: pct(ratio, 2) }}></i></div>
-        <div class="hero-m"><span>${life}歳までの <b>${pct(ratio, 1)}</b> 地点</span><span>残り約 <b>${leftWeeks.toLocaleString()}</b> 週</span>${toRetire > 0 && html`<span>リタイアまで <b>${toRetire}</b> 年</span>`}</div>
-        <div class="hero-m"><span>${new Date().getFullYear()}年の <b>${pct(yearPct)}</b> が経過</span></div>`
+        <div class="hero-m"><span>${life}歳までの <b>${pct(ratio, 1)}</b> 地点</span><span>残り約 <b>${leftWeeks.toLocaleString()}</b> 週</span>${toRetire > 0 && html`<span>リタイアまで <b>${toRetire}</b> 年</span>`}<span>${new Date().getFullYear()}年の <b>${pct(yearPct)}</b> が経過</span></div>`
       : html`<button class="btn ghost" onClick=${() => go('settings')}>誕生日を入れると人生の現在地が出ます</button>`}
     </div>
   </section>`
@@ -84,16 +83,12 @@ function QuoteCard({ s }) {
   return html`<${Card} class="quote-card span2" title="今日の言葉" right=${html`
     <button class="icon-btn" onClick=${() => setOff(off - 1)} aria-label="前の言葉"><${Icon} name="chevl" /></button>
     <button class="icon-btn" onClick=${() => setOff(0)} disabled=${off === 0} title="今日の言葉に戻る"><${Icon} name="refresh" /></button>
-    <button class="icon-btn" onClick=${() => setOff(off + 1)} aria-label="次の言葉"><${Icon} name="chev" /></button>`}>
+    <button class="icon-btn" onClick=${() => setOff(off + 1)} aria-label="次の言葉"><${Icon} name="chev" /></button>
+    <button class=${cls('icon-btn q-save', saved && 'on')} onClick=${save} disabled=${saved} title=${saved ? '名言集に保存済み' : '名言集に保存'} aria-label=${saved ? '名言集に保存済み' : '名言集に保存'}><${Icon} name="heart" size="16" /></button>`}>
     <blockquote class="quote">
       <p>${q.text}</p>
-      <footer>— ${q.author}${q.source && html`<span class="muted">　${q.source}</span>`}</footer>
+      <footer>— ${q.author}${q.source && html`<span class="muted">　${q.source}</span>`}${q.category && QUOTE_CATS[q.category] && html` <${Pill}>${QUOTE_CATS[q.category]}<//>`}</footer>
     </blockquote>
-    <div class="row-end">
-      ${q.category && QUOTE_CATS[q.category] && html`<${Pill}>${QUOTE_CATS[q.category]}<//>`}
-      <span style="flex:1"></span>
-      <button class=${'btn small ' + (saved ? 'ghost' : 'soft')} onClick=${save} disabled=${saved}><${Icon} name="heart" size="14" /> ${saved ? '名言集に保存済み' : '名言集に保存'}</button>
-    </div>
   <//>`
 }
 
@@ -104,8 +99,8 @@ function PrincipleCard({ s }) {
   const pool = pinned.length ? [...pinned, ...ps] : ps
   const d = Math.floor(Date.now() / 864e5)
   const x = pool[d % pool.length]
-  return html`<${Card} title="今日の心得" right=${html`<button class="link" onClick=${() => go('library', 'principle')}>すべて（${ps.length}）</button>`}>
-    <div class="principle"><span class="p-mark">“</span><p>${x.text}</p>${x.note && html`<small class="muted">${x.note}</small>`}${x.category && html`<div><${Pill}>${x.category}<//></div>`}</div>
+  return html`<${Card} class="principle-card" title="今日の心得" right=${html`<button class="link" onClick=${() => go('library', 'principle')}>すべて（${ps.length}）</button>`}>
+    <div class="principle"><span class="p-mark">“</span><p>${x.text}</p>${x.note && html`<small class="muted">${x.note}</small>`}${x.category && html`<div class="p-cat"><${Pill}>${x.category}<//></div>`}</div>
   <//>`
 }
 
