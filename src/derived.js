@@ -32,7 +32,7 @@ export function computeSim(s, plan, opts = {}) {
   const loans = loansForSim(s.ld_loans || [], opts.loanScenario)
   const loanYears = {}, loanBal = {}
   for (const L of loans) for (const [y, o] of Object.entries(L.byYear)) { (loanYears[y] ||= { pay: 0 }).pay += o.pay; loanBal[y] = (loanBal[y] || 0) + o.balance }
-  const ctx = { profile: s.profile, people: s.ld_people, events: [...s.ld_events, ...planned], loanYears }
+  const ctx = { profile: s.profile, people: s.ld_people, events: [...s.ld_events, ...planned], loanYears, loanBal, loans: s.ld_loans || [] }
   const flows = buildFlows(plan, ctx)
   const mk = whatifMarket(plan, flows) // もしもの出来事：暴落・運用成績の変化
   // 区分（現預金・投信・持株会・DC）ごとに別々の利回りで計算。出発点はバランスシートの残高（前提で金額を指定したら、その割合で割り振る）

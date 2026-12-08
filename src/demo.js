@@ -196,6 +196,10 @@ function buildBase() {
   plan.incomes[0].amount = 720; plan.incomes[1].amount = 240; plan.incomes[2].amount = 300
   plan.expenses[0].amount = 300; plan.oneoffs[0].amount = 1800
   plan.returnMean = 4
+  // 収入と税のデモ：月の額面・賞与・控除（架空）
+  plan.salary = { periods: [{ from: `${Y}-01`, monthly: 52 }, { from: `${Y}-07`, monthly: 54 }], bonuses: [{ month: 6, amount: 120 }, { month: 12, amount: 130 }], bonusYear: Y, growth: 1.5, extra: 0,
+    history: [{ year: Y - 1, pay: 8700000, social: 1250000, withheld: 312000 }] }
+  plan.tax = { rates: {}, lifeIns: { generalNew: 96000, pensionNew: 120000, medical: 36000 }, quake: 18000, medical: 0, spouseIncome: 260, furusatoDefault: 10, housingCap: 21 }
 
   // 旅の記録（架空）
   const fam = [P.partner.id, P.c1.id, P.c2.id]
