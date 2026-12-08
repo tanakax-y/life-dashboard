@@ -1,6 +1,6 @@
 // LifeDashboard のオフライン用：アプリ本体（HTML/CSS/JS）と CDN の部品を端末に保存する。
 // データ（Supabase）は保存しない＝オフラインでは画面だけ開ける。
-const SHELL = 'ld-shell-v4'
+const SHELL = 'ld-shell-v5'
 const CDN = /^https:\/\/(unpkg\.com|esm\.sh)\//
 
 self.addEventListener('install', e => { self.skipWaiting() })

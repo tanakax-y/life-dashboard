@@ -1,15 +1,14 @@
 // 日記：タテ＝日（1/1〜12/31）、ヨコ＝年のマトリックス。過去の今日、どこで何をしていたか
 // 場所は写真の位置情報・Google タイムラインから取り込んだ「日別の居場所」。マスを押すとその日のメモを書ける
 import { html, useState, useEffect, useMemo, useRef, useLayoutEffect, pad, WD, todayKey, keyToDate, dayKey, ageInYear, cls, groupBy, isEnter, hours, round } from '../lib.js'
-import { useStore, useLifelog, useHealth, useFin } from '../store.js'
+import { useStore, useLifelog, useFin } from '../store.js'
 import { useStudyplus } from '../studyplus.js'
 import { isDaily } from '../fin.js'
-import { healthOk } from '../analysis.js'
 import { Card, PageHead, Empty, Modal, Tabs, useLocal } from '../ui.js'
 import { Icon } from '../icons.js'
 import { tripTitle } from '../derived.js'
 import { tripPeriod } from './travel.js'
-import { useDiary, saveMemo, shortPlace, shortRoute, dayKind, tripsByDay } from '../diary.js'
+import { useDiary, useDiaryHealth, saveMemo, shortPlace, shortRoute, dayKind, tripsByDay } from '../diary.js'
 import { DiaryImport } from './diary-import.js'
 import { holidayName } from '../holidays.js'
 
@@ -123,8 +122,8 @@ const COLORS = {
   place: { label: '場所' },
   study: { label: '勉強', hint: 'Studyplus の1日の勉強時間', fmt: m => hours(m), color: 'var(--s3)' },
   spend: { label: '支出', hint: '明細の日々の支出（月まとめの取り込みは除く）', fmt: v => `${Math.round(v).toLocaleString()}円`, color: 'var(--s8)' },
-  steps: { label: '歩数', hint: 'ヘルスケアの歩数（直近400日）', fmt: v => `${Math.round(v).toLocaleString()}歩`, color: 'var(--s6)' },
-  sleep: { label: '睡眠', hint: 'ヘルスケアの睡眠時間（直近400日）', fmt: v => `${round(v, 1)}h`, color: 'var(--s7)' },
+  steps: { label: '歩数', hint: 'ヘルスケアの歩数（全期間）', fmt: v => `${Math.round(v).toLocaleString()}歩`, color: 'var(--s6)' },
+  sleep: { label: '睡眠', hint: 'ヘルスケアの睡眠時間（全期間）', fmt: v => `${round(v, 1)}h`, color: 'var(--s7)' },
 }
 // 0 より大きい日を4段階に（四分位）。map：日付 → 値
 function levels(map, key) {
@@ -140,7 +139,7 @@ const SpendM = ({ render }) => {
   const m = useMemo(() => { if (!ok) return null; const cm = Object.fromEntries(s.ld_fin_categories.map(c => [c.id, c])); const o = new Map(); for (const t of s.ld_fin_transactions) if (isDaily(t, cm)) o.set(t.date, (o.get(t.date) || 0) - Number(t.amount)); return o }, [ok, s.ld_fin_transactions, s.ld_fin_categories])
   return render(levels(m, 'spend'))
 }
-const HealthM = ({ metric, render }) => { const h = useHealth(); const m = useMemo(() => { if (!h) return null; const o = new Map(); for (const x of h) if (x.metric === metric && healthOk(x)) o.set(x.day, Number(x.value)); return o }, [h, metric]); return render(levels(m, metric === 'steps' ? 'steps' : 'sleep')) }
+const HealthM = ({ metric, render }) => render(levels(useDiaryHealth(metric), metric === 'steps' ? 'steps' : 'sleep'))
 function MetricOf({ color, render }) {
   if (color === 'study') return html`<${StudyM} render=${render} />`
   if (color === 'spend') return html`<${SpendM} render=${render} />`
