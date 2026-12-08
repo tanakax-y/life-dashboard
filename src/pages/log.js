@@ -104,7 +104,17 @@ function Time({ s, sum, range }) {
   const weeks = weekList(range)
   const dimsUsed = Object.keys(DIMS).filter(k => weeks.some(w => sum.weeks[w]?.dims[k]))
   const keys = dimsUsed.map(k => ({ key: k, label: DIMS[k].label, color: DIMS[k].color }))
-  const rows = weeks.map(w => ({ label: `${keyToDate(w).getMonth() + 1}/${keyToDate(w).getDate()}`, w, values: Object.fromEntries(dimsUsed.map(k => [k, (sum.weeks[w]?.dims[k] || 0) / 60])) }))
+  // 4週は日ごと（最初の週の月曜から今日まで）、それより長い期間は週ごと
+  const daily = range <= 4
+  const today = dayKey(new Date())
+  const rows = daily
+    ? Array.from({ length: 28 }, (_, i) => dayKey(addDays(keyToDate(weeks[0]), i))).filter(k => k <= today).map(k => {
+        const v = {}
+        for (const [id, m] of Object.entries(sum.byDay[k] || {})) { const d = dimOf(sum.actions[id], map); v[d] = (v[d] || 0) + m / 60 }
+        const dt = keyToDate(k)
+        return { label: `${dt.getMonth() + 1}/${dt.getDate()}`, d: k, values: v }
+      })
+    : weeks.map(w => ({ label: `${keyToDate(w).getMonth() + 1}/${keyToDate(w).getDate()}`, w, values: Object.fromEntries(dimsUsed.map(k => [k, (sum.weeks[w]?.dims[k] || 0) / 60])) }))
   const { perWeek, covered } = dimHoursPerWeek(sum, map, range * 7)
   const targets = s.profile.settings?.timeTargets || {}
   const setTarget = (k, v) => api.setting('timeTargets', { ...targets, [k]: v === '' ? null : Number(v) })
@@ -120,8 +130,8 @@ function Time({ s, sum, range }) {
   if (!sum.firstDay) return html`<${Empty} icon="⏱" text="LifeLog の「時間」で記録を始めると、ここに集計が出ます。" />`
   return html`
     <div class="hint">記録のある日：${covered}日（${fmtDate(sum.firstDay)} から）。アクションの分類は<button class="link" onClick=${() => go('settings', 'lifelog')}>設定</button>で変えられます。</div>
-    <${Card} title="週ごとの時間の使い方">
-      <${StackedColumns} keys=${keys} rows=${rows} tipTitle=${r => `${fmtDate(r.w)} の週`} />
+    <${Card} title=${daily ? '日ごとの時間の使い方' : '週ごとの時間の使い方'}>
+      <${StackedColumns} keys=${keys} rows=${rows} every=${daily ? 7 : undefined} tipTitle=${r => daily ? `${fmtDate(r.d)}（${WD[keyToDate(r.d).getDay()]}）` : `${fmtDate(r.w)} の週`} />
     <//>
     <div class="grid g-2">
       <${Card} title="1週間あたりの平均" sub=${`直近${range}週・記録のある日で平均。目標を入れると比べられます`}>
