@@ -1,14 +1,13 @@
 // 日記：タテ＝日（1/1〜12/31）、ヨコ＝年のマトリックス。過去の今日、どこで何をしていたか
 // 場所は写真の位置情報・Google タイムラインから取り込んだ「日別の居場所」。マスを押すとその日のメモを書ける
 import { html, useState, useEffect, useMemo, useRef, useLayoutEffect, pad, WD, todayKey, keyToDate, dayKey, ageInYear, cls, groupBy, isEnter, hours, round } from '../lib.js'
-import { useStore, useLifelog, useFin } from '../store.js'
-import { useStudyplus } from '../studyplus.js'
-import { isDaily } from '../fin.js'
+import { useStore, useLifelog } from '../store.js'
 import { Card, PageHead, Empty, Modal, Tabs, useLocal } from '../ui.js'
 import { Icon } from '../icons.js'
 import { tripTitle } from '../derived.js'
 import { tripPeriod } from './travel.js'
-import { useDiary, useDiaryHealth, saveMemo, shortPlace, shortRoute, dayKind, tripsByDay } from '../diary.js'
+import { DAY_METRICS, useDaySummary, metricMap } from '../metrics.js'
+import { useDiary, saveMemo, shortPlace, shortRoute, dayKind, tripsByDay } from '../diary.js'
 import { DiaryImport } from './diary-import.js'
 import { holidayName } from '../holidays.js'
 
@@ -55,7 +54,7 @@ export function Diary({ sub }) {
     for (const xs of m.values()) xs.sort((a, b) => (a.it.position ?? 0) - (b.it.position ?? 0))
     return m
   }, [ll])
-  const ctx = { days: d.days, notes: d.notes, lld, trips, events, birthday: s.profile.birthday, today }
+  const ctx = { days: d.days, notes: d.notes, lld, trips, events, world: s.ld_world_events || [], setColor, birthday: s.profile.birthday, today }
   const nowY = +today.slice(0, 4)
   // 列にする年：記録（場所・メモ・旅）のいちばん古い年から今年まで
   const first = useMemo(() => {
@@ -117,13 +116,13 @@ function OnThisDay({ ctx, md, setMd, first, onOpen }) {
   </${Card}>`
 }
 
-/* ---------- マトリックスの色の切り替え（つなぎ 15）：場所のかわりに、その日の数字の多い・少ないで塗る ---------- */
+/* ---------- マトリックスの色の切り替え（つなぎ 15）：場所のかわりに、その日の数字の多い・少ないで塗る。数字は ld_day_summary（metrics.js）から ---------- */
 const COLORS = {
   place: { label: '場所' },
-  study: { label: '勉強', hint: 'Studyplus の1日の勉強時間', fmt: m => hours(m), color: 'var(--s3)' },
-  spend: { label: '支出', hint: '明細の日々の支出（月まとめの取り込みは除く）', fmt: v => `${Math.round(v).toLocaleString()}円`, color: 'var(--s8)' },
-  steps: { label: '歩数', hint: 'ヘルスケアの歩数（全期間）', fmt: v => `${Math.round(v).toLocaleString()}歩`, color: 'var(--s6)' },
-  sleep: { label: '睡眠', hint: 'ヘルスケアの睡眠時間（全期間）', fmt: v => `${round(v, 1)}h`, color: 'var(--s7)' },
+  study: { ...DAY_METRICS.study_min, field: 'study_min' },
+  spend: { ...DAY_METRICS.spend, field: 'spend' },
+  steps: { ...DAY_METRICS.steps, field: 'steps' },
+  sleep: { ...DAY_METRICS.sleep_h, field: 'sleep_h' },
 }
 // 0 より大きい日を4段階に（四分位）。map：日付 → 値
 function levels(map, key) {
@@ -133,17 +132,10 @@ function levels(map, key) {
   const th = xs.length ? [q(0.25), q(0.5), q(0.75)] : []
   return { key, map, th, n: xs.length, lv: v => (!(v > 0) ? 0 : 1 + th.filter(t => v > t).length) }
 }
-const StudyM = ({ render }) => { const sp = useStudyplus(); const m = useMemo(() => { if (!sp.daily) return null; const o = new Map(); for (const x of sp.daily) o.set(x.date, (o.get(x.date) || 0) + x.minutes); return o }, [sp.daily]); return render(levels(m, 'study')) }
-const SpendM = ({ render }) => {
-  const s = useStore(), ok = useFin()
-  const m = useMemo(() => { if (!ok) return null; const cm = Object.fromEntries(s.ld_fin_categories.map(c => [c.id, c])); const o = new Map(); for (const t of s.ld_fin_transactions) if (isDaily(t, cm)) o.set(t.date, (o.get(t.date) || 0) - Number(t.amount)); return o }, [ok, s.ld_fin_transactions, s.ld_fin_categories])
-  return render(levels(m, 'spend'))
-}
-const HealthM = ({ metric, render }) => render(levels(useDiaryHealth(metric), metric === 'steps' ? 'steps' : 'sleep'))
 function MetricOf({ color, render }) {
-  if (color === 'study') return html`<${StudyM} render=${render} />`
-  if (color === 'spend') return html`<${SpendM} render=${render} />`
-  return html`<${HealthM} metric=${color === 'sleep' ? 'sleep_hours' : 'steps'} render=${render} />`
+  const sum = useDaySummary(), f = COLORS[color]?.field
+  const m = useMemo(() => metricMap(sum, f), [sum, f])
+  return render(levels(m, color))
 }
 
 /* ---------- マトリックス（月ごとに、見えそうになったら描く） ---------- */
@@ -262,6 +254,7 @@ function DayModal({ date, ctx, onGo, onClose }) {
         : html`<p class="muted small">${r?.photos ? `写真が${r.photos}枚ありますが、場所の情報はありません` : 'この日の場所の記録はありません'}</p>`}
       ${facts?.length > 0 && html`<dl class="dx-facts">${facts.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>`}
     </div>
+    <${DayNumbers} date=${date} ctx=${ctx} onColor=${ctx.setColor} />
     ${x.trips && html`<div class="dx-x">${x.trips.map(t => html`<p>✈ <a class="link" href="#/travel">${tripTitle(t)}</a> <span class="muted small">${tripPeriod(t)}</span></p>`)}</div>`}
     ${x.events && html`<div class="dx-x">${x.events.map(e => html`<p>★ ${e.title}${e.note ? html` <span class="muted small">${e.note}</span>` : ''}</p>`)}</div>`}
     ${x.lld && html`<${LifelogDay} xs=${x.lld} memo=${x.memo} />`}
@@ -272,6 +265,21 @@ function DayModal({ date, ctx, onGo, onClose }) {
       <span class="muted small">Ctrl + Enter でも保存できます。場所の記録（取り込み）を取り込み直しても、メモは消えません</span></div>
   </${Modal}>`
 }
+
+// その日の数字（ld_day_summary）と世の中の出来事。数字を押すと、その数字で塗ったマトリックスにする
+function DayNumbers({ date, ctx, onColor }) {
+  const sum = useDaySummary(), r = sum?.get(date)
+  const keys = [['study_min', 'study'], ['spend', 'spend'], ['steps', 'steps'], ['sleep_h', 'sleep'], ['weight_kg'], ['income']]
+  const xs = r ? keys.filter(([f]) => r[f] > 0) : []
+  const world = ctx.world.filter(e => !e.recur && e.start_date <= date && (e.end_date || e.start_date) >= date)
+  if (!xs.length && !world.length && !r?.book_min) return null
+  return html`<div class="dx-num">
+    ${xs.length > 0 && html`<div class="dx-num-tiles">${xs.map(([f, c]) => { const M = DAY_METRICS[f]; return html`<button class="dx-num-t" disabled=${!c} title=${c ? `${M.label}で塗る` : M.hint} onClick=${() => c && onColor(c)}>
+      <span class="muted small">${M.label}</span><b style=${{ color: M.color }}>${M.fmt(r[f])}</b>${f === 'study_min' && r.book_min > 0 ? html`<span class="muted small">うち本 ${hours(r.book_min)}</span>` : ''}</button>` })}</div>`}
+    ${world.length > 0 && html`<div class="dx-x">${world.slice(0, 5).map(e => html`<p>🌐 <a class="link" href="#/world">${e.title}</a></p>`)}${world.length > 5 ? html`<p class="muted small">ほか${world.length - 5}件</p>` : ''}</div>`}
+  </div>`
+}
+
 
 // その日の LifeLog のデイリー（つなぎ 14）：チェックしたこと・時刻や文の記録。「日記」にチェックしてここにメモがない日は、書き足せることを伝える
 const llDone = v => v != null && v !== '' && v !== '0' && v !== '-' && !(Number(v) === 0 && !isNaN(Number(v)))

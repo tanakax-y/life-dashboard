@@ -1,7 +1,7 @@
 // 健康：iPhone のヘルスケアから毎日届く記録（health_metrics_daily）を、見出しごとに並べる。データのある項目だけ出す
 import { html, useEffect, useMemo, dayKey, addDays, keyToDate, round, avg, fmtDate, startOfWeek, todayKey, hours } from '../lib.js'
 import { useHealth, useStore, reloadLifelog, useFin } from '../store.js'
-import { Tabs, PageHead, Stat, Card, useLocal, go } from '../ui.js'
+import { Tabs, PageHead, Stat, Card, useLocal, go, openDay, RangeTabs } from '../ui.js'
 import { Icon } from '../icons.js'
 import { Spark, Columns, GroupedColumns, compact } from '../charts.js'
 import { healthOk, dimOf, DIMS, learnPerWeek, learnWeekHours, weekList } from '../analysis.js'
@@ -29,7 +29,7 @@ export function Health({ sub }) {
   }).filter(Boolean)
   return html`<div class="page">
     <${PageHead} title="健康" sub="iPhone のヘルスケアから毎日届く記録。データのある項目だけが出ます"
-      right=${html`<${Tabs} small tabs=${[[4, '4週'], [12, '12週'], [26, '半年'], [52, '1年']]} value=${range} onChange=${setRange} /><button class="icon-btn" onClick=${reloadLifelog} title="読み直す"><${Icon} name="refresh" /></button>`} />
+      right=${html`<${RangeTabs} value=${range} onChange=${setRange} /><button class="icon-btn" onClick=${reloadLifelog} title="読み直す"><${Icon} name="refresh" /></button>`} />
     ${!health && html`<div class="loading">ヘルスケアの記録を読み込み中…</div>`}
     ${health && tiles.length > 0 && html`<div class="stats">${tiles}</div>`}
     ${health && html`<${HealthCharts} health=${health} range=${range} />`}
@@ -75,9 +75,9 @@ function Smoke({ range }) {
       ${D.hasTime && html`<${Stat} label="たばこの時間（7日平均）" value=${hours(avg(last7.map(k => D.mins[k] || 0)))} sub=${`1日 ${round(avg(last7.map(k => D.times[k] || 0)), 1)}回（時間の記録）`} />`}
     </div>
     <h4 class="sub-h">${per}ごとの本数</h4>
-    <${Columns} data=${bucket(k => D.count[k] || 0)} height=${150} integer yFmt=${v => v} color=${DIMS.smoke.color} tipFmt=${d => html`<b>${d.label}${weekly ? ' の週' : ''}</b><div>${d.value}本</div>`} />
+    <${Columns} data=${bucket(k => D.count[k] || 0)} onPick=${d => openDay(d.x)} height=${150} integer yFmt=${v => v} color=${DIMS.smoke.color} tipFmt=${d => html`<b>${d.label}${weekly ? ' の週' : ''}</b><div>${d.value}本</div>`} />
     ${D.hasTime && html`<h4 class="sub-h">${per}ごとの時間</h4>
-    <${Columns} data=${bucket(k => D.mins[k] || 0)} height=${150} yFmt=${v => `${Math.round(v)}分`} color=${DIMS.smoke.color} tipFmt=${d => html`<b>${d.label}${weekly ? ' の週' : ''}</b><div>${Math.round(d.value)}分</div>`} />`}
+    <${Columns} data=${bucket(k => D.mins[k] || 0)} onPick=${d => openDay(d.x)} height=${150} yFmt=${v => `${Math.round(v)}分`} color=${DIMS.smoke.color} tipFmt=${d => html`<b>${d.label}${weekly ? ' の週' : ''}</b><div>${Math.round(d.value)}分</div>`} />`}
     <h4 class="sub-h">時間帯（${D.byCount ? '本数の記録' : '時間の記録の始まり'}）</h4>
     <${Columns} data=${D.hrs.map((v, h) => ({ x: h, label: `${h}時`, value: v }))} height=${130} integer every=${3} yFmt=${v => v} color=${DIMS.smoke.color} tipFmt=${d => html`<b>${d.label}台</b><div>${d.value}回</div>`} />
     <${SmokeCost} count=${D.count} />

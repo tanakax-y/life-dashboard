@@ -1,7 +1,7 @@
 // ログ分析：LifeLog（時間・習慣・タスク・メモ）を俯瞰する（ヘルスケアは「健康」、スマホは「デジタル」へ）
 import { html, useState, useMemo, useEffect, dayKey, keyToDate, addDays, startOfWeek, round, avg, cls, fmtDate, WD, hours, pct, daysBetween } from '../lib.js'
 import { useStore, api, useLifelog, useHealth, reloadLifelog } from '../store.js'
-import { Card, Tabs, PageHead, Empty, Pill, useLocal, go, Stat } from '../ui.js'
+import { Card, Tabs, PageHead, Empty, Pill, useLocal, go, Stat, openDay, RangeTabs } from '../ui.js'
 import { Icon } from '../icons.js'
 import { StackedColumns, LineChart, Columns, CellGrid, Meter, Donut, compact } from '../charts.js'
 import { DIMS, dimOf, weekList, dimHoursPerWeek, healthOk } from '../analysis.js'
@@ -88,7 +88,7 @@ export function LogPage({ sub }) {
   const [range, setRange] = useLocal('log.range', 12)
   return html`<div class="page">
     <${PageHead} title="ログ分析" sub="LifeLog で毎日つけている記録を、週・月・年の単位で振り返る（ヘルスケアは「健康」へ）"
-      right=${html`<${Tabs} small tabs=${[[4, '4週'], [12, '12週'], [26, '半年'], [52, '1年']]} value=${range} onChange=${setRange} /><button class="icon-btn" onClick=${reloadLifelog} title="LifeLog から読み直す"><${Icon} name="refresh" /></button>`} />
+      right=${html`<${RangeTabs} value=${range} onChange=${setRange} /><button class="icon-btn" onClick=${reloadLifelog} title="LifeLog から読み直す"><${Icon} name="refresh" /></button>`} />
     <${Tabs} tabs=${[['time', '時間の使い方'], ['habit', '習慣'], ['task', 'タスク・メモ']]} value=${t} onChange=${k => { setTab(k); if (sub) go('log') }} />
 
     ${ll?.error && html`<div class="card errbox"><b>LifeLog のデータを読めませんでした</b><p>${ll.error}</p></div>`}
@@ -146,7 +146,7 @@ function Time({ s, sum, range }) {
       <//>
     </div>
     <${Card} title="睡眠時間（日ごと）" sub="LifeLog の睡眠アクションを、起きた日に集計（7時間に線）">
-      <${Columns} data=${sleep} height=${180} yFmt=${v => v + 'h'} color="var(--s7)" tipFmt=${d => html`<b>${d.label}</b><div>${d.value ? round(d.value, 1) + '時間' : '記録なし'}</div>`} />
+      <${Columns} data=${sleep} height=${180} onPick=${d => openDay(d.x)} yFmt=${v => v + 'h'} color="var(--s7)" tipFmt=${d => html`<b>${d.label}</b><div>${d.value ? round(d.value, 1) + '時間' : '記録なし'}</div>`} />
     <//>`
 }
 
@@ -261,10 +261,10 @@ function HealthChart({ k, raw, range }) {
     }
     const faint = `color-mix(in srgb, ${M.color} 35%, transparent)`
     if (goal != null) rows = rows.map(r => ({ ...r, color: goalMet(k, r.value, goal) ? M.color : faint }))
-    body = html`<${Columns} data=${rows} height=${170} color=${M.color} yFmt=${yFmt} refY=${refY}
+    body = html`<${Columns} data=${rows} height=${170} color=${M.color} yFmt=${yFmt} refY=${refY} onPick=${r => openDay(r.x)}
       tipFmt=${r => html`<b>${weekly ? `${fmtDate(r.x)}の週（${r.n}日の平均）` : fmtDate(r.x)}</b><div>${M.fmt(r.value)} ${M.unit}</div>${goal != null && html`<div class="muted">${goalMet(k, r.value, goal) ? '目標に届いた' : '目標まで'}${goalMet(k, r.value, goal) ? '' : ` ${M.fmt(Math.abs(goal - r.value))}${M.unit}`}</div>`}`} />`
   } else {
-    body = html`<${LineChart} height=${170} yZero=${!M.noZero} series=${[{ name: '', color: M.color, points: pts }]} refY=${refY} minY=${goal} maxY=${goal}
+    body = html`<${LineChart} height=${170} yZero=${!M.noZero} series=${[{ name: '', color: M.color, points: pts }]} refY=${refY} minY=${goal} maxY=${goal} onPoint=${x => openDay(pts.find(q => q.x === x)?.d)}
       xFmt=${v => { const d = new Date(v); return `${d.getMonth() + 1}/${d.getDate()}` }} yFmt=${yFmt}
       tipFmt=${x => { const p = pts.find(q => q.x === x); return html`<b>${fmtDate(p.d)}</b><div>${M.fmt(p.y)} ${M.unit}</div>${goal != null && html`<div class="muted">目標との差 ${p.y - goal >= 0 ? '+' : '−'}${M.fmt(Math.abs(p.y - goal))}${M.unit}</div>`}` }} />`
   }

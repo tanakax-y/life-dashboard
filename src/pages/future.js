@@ -40,7 +40,9 @@ export function Timeline({ s, onEdit, onTrip }) {
   const fromK = `${yStart}-01-01`
   const people = s.ld_people
   const shownPeople = people.filter(x => !hide.has('p:' + x.id))
-  const showEv = !hide.has('ev'), showTrip = !hide.has('trip')
+  const showEv = !hide.has('ev'), showTrip = !hide.has('trip'), showBook = !hide.has('book')
+  // 読了した本のレイヤー（学び → 本棚で「読み終えた」にした本。読み終えた日のある本だけ）
+  const booksBy = useMemo(() => { const m = {}; for (const b of s.ld_list_items) if (b.list === 'book' && b.status === 'done' && b.done_at) (m[+b.done_at.slice(0, 4)] ||= []).push(b); return m }, [s.ld_list_items])
   const evs = useMemo(() => {
     const own = s.ld_events.filter(e => e.date >= fromK).map(e => ({ ...e, kind: 'event' }))
     // 自動の節目（同じ日に自分で登録した出来事があればそちらだけ）
@@ -87,7 +89,7 @@ export function Timeline({ s, onEdit, onTrip }) {
         <thead><tr>
           <th class="sticky" onClick=${taps}>年</th><th>あなた</th>
           ${shownPeople.map(x => { const bad = birthdayIssue(x.birthday); return html`<th class="click" onClick=${() => setPersonEdit(x)} title=${bad ? `誕生日が${bad}` : '編集'}><span class="dot" style=${{ background: x.color }}></span>${x.name}${bad && html` <span class="err" aria-label="誕生日を確認">⚠</span>`}</th>` })}
-          ${showEv && html`<th class="ev-col">出来事</th>`}${showTrip && html`<th class="trip-col">旅行</th>`}
+          ${showEv && html`<th class="ev-col">出来事</th>`}${showTrip && html`<th class="trip-col">旅行</th>`}${showBook && html`<th class="book-col">読了</th>`}
           ${myCols.map(c => html`<th class="note-col">${c.name}</th>`)}
           ${secCols.map(c => html`<th class="note-col sec-col">${c.name} <button class="icon-btn lockbtn" onClick=${() => setSec(null)} title="閉じる（もう一度見るにはパスワード）" aria-label="秘密の列を閉じる">🔒</button></th>`)}
           ${showMoney && html`<th class="num">年間収支</th><th class="num" title="過去の年は記録した残高（実績）、今年からは試算">年末資産</th>`}
@@ -116,6 +118,7 @@ export function Timeline({ s, onEdit, onTrip }) {
                 <div class="chips">${tripsY.map(chip)}
                 <button class="evadd" onClick=${() => onTrip({ status: y < y0 ? 'done' : 'plan', start_date: `${y}-01-01`, date_precision: 'year' })} aria-label=${`${y}年に旅行を追加`}>＋</button></div>
               </td>`}
+              ${showBook && html`<td class="book-col"><${BooksCell} xs=${booksBy[y]} /></td>`}
               ${myCols.map(c => html`<td class="note-col"><${CellText} value=${cells[c.id]?.[y]} onSave=${v => saveCell(c.id, y, v)} label=${`${y}年の${c.name}`} /></td>`)}
               ${secCols.map(c => html`<td class="note-col sec-col"><${CellText} value=${sec.payload.cells[c.id]?.[y]} onSave=${v => saveSecCell(c.id, y, v)} label=${`${y}年の${c.name}`} /></td>`)}
               ${showMoney && (isPast
@@ -224,4 +227,13 @@ export function Weeks({ s }) {
         ${!rem.length && html`<${Card} title="大切な人との時間"><${Empty} icon="👪" text="家族の誕生日を登録すると「子どもが18歳になるまでの夏休み」「親に会える回数」などが出ます。" action=${html`<button class="btn soft" onClick=${() => go('settings')}>家族を登録</button>`} /><//>`}
       </div>
     </div>`
+}
+
+// 年表の「読了」の列：その年に読み終えた本（多い年は数冊と冊数）。押すと本棚へ
+function BooksCell({ xs }) {
+  const [all, setAll] = useState(false)
+  if (!xs?.length) return ''
+  const list = [...xs].sort((a, b) => (a.done_at > b.done_at ? 1 : -1)), shown = all ? list : list.slice(0, 4)
+  return html`<div class="chips">${shown.map(b => html`<button class="evchip book" onClick=${() => go('learn', 'books')} title=${`${b.title}（${b.done_at} 読了）`}>📕 ${b.title}</button>`)}
+    ${list.length > 4 && html`<button class="link small" onClick=${() => setAll(!all)}>${all ? '閉じる' : `ほか${list.length - 4}冊`}</button>`}</div>`
 }

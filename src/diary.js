@@ -207,27 +207,3 @@ export function tripsByDay(trips) {
   return m
 }
 
-/* ---------- 歩数・睡眠の全期間（色分け用）。ふだんの健康データは直近400日だけなので、日記では項目を1つに絞って全部読む ---------- */
-const hcache = new Map() // metric → { backend, map: Map(日付 → 値) | null, error }
-export function useDiaryHealth(metric) {
-  const s = useStore()
-  const [, set] = useState(0)
-  useEffect(() => {
-    if (!s.ready || !s.backend) return
-    const c = hcache.get(metric)
-    if (c && c.backend === s.backend) return
-    const b = s.backend, me = { backend: b, map: null, error: null }
-    hcache.set(metric, me)
-    ;(async () => {
-      try {
-        const rows = b.demo ? (await b.health(new Date(2000, 0, 1))).filter(x => x.metric === metric)
-          : await fetchAll(() => sb.from('health_metrics_daily').select('day,value').eq('metric', metric).order('day'))
-        const m = new Map(); for (const x of rows) { const v = Number(x.value); if (v > 0) m.set(x.day, v) }
-        me.map = m
-      } catch (e) { console.error(e); me.error = e.message || String(e); me.map = new Map() }
-      set(x => x + 1)
-    })()
-  }, [s.ready, s.backend, metric])
-  const c = hcache.get(metric)
-  return c && c.backend === s.backend ? c.map : null
-}

@@ -102,7 +102,7 @@ export function LineChart({ series = [], areas = [], height = 220, xFmt = String
 
 /* ---------------- 縦棒（マイナスも可） ----------------
    data: [{ x, label, value, color? }] */
-export function Columns({ data = [], height = 200, yFmt = compact, xFmt, tipFmt, color = 'var(--s1)', negColor = 'var(--s8)', every, refX = [], refY = [], integer = false, maxY }) {
+export function Columns({ data = [], height = 200, yFmt = compact, xFmt, tipFmt, color = 'var(--s1)', negColor = 'var(--s8)', every, refX = [], refY = [], integer = false, maxY, onPick }) {
   const [ref, w] = useWidth()
   const [hv, setHv] = useState(null)
   if (!data.length) return html`<div ref=${ref} class="empty-chart">データがまだありません</div>`
@@ -135,7 +135,7 @@ export function Columns({ data = [], height = 200, yFmt = compact, xFmt, tipFmt,
       ${refX.map(r => { const i = data.findIndex(d => d.x === r.x); return i < 0 ? null : html`<g><line x1=${M.l + i * bw + bw / 2} x2=${M.l + i * bw + bw / 2} y1=${M.t} y2=${M.t + ih} class="ref" /><text x=${M.l + i * bw + bw / 2 + 4} y=${M.t + 10} class="tick">${r.label}</text></g>` })}
       ${refY.map(r => html`<g><line x1=${M.l} x2=${w - M.r} y1=${Y(r.y)} y2=${Y(r.y)} class="ref" /><text x=${w - M.r} y=${Y(r.y) - 4} class="tick" text-anchor="end">${r.label}</text></g>`)}
       ${data.map(col)}
-      ${data.map((d, i) => html`<rect x=${M.l + i * bw} y=${M.t} width=${bw} height=${ih} fill="transparent" onMouseMove=${e => { const r = e.currentTarget.ownerSVGElement.getBoundingClientRect(); setHv({ i, px: M.l + i * bw + bw / 2, py: e.clientY - r.top }) }} />`)}
+      ${data.map((d, i) => html`<rect x=${M.l + i * bw} y=${M.t} width=${bw} height=${ih} fill="transparent" style=${onPick ? "cursor:pointer" : null} onClick=${onPick ? () => onPick(d) : null} onMouseMove=${e => { const r = e.currentTarget.ownerSVGElement.getBoundingClientRect(); setHv({ i, px: M.l + i * bw + bw / 2, py: e.clientY - r.top }) }} />`)}
     </svg>
     ${hv && html`<${Tip} x=${hv.px} y=${hv.py} w=${w}>${tipFmt ? tipFmt(data[hv.i]) : html`<b>${data[hv.i].label}</b><div>${yFmt(data[hv.i].value)}</div>`}<//>`}
   </div></div>`

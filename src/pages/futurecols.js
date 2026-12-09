@@ -134,6 +134,7 @@ export function ColumnsModal({ s, sec, setSec, onClose }) {
     <ul class="collist">
       <${Row} on=${!hide.has('ev')} onToggle=${() => toggle('ev')} label="出来事" />
       <${Row} on=${!hide.has('trip')} onToggle=${() => toggle('trip')} label="旅行" />
+      <${Row} on=${!hide.has('book')} onToggle=${() => toggle('book')} label="読了した本" />
       ${s.ld_people.map(x => html`<${Row} on=${!hide.has('p:' + x.id)} onToggle=${() => toggle('p:' + x.id)} label=${html`<span class="dot" style=${{ background: x.color }}></span>${x.name}`} />`)}
     </ul>
     <h4 class="colsec">自分で足す列</h4>

@@ -3,7 +3,7 @@
 // YouTube と Chrome は Google データエクスポート（Takeout）の書き出しから（src/webhist.js）。どれも「回数」で、見た長さ・滞在時間はわからない
 import { html, useState, useMemo, round, pad, WD, keyToDate, addDays, dayKey, fmtDate, fmtDateW } from '../lib.js'
 import { useStore, api, useLifelog, toast } from '../store.js'
-import { Card, Tabs, PageHead, Empty, Pill, useLocal, go, Stat } from '../ui.js'
+import { Card, Tabs, PageHead, Empty, Pill, useLocal, go, Stat, RangeTabs } from '../ui.js'
 import { Icon } from '../icons.js'
 import { Columns, GroupedColumns, StackedColumns, LineChart, Meter, Legend } from '../charts.js'
 import { useLogSummary } from '../derived.js'
@@ -83,7 +83,7 @@ export function Digital({ sub }) {
   const ranged = ['yt', 'search', 'web'].includes(t)
   return html`<div class="page">
     <${PageHead} title="デジタル" sub="ネット・動画・スマホでの過ごし方を振り返る（YouTube・検索・よく行くサイト・スクリーンタイム）"
-      right=${ranged ? html`<${Tabs} small tabs=${RANGES} value=${days} onChange=${setDays} />` : t === 'phone' ? html`<${Tabs} small tabs=${[[4, '4週'], [12, '12週'], [26, '半年'], [52, '1年']]} value=${prange} onChange=${setPrange} />` : null} />
+      right=${ranged ? html`<${Tabs} small tabs=${RANGES} value=${days} onChange=${setDays} />` : t === 'phone' ? html`<${RangeTabs} value=${prange} onChange=${setPrange} />` : null} />
     <${Tabs} tabs=${[['sum', 'まとめ'], ['yt', 'YouTube'], ['search', '検索'], ['web', 'サイト'], ['phone', 'スマホ'], ['import', '取り込み']]} value=${t} onChange=${k => { setTab(k); if (sub) go('digital') }} />
     ${h.error && html`<div class="card errbox"><b>ネット・動画の履歴を読めませんでした</b><p>${h.error}</p></div>`}
     ${t !== 'phone' && t !== 'import' && !h.watches && html`<div class="loading">履歴を読み込み中…</div>`}

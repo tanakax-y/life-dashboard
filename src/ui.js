@@ -2,6 +2,8 @@
 import { html, useState, useEffect, useRef, cls, isEnter } from './lib.js'
 
 export const go = (id, sub) => { location.hash = `#/${id}${sub ? '/' + sub : ''}` }
+// グラフの点・マスを押したら、日記の「その日のページ」を開く（docs/redesign-2026-12.md 6-1）
+export const openDay = k => { if (/^\d{4}-\d{2}-\d{2}$/.test(k || '')) go('diary', k) }
 
 export function useLocal(key, init) {
   const [v, setV] = useState(() => { try { const x = localStorage.getItem('ld:' + key); return x == null ? init : JSON.parse(x) } catch { return init } })
@@ -22,6 +24,9 @@ export const Stat = ({ label, value, sub, delta, good, spark, onClick, title }) 
   ${spark}
 </div>`
 
+// 期間の切り替え（docs/redesign-2026-12.md 6-1）：週の数。健康・時間と習慣・デジタルのスマホで同じものを使う
+export const WEEK_RANGES = [[4, '4週'], [12, '12週'], [26, '半年'], [52, '1年']]
+export const RangeTabs = ({ value, onChange }) => html`<${Tabs} small tabs=${WEEK_RANGES} value=${value} onChange=${onChange} />`
 export const Tabs = ({ tabs, value, onChange, small }) => html`<div class=${cls('seg', small && 'small')} role="tablist">
   ${tabs.map(([k, label]) => html`<button role="tab" aria-selected=${value === k} class=${value === k ? 'on' : ''} onClick=${() => onChange(k)}>${label}</button>`)}
 </div>`

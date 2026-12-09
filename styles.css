@@ -337,6 +337,8 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .tl tr.decade td.age:nth-child(2) { font-weight: 700; }
 .tl .ev-col { white-space: normal; min-width: 240px; width: 35%; }
 .tl .trip-col { white-space: normal; min-width: 180px; width: 20%; }
+.tl .book-col { white-space: normal; min-width: 150px; width: 16%; }
+.evchip.book { --c: var(--s3); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl .note-col { white-space: normal; min-width: 150px; }
 .tl td.note-col.sec-col, .tl th.note-col.sec-col { background: color-mix(in oklab, var(--s2) 7%, var(--surface)); }
 .tl tr.past td.note-col.sec-col { background: color-mix(in oklab, var(--s2) 7%, var(--surface2)); }
@@ -1022,6 +1024,13 @@ button.ntf-gh:hover { background: var(--hover); }
 .dx-x, .dx-ll { margin-top: 10px; font-size: 13.5px; }
 .dx-ll h4 { margin-bottom: 4px; }
 .dx-ll p { white-space: pre-wrap; padding: 3px 0; border-bottom: 1px solid var(--border); }
+/* その日の数字（ld_day_summary）。押すとその数字でマトリックスを塗る */
+.dx-num { margin-top: 10px; }
+.dx-num-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.dx-num-t { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); font: inherit; text-align: left; cursor: pointer; }
+.dx-num-t:disabled { cursor: default; }
+.dx-num-t:not(:disabled):hover { border-color: var(--border2); background: var(--surface2); }
+.dx-num-t b { font-size: 15px; }
 .dx-ll p:last-child { border: 0; }
 #dx-memo + span { display: block; margin-top: 4px; }
 @media (max-width: 900px) {
