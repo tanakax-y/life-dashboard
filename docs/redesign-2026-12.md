@@ -312,6 +312,10 @@ place, far_km, photos, world_events
   - **見送り：**
     - 19（人のつなぎ）：旅の同行者（`people_ids`）は旅の編集でもう選べるが、入っている旅は0件。LifeLog のアクションに人を割り当てるのは、設定の分類（`actionMap`）を広げる作業になるので、使い方を決めてから。
     - 20（キャリアの下書き）：出来事は10件ともすべて「人生」の分類で、キャリアの出来事が0件。経歴（`ld_career`）は17件すでにある。
+- **段階6（12/9）：**
+  - 古い表19個（`sh_*` 7個・`tasks`・`gtd_projects`・`inbox_items`・`habits`・`habit_logs`・`daily_logs`・`learning_log`・`learning_notes`・`mind_sweep_answers`・`study_sessions`・`user_settings`・`weekly_reviews`）を、本人の確認のうえ消した（`supabase/migrations/20261209120000_drop_legacy_tables.sql`。消す前の定義をコメントで残し、0件でなければ止める）。
+  - 消す前に確かめたこと：19個とも0件。LifeDashboard・タスクボード（`tb_*` だけ）・kazu-asobi・Edge Function 4つ・DB の関数/トリガー/ビューのどれからも使われていない。
+  - public に残る表は52個（`ld_*`・`tb_*` と、健康の取り込みの `health_metrics_daily`・`health_ingest_tokens`）。
 
 ---
 
@@ -320,5 +324,5 @@ place, far_km, photos, world_events
 1. **年表の統合：** 振り返りと未来年表は「年表」1つにまとめる。**世の中の予定はまとめず、今のボードのまま残す**
 2. **本の読了：** Studyplus の記録が止まった本を、自動で「読了」の候補にする（確定は自分で）
 3. **LifeLog は読むだけ：** LifeDashboard から LifeLog のデータは書き換えない
-4. **古いテーブル：** `sh_*` などは、ほかのアプリで使っていない（段階6で、消す前にもう一度確認する）
+4. **古いテーブル：** `sh_*` などは、ほかのアプリで使っていない（段階6で確認し、12/9 に消した）
 5. **スマホのタブ：** ホーム・日記・健康・お金・お知らせ
