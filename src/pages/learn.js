@@ -8,6 +8,7 @@ import { useLogSummary, useLearnWeek } from '../derived.js'
 import { learnEvidence } from '../analysis.js'
 import { KINDS, STATUS, SUBJECT_COLORS, PRESET_SUBJECTS, PRESET_KEYWORDS, monthOf, thisMonth, addMonths, monthRange, ymText, parseYm, toYm, sortEntries, md, passText, examGroups, learnRollup, guessSubject, mapKey, dailyDone, spKey } from '../learn.js'
 import { ImportModal } from './learn-import.js'
+import { ExamModal } from './learn-exam.js'
 import { StudyplusTab } from './learn-studyplus.js'
 import { useStudyplus } from '../studyplus.js'
 import { llColumn } from '../links.js'
@@ -38,6 +39,7 @@ export function Learn({ sub }) {
     ${t === 'scores' && html`<${Scores} ...${ctx} />`}
     ${t === 'subjects' && html`<${Subjects} ...${ctx} />`}
     ${edit?.type === 'entry' && html`<${EntryModal} value=${edit.value} s=${s} subjects=${subjects} onClose=${() => setEdit(null)} />`}
+    ${edit?.type === 'exam' && html`<${ExamModal} s=${s} subjects=${subjects} preset=${edit.value || {}} onClose=${() => setEdit(null)} />`}
     ${edit?.type === 'memo' && html`<${MemoModal} value=${edit.value} subjects=${subjects} onClose=${() => setEdit(null)} />`}
     ${edit?.type === 'subject' && html`<${SubjectModal} value=${edit.value} s=${s} onClose=${() => setEdit(null)} />`}
     ${imp && html`<${ImportModal} s=${s} onClose=${() => setImp(false)} />`}
@@ -254,8 +256,12 @@ function Scores({ s, setEdit }) {
   const certs = groups.filter(g => g.passed.length)
   const upcoming = sortEntries(s.ld_learn_entries.filter(e => e.kind === 'exam' && e.status === 'planned' && (e.day ? e.day >= todayKey() : e.month >= thisMonth())))
   const edit = e => setEdit({ type: 'entry', value: e })
-  if (!groups.length) return html`<${Empty} icon="🎯" title="受験の記録がまだありません" text="ロードマップで種類を「受験・試験」にしてスコアや合否を入れると、ここに推移と資格の一覧が出ます。" />`
+  const record = (preset = {}) => setEdit({ type: 'exam', value: preset })
+  if (!groups.length) return html`<${Empty} icon="🎯" title="受験の記録がまだありません" text="過去に受けた試験・取った資格を、受験日・点数・合否といっしょに記録できます。日付がわからなければ月だけでも大丈夫です。記録はロードマップの「受験・試験」にも出ます。"
+    action=${html`<button class="btn" onClick=${() => record()}><${Icon} name="plus" size="15" /> 受験・資格を記録</button>`} />`
   return html`
+    <div class="toolbar"><span class="muted small">過去の受験もここから記録できます（日がわからなければ月だけでも）</span><span style="flex:1"></span>
+      <button class="btn small" onClick=${() => record()}><${Icon} name="plus" size="14" /> 受験・資格を記録</button></div>
     <div class="grid g-2-1">
       <${Card} title="スコアの推移" sub=${shown.length ? `${shown.map(g => `${g.name} 最高 ${g.best}`).join('・')}` : 'スコアのある試験がありません'}>
         ${scored.length > 1 && html`<div class="chips" style="margin-bottom:8px">${scored.map(g => html`<button class=${cls('chip', on(g) && 'on')} onClick=${() => toggle(g)}>${g.name}（${g.scored.length}）</button>`)}</div>`}
@@ -276,7 +282,7 @@ function Scores({ s, setEdit }) {
       <div class="tbl-wrap"><table class="tbl">
         <thead><tr><th>試験・資格</th><th>テーマ</th><th class="num">受験</th><th class="num">最高</th><th>最新のスコア</th><th>結果</th><th>次の予定</th></tr></thead>
         <tbody>${groups.map(g => { const lastE = g.list[g.list.length - 1]; const res = g.passed.length ? true : g.list.some(e => e.passed === false) ? false : null; return html`<tr class="click" onClick=${() => edit(g.last || lastE)}>
-          <td><b>${g.name}</b></td><td>${g.subject && html`<span class="dot" style=${{ background: g.subject.color }}></span>${g.subject.name}`}</td>
+          <td><button class="icon-btn ex-add" onClick=${e => { e.stopPropagation(); record({ title: g.name, subject_id: g.subject?.id }) }} title=${`${g.name} の別の回を記録`} aria-label=${`${g.name} の別の回を記録`}><${Icon} name="plus" size="14" /></button><b>${g.name}</b></td><td>${g.subject && html`<span class="dot" style=${{ background: g.subject.color }}></span>${g.subject.name}`}</td>
           <td class="num">${g.taken.length}回</td><td class="num b">${g.best ?? '—'}</td>
           <td>${g.last ? `${fmtDate(g.last.day || g.last.month)}　${g.last.score}` : '—'}</td>
           <td>${res === true ? html`<${Pill} color="var(--good)">合格<//>` : res === false ? html`<${Pill} color="var(--critical)">不合格<//>` : '—'}</td>

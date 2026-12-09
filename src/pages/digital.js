@@ -1,7 +1,7 @@
 // デジタル：ネット・動画・スマホでの過ごし方を振り返る
 //   まとめ（推移・気づき・曜日 × 時間帯）／YouTube／検索／サイト（Chrome）／スマホ（スクリーンタイム・通信量）／取り込み
 // YouTube と Chrome は Google データエクスポート（Takeout）の書き出しから（src/webhist.js）。どれも「回数」で、見た長さ・滞在時間はわからない
-import { html, useState, useMemo, round, pad, WD, todayKey, keyToDate, addDays, dayKey, fmtDate } from '../lib.js'
+import { html, useState, useMemo, round, pad, WD, keyToDate, addDays, dayKey, fmtDate, fmtDateW } from '../lib.js'
 import { useStore, api, useLifelog, toast } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, useLocal, go, Stat } from '../ui.js'
 import { Icon } from '../icons.js'
@@ -15,8 +15,6 @@ const C_YT = 'var(--s8)', C_GO = 'var(--s1)', C_WEB = 'var(--s6)', C_YS = 'var(-
 const RANGES = [[30, '1か月'], [90, '3か月'], [365, '1年'], [0, '全期間']]
 const num = n => Math.round(n).toLocaleString('ja-JP')
 const ym = ms => jstDay(ms).slice(0, 7)
-const ymLabel = k => `${Number(k.slice(5, 7))}月`
-const ymText = k => `${k.slice(0, 4)}年${Number(k.slice(5, 7))}月`
 const dt = ms => { const d = new Date(ms + 9 * 3600e3); return `${d.getUTCFullYear()}/${d.getUTCMonth() + 1}/${d.getUTCDate()} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` }
 const since = days => (days ? Date.now() - days * DAY : -Infinity)
 const rangeText = days => (days ? `直近${RANGES.find(r => r[0] === days)?.[1] || `${days}日`}` : '全期間')
@@ -209,17 +207,21 @@ function Sources({ h }) {
   <//>`
 }
 
-/* ---------- 期間に合わせた棒グラフの区切り（1か月・3か月は週、1年は月、全期間は年） ---------- */
+/* ---------- 期間に合わせた棒グラフの区切り（1か月・3か月は日ごと、1年・全期間は週ごと（月曜はじまり）） ----------
+   keys は日（YYYY-MM-DD。週はその週の月曜）、of(日) はその日が入る区切り、title(区切り) はツールチップの見出し */
 function buckets(days, firstMs) {
-  const now = Date.now()
+  const now = Date.now(), today = keyToDate(jstDay(now))
+  const md = k => `${Number(k.slice(5, 7))}/${Number(k.slice(8))}`
   if (days && days <= 90) {
-    const ws = [], start = keyToDate(jstDay(now - days * DAY)), wd = (start.getDay() + 6) % 7
-    for (let d = addDays(start, -wd); d <= new Date(); d = addDays(d, 7)) ws.push(dayKey(d))
-    return { keys: ws, of: k => { const d = keyToDate(k); const x = addDays(d, -((d.getDay() + 6) % 7)); return dayKey(x) }, label: k => `${Number(k.slice(5, 7))}/${Number(k.slice(8))}`, unit: '週' }
+    const keys = []
+    for (let d = keyToDate(jstDay(now - (days - 1) * DAY)); d <= today; d = addDays(d, 1)) keys.push(dayKey(d))
+    return { keys, of: k => k, label: md, unit: '日', title: k => fmtDateW(k) }
   }
-  if (days) return { keys: monthList(ym(now - days * DAY), ym(now)), of: k => k.slice(0, 7), label: ymLabel, unit: '月' }
-  const y0 = Number(jstDay(firstMs ?? now).slice(0, 4)), y1 = Number(jstDay(now).slice(0, 4))
-  return { keys: Array.from({ length: y1 - y0 + 1 }, (_, i) => String(y0 + i)), of: k => k.slice(0, 4), label: k => `${k.slice(2)}年`, unit: '年' }
+  const mon = d => addDays(d, -((d.getDay() + 6) % 7))
+  const keys = []
+  for (let d = mon(keyToDate(jstDay(days ? now - days * DAY : (firstMs ?? now)))); d <= today; d = addDays(d, 7)) keys.push(dayKey(d))
+  // 全期間は何年にもわたるので、目盛りは「2014/1」のように年と月で
+  return { keys, of: k => dayKey(mon(keyToDate(k))), label: days ? md : k => `${k.slice(0, 4)}/${Number(k.slice(5, 7))}`, unit: '週', title: k => `${fmtDate(k)} の週` }
 }
 
 /* ---------- YouTube ---------- */
@@ -244,7 +246,7 @@ function YouTube({ r, days }) {
       <${Stat} label="広告" value=${`${num(ads)}本`} sub="「Google 広告から」の再生（数には入れない）" />
     </div>
     <${Card} title=${`${b.unit}ごとの再生`} sub="広告を除いた本数">
-      <${Columns} height=${200} integer color=${C_YT} data=${b.keys.map(k => ({ x: k, label: b.label(k), value: cnt[k] || 0 }))} tipFmt=${d => html`<b>${b.unit === '週' ? `${fmtDate(d.x)} の週` : b.unit === '月' ? ymText(d.x) : `${d.x}年`}</b><div>${d.value}本</div>`} />
+      <${Columns} height=${200} integer color=${C_YT} data=${b.keys.map(k => ({ x: k, label: b.label(k), value: cnt[k] || 0 }))} tipFmt=${d => html`<b>${b.title(d.x)}</b><div>${d.value}本</div>`} />
     <//>
     <div class="grid g-2">
       <${Card} title="よく見るチャンネル" sub="押すと下の一覧をそのチャンネルだけに">
@@ -261,6 +263,7 @@ function YouTube({ r, days }) {
 }
 
 /* ---------- 検索 ---------- */
+const SKEYS = [{ key: 'youtube', label: 'YouTube', color: C_YS }, { key: 'google', label: 'Google', color: C_GO }]
 function Searches({ r, days }) {
   const [q, setQ] = useState('')
   const [eng, setEng] = useState('all')
@@ -282,7 +285,8 @@ function Searches({ r, days }) {
       <${Stat} label="ちがう言葉" value=${num(new Set(S.map(x => x.query.toLowerCase())).size)} sub="同じ言葉の検索は1つに" />
     </div>
     <${Card} title=${`${b.unit}ごとの検索`} sub="30分以内に続いた同じ言葉（2ページ目・再読み込み）は1回に数える">
-      <${GroupedColumns} height=${200} keys=${[{ key: 'youtube', label: 'YouTube', color: C_YS }, { key: 'google', label: 'Google', color: C_GO }]} rows=${rows} />
+      <${GroupedColumns} height=${200} keys=${SKEYS} rows=${rows}
+        tipFmt=${x => html`<b>${b.title(x.x)}</b>${SKEYS.map(k => html`<div><i style=${{ background: k.color }}></i>${k.label}: ${x.values[k.key]}回</div>`)}`} />
     <//>
     <${Card} title="よく出る言葉" sub="検索した言葉を空白で区切って数えたもの（2回以上）。押すと下の一覧で絞る">
       <div class="tags">${words.length ? words.map(w => html`<button class=${`pill click ${q === w.w ? 'on' : ''}`} onClick=${() => setQ(q === w.w ? '' : w.w)}>${w.w} <small class="muted">${w.c}</small></button>`) : html`<span class="muted small">まだ少ないので出せません</span>`}</div>
@@ -306,7 +310,9 @@ function Sites({ r, days, over }) {
   const dayCount = {}; for (const d of D) dayCount[b.of(d.day)] = (dayCount[b.of(d.day)] || new Set()).add(d.day)
   const used = catKeys.filter(c => Object.values(rowsM).some(x => x[c]))
   const keys = used.map(c => ({ key: c, label: catInfo(c).label, color: catInfo(c).color }))
-  const rows = b.keys.filter(k => rowsM[k]).map(k => { const n = dayCount[k]?.size || 1; return { label: b.label(k), k, values: Object.fromEntries(used.map(c => [c, (rowsM[k][c] || 0) / n])) } })
+  // Chrome の履歴が始まった日（週）から。そのあとの閲覧のない日は 0 として並べる。週は記録のある日の1日あたり
+  const firstK = b.of(D[0].day)
+  const rows = b.keys.filter(k => k >= firstK).map(k => { const n = dayCount[k]?.size || 1, m = rowsM[k] || {}; return { label: b.label(k), k, values: Object.fromEntries(used.map(c => [c, (m[c] || 0) / n])) } })
   const hosts = {}
   for (const d of D) { const x = (hosts[d.host] ||= { host: d.host, v: 0, days: 0, last: '' }); x.v += d.visits; x.days++; if (d.day > x.last) x.last = d.day }
   const tot = D.reduce((t, d) => t + d.visits, 0), nDays = new Set(D.map(d => d.day)).size
@@ -331,8 +337,8 @@ function Sites({ r, days, over }) {
       <${Stat} label="いちばん多いサイト" value=${top[0]?.host || '—'} sub=${top[0] ? `${Math.round(top[0].v / tot * 100)}%・1日 ${round(top[0].v / nDays, 0)}回` : ''} />
       <${Stat} label="いちばん多い分類" value=${(() => { const t = Object.entries(catTot).sort((a, b) => b[1] - a[1])[0]; return t ? catInfo(t[0]).label : '—' })()} sub="下の表で分類を直せます" />
     </div>
-    <${Card} title=${`分類ごとの閲覧（${b.unit}ごと・1日あたり）`}>
-      <${StackedColumns} height=${220} keys=${keys} rows=${rows} yFmt=${v => num(v)} tipTitle=${x => `${x.label}（1日あたり）`} />
+    <${Card} title=${b.unit === '日' ? '分類ごとの閲覧（日ごと）' : '分類ごとの閲覧（週ごと・1日あたり）'}>
+      <${StackedColumns} height=${220} keys=${keys} rows=${rows} yFmt=${v => num(v)} tipTitle=${x => (b.unit === '日' ? b.title(x.k) : `${b.title(x.k)}（1日あたり）`)} />
     <//>
     <div class="grid g-2">
       <${Card} title="よく行くサイト" sub="分類はドメインから自動で決めたもの。選び直すとそのサイトだけ変わる">
