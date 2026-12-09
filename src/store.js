@@ -149,6 +149,9 @@ HAS_UPDATED.add('ld_insurance_policies')
 TABLES.push('ld_world_events')
 ORDER.ld_world_events = 'start_date'
 HAS_UPDATED.add('ld_world_events')
+// 人が確定するつなぎ（旅 ↔ 明細、日記の遠出 → 旅 など）。確定と「違う」だけを残す（docs/redesign-2026-12.md 4-2）
+TABLES.push('ld_links')
+ORDER.ld_links = 'created_at'
 
 // キャリア（ワークシートの答え・質問票の回答・キャリア資産・行動計画・変えたいこと・セカンドキャリアの案）。kind で種類を分け、中身は data に
 TABLES.push('ld_career_items')
@@ -367,7 +370,7 @@ export async function start(backend) {
     const d = await backend.loadAll()
     S.profile = { ...emptyProfile(), ...(d.profile || {}) }
     S.hasProfile = !!d.profile
-    for (const t of TABLES) S[t] = d[t]
+    for (const t of TABLES) S[t] = d[t] || []
     S.ready = true
   } catch (e) { console.error(e); S.error = e.message || String(e) }
   emit()
@@ -420,7 +423,7 @@ async function refreshQuiet(be) {
     const f = S.finReady ? await be.loadFin() : null
     if (S.backend !== be || writeVer !== v || outbox.list.length) return
     S.profile = { ...emptyProfile(), ...(d.profile || {}) }
-    for (const t of TABLES) S[t] = d[t]
+    for (const t of TABLES) S[t] = d[t] || []
     if (f) for (const t of FIN_TABLES) S[t] = f[t] || []
     emit()
   } catch (e) { console.warn(e) }

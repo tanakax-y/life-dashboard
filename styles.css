@@ -572,6 +572,12 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .tbl tr.retire td { box-shadow: inset 0 -2px 0 color-mix(in oklab, var(--s2) 60%, transparent); }
 .tbl tr.now td { background: color-mix(in oklab, var(--accent) 6%, var(--surface)); }
 .tbl tr.detail td { background: var(--surface2); }
+/* 旅の費用（旅と場所 → 旅の費用） */
+.tc-tbl td.tc-a { text-align: right; white-space: nowrap; width: 1%; }
+.tc-tbl tr.tc-yes td { background: color-mix(in oklab, var(--good) 8%, var(--surface)); }
+.tc-tbl tr.tc-no td { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--border2); }
+.tc-tbl tr.tc-no td.tc-a { text-decoration: none; }
+.tc-foot { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .tbl.small td, .tbl.small th { padding: 4px 8px; font-size: 12px; }
 .cf-items { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; white-space: normal; }
 .it-in { color: var(--good-ink); } .it-out, .it-edu, .it-ev { color: var(--text2); }
