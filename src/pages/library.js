@@ -28,6 +28,7 @@ export function Books({ s }) {
   const [q, setQ] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const [sel, setSel] = useState(() => new Set())
+  const [picking, setPicking] = useState(false) // 「まとめて変える」：本を押すと選ぶ
   const [importing, setImporting] = useState(false)
   const sorter = BOOK_SORTS.find(x => x[0] === sortKey) || BOOK_SORTS[0]
   // 状態（読書中・読みたい…）で絞った本。形態・ジャンル・購入元の数はこの中で数える
@@ -41,9 +42,9 @@ export function Books({ s }) {
   const fmtN = countBy(b => b.data?.format), catN = countBy(b => b.category), storeN = countBy(b => b.data?.store)
   const allCats = [...new Set([...GENRES, ...books.map(b => b.category).filter(Boolean)])]
   const uncategorized = books.filter(b => !b.category)
-  // 絞り込みが変わったら、表示数と選択を戻す
+  // 絞り込みが変わったら、表示数を戻す。選択は「まとめて変える」の間は残す（検索を変えながら選び足せるように）
   const [from, setFrom] = useState(0) // 区切りへ飛んだときの、表示を始める位置
-  useEffect(() => { setLimit(PAGE); setFrom(0); setSel(new Set()) }, [st, fmt, cat, store, q, sortKey, desc, view])
+  useEffect(() => { setLimit(PAGE); setFrom(0); if (!picking) setSel(new Set()) }, [st, fmt, cat, store, q, sortKey, desc, view])
   const shown = list.slice(from, from + limit)
   // 区切り：買った日なら年ごと、タイトルなら あ行・A… ごと
   const groupOf = sortKey === 'auto' ? (st === 'done' ? BOOK_GROUPS.done : null) : BOOK_GROUPS[sortKey]
@@ -58,6 +59,9 @@ export function Books({ s }) {
   const headLabel = x => html`<b>${x.label}</b><small class="muted">${x.n}冊</small>`
   const gridHead = x => html`<div class="bk-head" id=${'bk-sec-' + x.start} key=${'h' + x.start}>${headLabel(x)}</div>`
   const toggle = id => setSel(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const open = b => (picking ? toggle(b.id) : setEdit(b))
+  const stopPicking = () => { setPicking(false); setSel(new Set()) }
+  const chk = b => picking && html`<span class=${cls('bk-chk', sel.has(b.id) && 'on')}>✓</span>`
   const autoGenre = async () => {
     const groups = new Map()
     for (const b of uncategorized) { const g = guessGenre(b.title, b.data?.cc, b.data?.kind); if (g) groups.set(g, [...(groups.get(g) || []), b.id]) }
@@ -113,14 +117,15 @@ export function Books({ s }) {
         ${sortKey !== 'auto' && html`<button class="btn small ghost" onClick=${() => setDesc(!desc)} title="昇順・降順を切りかえ">${desc ? '↓ 降順' : '↑ 昇順'}</button>`}
       </label>
       <span style="flex:1"></span>
+      <button class=${cls('btn small', picking ? '' : 'ghost')} onClick=${() => (picking ? stopPicking() : setPicking(true))} title="本を選んで、ジャンル・状態をまとめて変えます">☑ まとめて変える</button>
       <${Tabs} small tabs=${[['card', '▦ カード'], ['shelf', '▥ 本棚'], ['list', '☰ 一覧']]} value=${view} onChange=${setView} />
     </div>
     ${sections.length > 1 && html`<div class="bk-index">${sections.map(x => html`<button class=${cls('bk-ix', x.start >= from && x.start < from + limit && 'on')} onClick=${() => jump(x)} title=${`${x.label}へ`}>${x.label}<small>${x.n}</small></button>`)}</div>`}
     ${from > 0 && html`<div class="bk-more"><span class="muted small">${list.length}冊のうち ${from + 1}冊目から表示</span><button class="btn ghost" onClick=${() => { setLimit(limit + from); setFrom(0) }}>前の本も表示</button></div>`}
-    ${view === 'list' && sel.size > 0 && html`<${BulkBar} ids=${[...sel]} cats=${allCats} onDone=${() => setSel(new Set())} />`}
+    ${(picking || sel.size > 0) && html`<${BulkBar} ids=${[...sel]} cats=${allCats} shown=${shown} list=${list} books=${books} setSel=${setSel} onDone=${() => setSel(new Set())} onClose=${stopPicking} />`}
     ${!list.length ? html`<${Empty} icon="📚" text=${q || fmt !== 'all' || cat !== 'all' || store !== 'all' ? '条件に合う本はありません' : st === 'doing' ? '読書中の本はありません' : '本を追加しましょう。タイトルで検索すると、著者や表紙を自動で入れられます。'} />`
-    : view === 'shelf' ? html`<div class="bk-shelf">${withHeads(b => html`<div class="bk-sh" onClick=${() => setEdit(b)} title=${`${b.title}${b.subtitle ? '／' + b.subtitle : ''}`}>
-        <div class="cover"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /><${FmtBadge} b=${b} /></div>
+    : view === 'shelf' ? html`<div class="bk-shelf">${withHeads(b => html`<div class=${cls('bk-sh', picking && sel.has(b.id) && 'picked')} onClick=${() => open(b)} title=${`${b.title}${b.subtitle ? '／' + b.subtitle : ''}`}>
+        <div class="cover"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /><${FmtBadge} b=${b} />${chk(b)}</div>
         <b>${b.title}</b><small class="muted">${b.subtitle}</small>
         ${b.status === 'done' && b.rating ? html`<small class="bk-stars">${'★'.repeat(b.rating)}</small>` : ''}
       </div>`, gridHead)}</div>`
@@ -128,7 +133,7 @@ export function Books({ s }) {
         <thead><tr>
           <th onClick=${e => e.stopPropagation()}><input type="checkbox" title="表示中の本をすべて選ぶ" checked=${shown.length > 0 && shown.every(b => sel.has(b.id))} onChange=${e => setSel(e.target.checked ? new Set([...sel, ...shown.map(b => b.id)]) : new Set())} /></th>
           <th></th><th>タイトル</th><th>著者</th><th>ジャンル</th><th>形態</th><th>状態</th><th>評価</th><th>買った日</th><th>読了日</th><th></th></tr></thead>
-        <tbody>${withHeads(b => html`<tr class=${cls(sel.has(b.id) && 'on')} onClick=${() => setEdit(b)}>
+        <tbody>${withHeads(b => html`<tr class=${cls(sel.has(b.id) && 'on')} onClick=${() => open(b)}>
           <td onClick=${e => e.stopPropagation()}><input type="checkbox" checked=${sel.has(b.id)} onChange=${() => toggle(b.id)} /></td>
           <td><div class="cover xs"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /></div></td>
           <td class="bk-t"><b>${b.title}</b></td><td class="muted bk-au">${b.subtitle}</td><td class="muted">${b.category}</td>
@@ -139,11 +144,10 @@ export function Books({ s }) {
           <td class="muted nowrap">${b.done_at ? fmtDate(b.done_at) : ''}</td>
           <td class="nowrap" onClick=${e => e.stopPropagation()}>${actions(b)} ${amz(b)}</td>
         </tr>`, x => html`<tr class="bk-head-row" id=${'bk-sec-' + x.start} key=${'h' + x.start}><td colspan="11">${headLabel(x)}</td></tr>`)}</tbody></table>
-        ${list.length > shown.length && sel.size > 0 && html`<p class="small bk-selall"><button class="link" onClick=${() => setSel(new Set(list.map(b => b.id)))}>条件に合う ${list.length}冊をすべて選ぶ</button></p>`}
       </div>`
     : html`
-    <div class="books">${withHeads(b => html`<div class="card book" onClick=${() => setEdit(b)}>
-      <div class="cover"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /><${FmtBadge} b=${b} /></div>
+    <div class="books">${withHeads(b => html`<div class=${cls('card book', picking && sel.has(b.id) && 'picked')} onClick=${() => open(b)}>
+      <div class="cover"><${Cover} srcs=${bookCovers(b)} title=${b.title} key=${bookCovers(b).join()} /><${FmtBadge} b=${b} />${chk(b)}</div>
       <div class="bk-b">
         <b>${b.title}</b><small class="muted">${[b.subtitle, b.category, b.data?.bought_at && `${b.data.store || ''}で${fmtDate(b.data.bought_at)}に購入`].filter(Boolean).join('・')}</small>
         ${b.status === 'done' && html`<div class="bk-r"><${Stars} value=${b.rating} onChange=${r => api.update('ld_list_items', b.id, { rating: r })} /><small class="muted">${b.done_at ? fmtDate(b.done_at) : ''}</small></div>`}
@@ -170,23 +174,42 @@ function FmtBadge({ b }) {
   return f ? html`<span class=${cls('bk-fmt', f)}>${FMT_L[f] || f}</span>` : null
 }
 
-// 一覧で選んだ本に、まとめてジャンル・状態を付ける
-function BulkBar({ ids, cats, onDone }) {
+// 選んだ本に、まとめてジャンル・状態を付ける（ジャンルの移動・付け直しもこれで）
+function BulkBar({ ids, cats, shown, list, books, setSel, onDone, onClose }) {
   const [g, setG] = useState('')
   const [busy, setBusy] = useState(false)
+  const n = ids.length, none = busy || !n
   const run = async (patch, msg) => { setBusy(true); try { await api.updateMany('ld_list_items', ids, patch); toast(msg) } finally { setBusy(false); onDone() } }
+  // 読了にするとき、もう読了日のある本はその日のまま、ない本は今日にする
+  const setStatus = async v => {
+    setBusy(true)
+    try {
+      if (v === 'done') {
+        const s = new Set(ids), had = books.filter(b => s.has(b.id) && b.done_at).map(b => b.id), hs = new Set(had)
+        if (had.length) await api.updateMany('ld_list_items', had, { status: 'done' })
+        const rest = ids.filter(id => !hs.has(id))
+        if (rest.length) await api.updateMany('ld_list_items', rest, { status: 'done', done_at: todayKey() })
+      } else await api.updateMany('ld_list_items', ids, { status: v, done_at: null })
+      toast(`${n}冊を「${STATUS_L[v]}」にしました`)
+    } finally { setBusy(false); onDone() }
+  }
+  const allShown = shown.length > 0 && shown.every(b => ids.includes(b.id))
   return html`<div class="card bk-bulk">
-    <b>${ids.length}冊を選択中</b>
-    <input list="bk-bulk-genres" placeholder="ジャンル（例：歴史）" value=${g} onInput=${e => setG(e.target.value)} />
+    <b>${n ? `${n}冊を選択中` : '本を押して選んでください'}</b>
+    <button class="link small" onClick=${() => setSel(p => (allShown ? new Set([...p].filter(id => !shown.some(b => b.id === id))) : new Set([...p, ...shown.map(b => b.id)])))}>${allShown ? '表示中の選択を外す' : `表示中の ${shown.length}冊を選ぶ`}</button>
+    ${list.length > shown.length && html`<button class="link small" onClick=${() => setSel(new Set(list.map(b => b.id)))}>条件に合う ${list.length}冊をすべて選ぶ</button>`}
+    <span class="bk-bulk-sep"></span>
+    <input list="bk-bulk-genres" placeholder="ジャンル（選ぶか入力）" value=${g} onInput=${e => setG(e.target.value)} />
     <datalist id="bk-bulk-genres">${cats.map(c => html`<option value=${c} />`)}</datalist>
-    <button class="btn small" disabled=${busy || !g.trim()} onClick=${() => run({ category: g.trim() }, `${ids.length}冊を「${g.trim()}」にしました`)}>ジャンルを付ける</button>
-    <button class="btn small ghost" disabled=${busy} onClick=${() => run({ category: '' }, `${ids.length}冊を未分類に戻しました`)}>未分類に戻す</button>
-    <select disabled=${busy} onChange=${e => { const v = e.target.value; e.target.value = ''; if (v) run({ status: v, done_at: v === 'done' ? todayKey() : null }, `${ids.length}冊を「${STATUS_L[v]}」にしました`) }}>
+    <button class="btn small" disabled=${none || !g.trim()} onClick=${() => run({ category: g.trim() }, `${n}冊を「${g.trim()}」に移しました`)}>このジャンルへ移す</button>
+    <button class="btn small ghost" disabled=${none} onClick=${() => run({ category: '' }, `${n}冊を未分類に戻しました`)}>未分類に戻す</button>
+    <select disabled=${none} onChange=${e => { const v = e.target.value; e.target.value = ''; if (v) setStatus(v) }}>
       <option value="">状態を変える…</option>${Object.entries(STATUS_L).map(([k, l]) => html`<option value=${k}>${l}</option>`)}
     </select>
     <span style="flex:1"></span>
-    <button class="btn small danger ghost" disabled=${busy} onClick=${async () => { if (!confirm(`${ids.length}冊を本棚から外します（元に戻せません）。`)) return; setBusy(true); try { await api.removeMany('ld_list_items', ids); toast(`${ids.length}冊を外しました`) } finally { setBusy(false); onDone() } }}>本棚から外す</button>
-    <button class="link small" onClick=${onDone}>選択をやめる</button>
+    <button class="btn small danger ghost" disabled=${none} onClick=${async () => { if (!confirm(`${n}冊を本棚から外します（元に戻せません）。`)) return; setBusy(true); try { await api.removeMany('ld_list_items', ids); toast(`${n}冊を外しました`) } finally { setBusy(false); onDone() } }}>本棚から外す</button>
+    ${n > 0 && html`<button class="link small" onClick=${onDone}>選択を解除</button>`}
+    <button class="btn small ghost" onClick=${onClose}>終わる</button>
   </div>`
 }
 
