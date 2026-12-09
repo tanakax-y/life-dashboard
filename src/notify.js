@@ -65,11 +65,15 @@ export function markSeen(uid, pages) {
   for (const p of pages) if (p) v[p] = now
   writeJ(k, v); ping()
 }
-// 閉じたお知らせ：更新漏れは3日後にまた出す。もうすぐ は、その予定のあいだは出さない
-const SNOOZE_DAYS = 3
+// 閉じたお知らせ：更新漏れは1日後にまた出す。もうすぐ は、その予定のあいだは出さない
+const SNOOZE_DAYS = 1
 function dismissedOf(uid) {
   const v = readJ(keyOf(uid, 'dismissed'), {}), now = Date.now(), out = {}
-  for (const [k, until] of Object.entries(v)) if (until > now) out[k] = until
+  for (let [k, until] of Object.entries(v)) {
+    // 前は更新漏れを3日後にまた出していた。そのときに閉じたものも、閉じてから1日で出るように直す
+    if (k.startsWith('stale:') && until > now + SNOOZE_DAYS * 864e5) until -= (3 - SNOOZE_DAYS) * 864e5
+    if (until > now) out[k] = until
+  }
   return out
 }
 export function dismiss(uid, n) {
