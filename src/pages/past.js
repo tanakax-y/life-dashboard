@@ -1,4 +1,4 @@
-// 振り返り・棚卸：振り返り年表・旅の記録・人生曲線（職歴とスキルの棚卸は「キャリア」へ移した）
+// 年表の部品：振り返り（過去の出来事の一覧）と人生曲線。ボードは pages/timeline.js（旅は pages/places.js、職歴とスキルは「キャリア」）
 import { html, useState, useEffect, useMemo, ageAt, keyToDate, todayKey, fmtDate, fmtYM, ymDiff, round, groupBy, avg, cls, dayKey } from '../lib.js'
 import { useStore, api, useLifelog } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, InlineText, useLocal, go, Stars } from '../ui.js'
@@ -11,32 +11,7 @@ import { careerMilestones } from '../career.js'
 import { EventModal } from './common.js'
 import { Travel, TripModal, tripPeriod } from './travel.js'
 
-export function Past({ sub }) {
-  const s = useStore()
-  const [tab, setTab] = useLocal('past.tab', 'timeline')
-  const [edit, setEdit] = useState(null)
-  const [trip, setTrip] = useState(null)
-  // キャリア棚卸とスキルは「キャリア」のボードへ移した（古いリンクは移し先へ、前回開いていたタブは振り返り年表に）
-  const moved = sub === 'career' || sub === 'skills'
-  useEffect(() => { if (moved) go('career', sub === 'career' ? 'history' : 'skills') }, [sub])
-  if (moved) return null
-  const t = sub || (tab === 'career' || tab === 'skills' ? 'timeline' : tab)
-  return html`<div class="page">
-    <${PageHead} title="振り返り・棚卸" sub="これまでの人生とキャリアと旅を並べて、点と点をつなぐ"
-      right=${t === 'travel'
-        ? html`<button class="btn" onClick=${() => setTrip({ status: 'done' })}><${Icon} name="plus" size="16" /> 旅を追加</button>`
-        : html`<button class="btn" onClick=${() => setEdit({ date: `${new Date().getFullYear() - 1}-01-01` })}><${Icon} name="plus" size="16" /> 過去の出来事</button>`} />
-    <div class="toolbar"><${Tabs} tabs=${[['timeline', '振り返り年表'], ['travel', '旅の記録'], ['curve', '人生曲線']]} value=${t} onChange=${k => { setTab(k); if (sub) go('past') }} />
-      <button class="link" onClick=${() => go('career', 'history')}>職歴・スキルの棚卸は「キャリア」へ →</button></div>
-    ${t === 'timeline' && html`<${History} s=${s} onEdit=${setEdit} onTrip=${setTrip} />`}
-    ${t === 'travel' && html`<${Travel} s=${s} onTrip=${setTrip} />`}
-    ${t === 'curve' && html`<${Curve} s=${s} onEdit=${setEdit} />`}
-    ${edit && html`<${EventModal} value=${edit} onClose=${() => setEdit(null)} />`}
-    ${trip && html`<${TripModal} value=${trip} onClose=${() => setTrip(null)} />`}
-  </div>`
-}
-
-function History({ s, onEdit, onTrip }) {
+export function History({ s, onEdit, onTrip }) {
   useLifelog()
   const sum = useLogSummary(s)
   const [cat, setCat] = useLocal('past.cat', 'all')
@@ -87,7 +62,7 @@ function History({ s, onEdit, onTrip }) {
     </div>`}`
 }
 
-function Curve({ s, onEdit }) {
+export function Curve({ s, onEdit }) {
   const b = s.profile.birthday
   const pts = s.ld_events.filter(e => e.score != null && e.date < todayKey()).sort((a, c) => (a.date > c.date ? 1 : -1))
   if (!b) return html`<${Empty} text="誕生日を設定すると、年齢を横軸に人生曲線を描きます。" action=${html`<button class="btn soft" onClick=${() => go('settings')}>設定へ</button>`} />`

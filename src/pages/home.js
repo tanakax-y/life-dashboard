@@ -94,12 +94,12 @@ function QuoteCard({ s }) {
 
 function PrincipleCard({ s }) {
   const ps = s.ld_quotes.filter(q => q.kind === 'principle')
-  if (!ps.length) return html`<${Card} title="今日の心得"><${Empty} icon="🧭" text="自分の心得（大切にしているルール・教訓）を書き留めておくと、ここに毎日ひとつ表示されます。" action=${html`<button class="btn soft" onClick=${() => go('library', 'principle')}>心得を書く</button>`} /><//>`
+  if (!ps.length) return html`<${Card} title="今日の心得"><${Empty} icon="🧭" text="自分の心得（大切にしているルール・教訓）を書き留めておくと、ここに毎日ひとつ表示されます。" action=${html`<button class="btn soft" onClick=${() => go('words', 'principle')}>心得を書く</button>`} /><//>`
   const pinned = ps.filter(x => x.pinned)
   const pool = pinned.length ? [...pinned, ...ps] : ps
   const d = Math.floor(Date.now() / 864e5)
   const x = pool[d % pool.length]
-  return html`<${Card} class="principle-card" title="今日の心得" right=${html`<button class="link" onClick=${() => go('library', 'principle')}>すべて（${ps.length}）</button>`}>
+  return html`<${Card} class="principle-card" title="今日の心得" right=${html`<button class="link" onClick=${() => go('words', 'principle')}>すべて（${ps.length}）</button>`}>
     <div class="principle"><span class="p-mark">“</span><p>${x.text}</p>${x.note && html`<small class="muted">${x.note}</small>`}${x.category && html`<div class="p-cat"><${Pill}>${x.category}<//></div>`}</div>
   <//>`
 }
@@ -227,7 +227,7 @@ function DreamCard({ s }) {
   return html`<${Card} title="やりたいこと・読書">
     <div class="kv2">
       <div onClick=${() => go('vision', 'bucket')} class="click"><span>やりたいこと</span><b>${bd}<small> / ${b.length}</small></b><${Meter} value=${bd} max=${Math.max(1, b.length)} thin /></div>
-      <div onClick=${() => go('library')} class="click"><span>今年の読了</span><b>${read}<small> / ${goal}冊</small></b><${Meter} value=${read} max=${goal} thin /></div>
+      <div onClick=${() => go('learn', 'books')} class="click"><span>今年の読了</span><b>${read}<small> / ${goal}冊</small></b><${Meter} value=${read} max=${goal} thin /></div>
     </div>
     ${reading.length > 0 && html`<p class="small"><span class="muted">読書中：</span>${reading.map(r => r.title).join('、')}</p>`}
     ${next.length > 0 && html`<ul class="mini-list">${next.map(i => html`<li>☐ ${i.title}${i.target_date && html`<small class="muted">　${untilText(i.target_date)}</small>`}</li>`)}</ul>`}

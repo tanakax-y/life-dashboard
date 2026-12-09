@@ -1,4 +1,4 @@
-// 本・心得・名言：読みたい本／読書記録、自分の心得、名言集
+// 本棚（学び → 本棚）と、心得・名言（言葉のボード pages/words.js）の部品
 import { html, useState, useMemo, useEffect, todayKey, fmtDate, cls, groupBy, hours } from '../lib.js'
 import { useStore, api, useLifelog, toast } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, Modal, Stars, useLocal, go, QuickAdd, InlineText } from '../ui.js'
@@ -9,20 +9,7 @@ import { QUOTES, QUOTE_CATS, quoteOfDay } from '../quotes.js'
 import { useSpMaterials } from '../studyplus.js'
 import { isbnDigits, toIsbn13, toIsbn10, spBooks, spOfBook, READING_DAYS, llColumn, bookOfLifelog, cleanTitle } from '../links.js'
 
-export function Library({ sub }) {
-  const s = useStore()
-  const [tab, setTab] = useLocal('lib.tab', 'book')
-  const t = sub || tab
-  return html`<div class="page">
-    <${PageHead} title="本・心得・名言" sub="読んだもの・学んだこと・大切にしている言葉を、自分の書棚に" />
-    <${Tabs} tabs=${[['book', '本'], ['principle', '心得'], ['quote', '名言集']]} value=${t} onChange=${k => { setTab(k); if (sub) go('library') }} />
-    ${t === 'book' && html`<${Books} s=${s} />`}
-    ${t === 'principle' && html`<${Principles} s=${s} />`}
-    ${t === 'quote' && html`<${Quotes} s=${s} />`}
-  </div>`
-}
-
-function Books({ s }) {
+export function Books({ s }) {
   const [st, setSt] = useLocal('lib.bookSt', 'doing')
   const [edit, setEdit] = useState(null)
   const books = s.ld_list_items.filter(i => i.list === 'book')
@@ -501,7 +488,7 @@ function LifelogWords({ s, kind }) {
   <//>`
 }
 
-function Principles({ s }) {
+export function Principles({ s }) {
   const [edit, setEdit] = useState(null)
   const ps = s.ld_quotes.filter(q => q.kind === 'principle')
   const groups = groupBy(ps, p => p.category || 'その他')
@@ -521,7 +508,7 @@ function Principles({ s }) {
       onSave=${row => api.update('ld_quotes', edit.id, row)} onDelete=${() => api.remove('ld_quotes', edit.id)} />`}`
 }
 
-function Quotes({ s }) {
+export function Quotes({ s }) {
   const [view, setView] = useLocal('lib.qview', 'mine')
   const [cat, setCat] = useState('all')
   const [q, setQ] = useState('')

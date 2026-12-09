@@ -262,7 +262,7 @@ function DayModal({ date, ctx, onGo, onClose }) {
         : html`<p class="muted small">${r?.photos ? `写真が${r.photos}枚ありますが、場所の情報はありません` : 'この日の場所の記録はありません'}</p>`}
       ${facts?.length > 0 && html`<dl class="dx-facts">${facts.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>`}
     </div>
-    ${x.trips && html`<div class="dx-x">${x.trips.map(t => html`<p>✈ <a class="link" href="#/past/travel">${tripTitle(t)}</a> <span class="muted small">${tripPeriod(t)}</span></p>`)}</div>`}
+    ${x.trips && html`<div class="dx-x">${x.trips.map(t => html`<p>✈ <a class="link" href="#/travel">${tripTitle(t)}</a> <span class="muted small">${tripPeriod(t)}</span></p>`)}</div>`}
     ${x.events && html`<div class="dx-x">${x.events.map(e => html`<p>★ ${e.title}${e.note ? html` <span class="muted small">${e.note}</span>` : ''}</p>`)}</div>`}
     ${x.lld && html`<${LifelogDay} xs=${x.lld} memo=${x.memo} />`}
     ${x.notes && html`<div class="dx-ll"><h4>LifeLog のメモ</h4>${x.notes.map(n => html`<p><span class="muted small">${new Date(n.created_at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}</span> ${n.content}</p>`)}</div>`}

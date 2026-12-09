@@ -12,8 +12,9 @@ import { ExamModal } from './learn-exam.js'
 import { StudyplusTab } from './learn-studyplus.js'
 import { useStudyplus } from '../studyplus.js'
 import { llColumn } from '../links.js'
+import { Books } from './library.js'
 
-const TABS = [['map', 'ロードマップ'], ['daily', '毎日の記録'], ['studyplus', 'Studyplus'], ['scores', 'スコア・資格'], ['subjects', 'テーマと連携']]
+const TABS = [['map', 'ロードマップ'], ['books', '本棚'], ['daily', '毎日の記録'], ['studyplus', 'Studyplus'], ['scores', 'スコア・資格'], ['subjects', 'テーマと連携']]
 const NOMAP = {}
 
 export function Learn({ sub }) {
@@ -34,6 +35,7 @@ export function Learn({ sub }) {
       right=${html`<button class="btn ghost small" onClick=${() => setImp(true)}>Excel・CSV から取り込む</button><button class="icon-btn" onClick=${reloadLifelog} title="LifeLog から読み直す"><${Icon} name="refresh" /></button>`} />
     <${Tabs} tabs=${TABS} value=${t} onChange=${k => { setTab(k); if (sub) go('learn') }} />
     ${t === 'map' && html`<${Roadmap} ...${ctx} />`}
+    ${t === 'books' && html`<${Books} s=${s} />`}
     ${t === 'daily' && html`<${Daily} ...${ctx} />`}
     ${t === 'studyplus' && html`<${StudyplusTab} ...${ctx} />`}
     ${t === 'scores' && html`<${Scores} ...${ctx} />`}

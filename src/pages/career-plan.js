@@ -115,7 +115,7 @@ function Actions({ s }) {
         <td class="nowrap">${a.data.due ? fmtDate(a.data.due) : ''}</td>
         <td><select class="cell-in" value=${a.data.status} onChange=${e => setData(a, { status: e.target.value })}>${ACTION_STATUS.map(([k, l]) => html`<option value=${k} selected=${a.data.status === k}>${l}</option>`)}</select></td>
         <td class="nowrap">${goalOk(a) ? html`<button class="link" onClick=${() => go('vision', 'goals')}>目標 ✓</button>` : html`<button class="link" onClick=${() => toGoal(a)}>目標に</button>`}
-          ${' '}${evOk(a) ? html`<button class="link" onClick=${() => go('future')}>年表 ✓</button>` : html`<button class="link" disabled=${!a.data.due} title=${a.data.due ? '' : '期限を入れると置けます'} onClick=${() => toEvent(a)}>年表に</button>`}</td>
+          ${' '}${evOk(a) ? html`<button class="link" onClick=${() => go('years')}>年表 ✓</button>` : html`<button class="link" disabled=${!a.data.due} title=${a.data.due ? '' : '期限を入れると置けます'} onClick=${() => toEvent(a)}>年表に</button>`}</td>
       </tr>`)}</tbody></table></div>`}
     ${edit && html`<${FormModal} title=${edit.id ? '行動を編集' : '行動を追加'} wide value=${edit} onClose=${() => setEdit(null)}
       fields=${[
@@ -186,7 +186,7 @@ export function CareerSecond({ s }) {
       <ul class="sc-st">${(sc.data.stages || []).map(x => html`<li><span>${x.from}〜${x.to}歳</span><b>${x.title}</b><small>${man(x.income)}</small></li>`)}</ul>
       ${sc.data.first && html`<p class="small"><b>最初の一歩：</b>${sc.data.first}</p>`}
       <div class="row-end">${!sc.data.main && html`<button class="link" onClick=${e => { e.stopPropagation(); setMain(sc) }}>本命にする</button>`}<span style="flex:1"></span>
-        ${inTimeline(sc) ? html`<button class="link" onClick=${e => { e.stopPropagation(); go('future') }}>年表 ✓</button>` : html`<button class="link" onClick=${e => { e.stopPropagation(); toTimeline(sc) }}>節目を年表に</button>`}</div>
+        ${inTimeline(sc) ? html`<button class="link" onClick=${e => { e.stopPropagation(); go('years') }}>年表 ✓</button>` : html`<button class="link" onClick=${e => { e.stopPropagation(); toTimeline(sc) }}>節目を年表に</button>`}</div>
     </div>`)}</div>
     <${Card} title="本人の収入の見通し（手取り・万円/年）" sub="案ごとの段階の手取り。点線は、お金の画面の前提のまま働いた場合">
       <${LineChart} height=${260} series=${series} xFmt=${v => `${v}歳`} yFmt=${v => Math.round(v).toLocaleString('ja-JP')} refX=${[{ x: s.profile.retire_age || 65, label: 'リタイア（前提）' }]} />

@@ -1,4 +1,4 @@
-// 未来年表：自分と家族の年齢・学年・出来事・お金を1枚に（過去の年も振り返れる）。カウントダウンと人生の残り時間
+// 年表の部品：年表（自分と家族の年齢・学年・出来事・お金を1枚に）・カウントダウン・人生の残り時間。ボードは pages/timeline.js
 import { html, useState, useMemo, useRef, useLayoutEffect, ageAt, keyToDate, todayKey, dayKey, fmtDate, fmtDateW, untilText, daysBetween, wareki, man, ymDiff, cls, birthdayIssue } from '../lib.js'
 import { useStore, api, toast } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, useLocal, go } from '../ui.js'
@@ -11,28 +11,7 @@ import { EventModal, PersonModal, PeopleIssues } from './common.js'
 import { TripModal } from './travel.js'
 import { ColumnsModal, UnlockModal, CellText, secretMem, saveSecret, useSecretTaps } from './futurecols.js'
 
-export function Future({ sub }) {
-  const s = useStore()
-  const [tab, setTab] = useLocal('future.tab', 'table')
-  const t = sub || tab
-  const [edit, setEdit] = useState(null)
-  const [trip, setTrip] = useState(null)
-  const setT = k => { setTab(k); if (sub) go('future') }
-  return html`<div class="page">
-    <${PageHead} title="未来年表" sub="自分と家族がその年に何歳で、何が起きて、いくら必要か。過去を振り返り、いまからの距離を確かめる"
-      right=${html`<button class="btn" onClick=${() => setEdit({ date: `${new Date().getFullYear() + 1}-01-01` })}><${Icon} name="plus" size="16" /> 未来の出来事</button>`} />
-    <${Tabs} tabs=${[['table', '年表'], ['countdown', 'カウントダウン'], ['weeks', '人生の残り時間']]} value=${t} onChange=${setT} />
-    <${PeopleIssues} s=${s} />
-    ${!s.profile.birthday && html`<div class="card setup"><div><b>誕生日が未登録です</b><p class="sub">設定で自分と家族の誕生日を入れると、年齢・学年・節目が自動で並びます。</p></div><button class="btn" onClick=${() => go('settings')}>設定へ</button></div>`}
-    ${t === 'table' && html`<${Timeline} s=${s} onEdit=${setEdit} onTrip=${setTrip} />`}
-    ${t === 'countdown' && html`<${Countdowns} s=${s} onEdit=${setEdit} onTrip=${setTrip} />`}
-    ${t === 'weeks' && html`<${Weeks} s=${s} />`}
-    ${edit && html`<${EventModal} value=${edit} future onClose=${() => setEdit(null)} />`}
-    ${trip && html`<${TripModal} value=${trip} onClose=${() => setTrip(null)} />`}
-  </div>`
-}
-
-function Timeline({ s, onEdit, onTrip }) {
+export function Timeline({ s, onEdit, onTrip }) {
   const [span, setSpan] = useLocal('future.span', 30)
   const [past, setPast] = useLocal('future.past', 10)
   const [showAuto, setShowAuto] = useLocal('future.auto', true)
@@ -154,7 +133,7 @@ function Timeline({ s, onEdit, onTrip }) {
   `
 }
 
-function Countdowns({ s, onEdit, onTrip }) {
+export function Countdowns({ s, onEdit, onTrip }) {
   const [auto, setAuto] = useLocal('future.cdAuto', false)
   const [mode, setMode] = useLocal('future.cdMode', 'next') // next＝これから（あと何日）／since＝あれから（何日たったか）
   const today = todayKey()
@@ -218,7 +197,7 @@ function SinceList({ s, auto, onEdit, onTrip }) {
   </div>`
 }
 
-function Weeks({ s }) {
+export function Weeks({ s }) {
   const p = s.profile
   const life = p.life_expectancy || 90
   const age = ageAt(p.birthday)

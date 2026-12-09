@@ -5,12 +5,12 @@ import { reloadStudyplus } from './studyplus.js'
 import { Toast } from './ui.js'
 import { Icon } from './icons.js'
 import { Home } from './pages/home.js'
-import { Future } from './pages/future.js'
-import { Past } from './pages/past.js'
+import { Years } from './pages/timeline.js'
+import { Places } from './pages/places.js'
 import { Diary } from './pages/diary.js'
 import { World } from './pages/world.js'
 import { Vision } from './pages/vision.js'
-import { Library } from './pages/library.js'
+import { Words } from './pages/words.js'
 import { Money } from './pages/money.js'
 import { Risk } from './pages/risk.js'
 import { LogPage } from './pages/log.js'
@@ -22,28 +22,39 @@ import { Network } from './pages/network.js'
 import { Settings } from './pages/settings.js'
 import { useNotices, Bell, NoticePanel, pageMarks } from './notify.js'
 
+// メニュー（docs/redesign-2026-12.md 3章）。振り返りと未来年表は「年表」に、旅は「旅と場所」に、本は「学び → 本棚」に、心得・名言は「言葉」に分けた
 export const PAGES = [
   { id: 'home', label: 'ホーム', icon: 'home', C: Home, group: 'いま' },
-  { id: 'future', label: '未来年表', icon: 'future', C: Future, group: '時間' },
-  { id: 'past', label: '振り返り・棚卸', icon: 'past', C: Past, group: '時間' },
-  { id: 'diary', label: '日記', icon: 'diary', C: Diary, group: '時間' },
-  { id: 'world', label: '世の中の予定', icon: 'globe', C: World, group: '時間' },
-  { id: 'vision', label: '夢・目標', icon: 'star', C: Vision, group: '自分' },
-  { id: 'library', label: '本・心得・名言', icon: 'book', C: Library, group: '自分' },
-  { id: 'learn', label: '学び', icon: 'cap', C: Learn, group: '自分' },
-  { id: 'career', label: 'キャリア', icon: 'briefcase', C: Career, group: '自分' },
-  { id: 'network', label: '人脈', icon: 'network', C: Network, group: '自分' },
-  { id: 'money', label: 'お金・CF', icon: 'money', C: Money, group: 'ツイン' },
-  { id: 'risk', label: 'リスク・DD', icon: 'shield', C: Risk, group: 'ツイン' },
-  { id: 'log', label: 'ログ分析', icon: 'pulse', C: LogPage, group: 'ツイン' },
-  { id: 'health', label: '健康', icon: 'heart', C: Health, group: 'ツイン' },
-  { id: 'digital', label: 'デジタル', icon: 'screen', C: Digital, group: 'ツイン' },
+  { id: 'diary', label: '日記', icon: 'diary', C: Diary, group: '記録' },
+  { id: 'travel', label: '旅と場所', icon: 'flag', C: Places, group: '記録' },
+  { id: 'years', label: '年表', icon: 'future', C: Years, group: '時の流れ' },
+  { id: 'world', label: '世の中の予定', icon: 'globe', C: World, group: '時の流れ' },
+  { id: 'log', label: '時間と習慣', icon: 'clock', C: LogPage, group: '暮らし' },
+  { id: 'health', label: '健康', icon: 'heart', C: Health, group: '暮らし' },
+  { id: 'digital', label: 'デジタル', icon: 'screen', C: Digital, group: '暮らし' },
+  { id: 'learn', label: '学び・本棚', icon: 'cap', C: Learn, group: '成長' },
+  { id: 'career', label: 'キャリア', icon: 'briefcase', C: Career, group: '成長' },
+  { id: 'network', label: '人脈', icon: 'network', C: Network, group: '成長' },
+  { id: 'vision', label: '夢・目標', icon: 'star', C: Vision, group: '指針' },
+  { id: 'words', label: '言葉', icon: 'quote', C: Words, group: '指針' },
+  { id: 'money', label: 'お金・CF', icon: 'money', C: Money, group: 'お金と備え' },
+  { id: 'risk', label: 'リスク・保険', icon: 'shield', C: Risk, group: 'お金と備え' },
   { id: 'settings', label: '設定', icon: 'gear', C: Settings, group: '' },
 ]
-const MOBILE = ['home', 'future', 'money', 'log']
+const MOBILE = ['home', 'diary', 'health', 'money']
+// 前の構成のリンク（ブックマーク・お知らせ・ほかのボードのボタン）を新しい場所へ
+const MOVED = {
+  future: sub => ['years', { table: 'table', countdown: 'countdown', weeks: 'weeks' }[sub] || ''],
+  past: sub => sub === 'travel' ? ['travel', ''] : sub === 'career' ? ['career', 'history'] : sub === 'skills' ? ['career', 'skills'] : ['years', sub === 'curve' ? 'curve' : 'history'],
+  library: sub => sub === 'principle' || sub === 'quote' ? ['words', sub] : ['learn', 'books'],
+}
 
 function useRoute() {
-  const parse = () => { const [, p = 'home', sub = ''] = (location.hash || '').split('/'); return { page: PAGES.some(x => x.id === p) ? p : 'home', sub } }
+  const parse = () => {
+    let [, p = 'home', sub = ''] = (location.hash || '').split('/')
+    if (MOVED[p]) { [p, sub] = MOVED[p](sub); history.replaceState(null, '', `#/${p}${sub ? '/' + sub : ''}`) }
+    return { page: PAGES.some(x => x.id === p) ? p : 'home', sub }
+  }
   const [r, setR] = useState(parse)
   useEffect(() => { const f = () => { setR(parse()); window.scrollTo(0, 0) }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   return r

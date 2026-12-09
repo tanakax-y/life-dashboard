@@ -14,12 +14,12 @@ import { SOURCE, staleNotice, lastDayOf } from './sources.js'
 
 // どのテーブルが、どのボードのデータか（「更新あり」の印をつける先）
 const TABLE_PAGE = {
-  ld_events: 'future', ld_trips: 'past', ld_career: 'career', ld_skills: 'career', ld_career_items: 'career',
-  ld_list_items: 'vision', ld_goals: 'vision', ld_wheel: 'vision', ld_quotes: 'library',
+  ld_events: 'years', ld_trips: 'travel', ld_career: 'career', ld_skills: 'career', ld_career_items: 'career',
+  ld_list_items: 'vision', ld_goals: 'vision', ld_wheel: 'vision', ld_quotes: 'words',
   ld_risks: 'risk', ld_insurance_policies: 'risk', ld_world_events: 'world',
   ld_accounts: 'money', ld_balances: 'money', ld_cf_plans: 'money', ld_fin_transactions: 'money', ld_asset_months: 'money',
   ld_learn_subjects: 'learn', ld_learn_entries: 'learn', ld_learn_memos: 'learn',
-  ld_screen_time_weeks: 'log', ld_mobile_data_months: 'log',
+  ld_screen_time_weeks: 'digital', ld_mobile_data_months: 'digital',
   ld_contacts: 'network', ld_contact_touches: 'network',
 }
 // 世の中の予定は毎朝すべての行の updated_at が新しくなるので、新しく増えた行（created_at）だけを数える
@@ -226,13 +226,13 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
   /* もうすぐ */
   const soon = (k, n) => k && k >= today && inDays(k) <= n
   const evs = [...s.ld_events, ...autoMilestones(s.profile, s.ld_people), ...tripEvents(s.ld_trips).filter(e => e.trip.status === 'plan')]
-  for (const e of evs) if (soon(e.date, 7)) add({ kind: 'info', rule: 'events', page: 'future', key: `info:event:${e.id}:${e.date}`, title: `${leftText(inDays(e.date))}：${e.title}`, at: e.date, days: inDays(e.date), go: ['future', 'countdown'] })
+  for (const e of evs) if (soon(e.date, 7)) add({ kind: 'info', rule: 'events', page: 'years', key: `info:event:${e.id}:${e.date}`, title: `${leftText(inDays(e.date))}：${e.title}`, at: e.date, days: inDays(e.date), go: ['future', 'countdown'] })
   for (const p of [{ id: 'me', name: 'あなた', birthday: s.profile.birthday }, ...s.ld_people]) {
     if (!p.birthday) continue
     const y = Number(today.slice(0, 4)), b = p.birthday.slice(5)
     const next = `${y}-${b}` >= today ? `${y}-${b}` : `${y + 1}-${b}`
     const age = Number(next.slice(0, 4)) - Number(p.birthday.slice(0, 4))
-    if (age > 0 && soon(next, 7)) add({ kind: 'info', rule: 'birthdays', page: 'future', key: `info:bday:${p.id}:${next}`, title: `${leftText(inDays(next))}：${p.name}の誕生日（${age}歳）`, at: next, days: inDays(next), go: ['future'] })
+    if (age > 0 && soon(next, 7)) add({ kind: 'info', rule: 'birthdays', page: 'years', key: `info:bday:${p.id}:${next}`, title: `${leftText(inDays(next))}：${p.name}の誕生日（${age}歳）`, at: next, days: inDays(next), go: ['future'] })
   }
   for (const e of s.ld_learn_entries) {
     const k = e.day || null
