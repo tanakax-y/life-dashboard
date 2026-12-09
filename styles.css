@@ -1422,3 +1422,16 @@ select.vw-mv-sel { width: auto; padding: 2px 4px; font-size: 11.5px; border-radi
 button.pill.click { border: 0; cursor: pointer; font: inherit; font-size: 12px; }
 button.pill.click.on { background: var(--s1); color: #fff; }
 .tbl.loan-cmp tr.orig td { border-top: 2px solid var(--border2); color: var(--text2); }
+
+/* 設定 → 更新履歴 */
+.cl section + section { margin-top: 10px; }
+.cl-d { font-size: 12px; color: var(--muted); font-weight: 700; margin: 0 0 4px; }
+.cl ul { list-style: none; margin: 0; padding: 0; }
+.cl li { border-radius: 8px; }
+.cl li:hover { background: var(--hover); }
+.cl-i { display: flex; gap: 10px; width: 100%; text-align: left; padding: 5px 8px; font-size: 13px; line-height: 1.55; align-items: baseline; }
+.cl-i time { flex: none; width: 38px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cl-i span { min-width: 0; }
+.cl li.new .cl-i time { color: var(--accent-ink); font-weight: 700; }
+.cl li.new .cl-i time::before { content: '● '; font-size: 8px; vertical-align: middle; }
+.cl-b { margin: 0 8px 6px 56px; font-size: 12.5px; color: var(--text2); white-space: pre-wrap; line-height: 1.6; }

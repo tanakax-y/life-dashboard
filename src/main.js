@@ -20,7 +20,7 @@ import { Learn } from './pages/learn.js'
 import { Career } from './pages/career.js'
 import { Network } from './pages/network.js'
 import { Settings } from './pages/settings.js'
-import { useNotices, Bell, NoticePanel, pageMarks } from './notify.js'
+import { useNotices, Bell, NoticePanel, pageMarks, setPageLabels } from './notify.js'
 
 // メニュー（docs/redesign-2026-12.md 3章）。振り返りと未来年表は「年表」に、旅は「旅と場所」に、本は「学び → 本棚」に、心得・名言は「言葉」に分けた
 export const PAGES = [
@@ -41,6 +41,7 @@ export const PAGES = [
   { id: 'risk', label: 'リスク・保険', icon: 'shield', C: Risk, group: 'お金と備え' },
   { id: 'settings', label: '設定', icon: 'gear', C: Settings, group: '' },
 ]
+setPageLabels(PAGES)
 const MOBILE = ['home', 'diary', 'health', 'money']
 // 前の構成のリンク（ブックマーク・お知らせ・ほかのボードのボタン）を新しい場所へ
 const MOVED = {

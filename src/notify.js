@@ -44,7 +44,12 @@ export const RULES = [
 ]
 export const KINDS = { stale: { label: '更新漏れ', icon: '!' }, new: { label: '更新あり', icon: '●' }, info: { label: 'もうすぐ', icon: '◷' } }
 
-const PAGE_LABEL = { future: '未来年表', past: '振り返り・棚卸', world: '世の中の予定', vision: '夢・目標', library: '本・心得・名言', learn: '学び', career: 'キャリア', money: 'お金・CF', risk: 'リスク・DD', log: 'ログ分析', health: '健康', network: '人脈', digital: 'デジタル', settings: '設定' }
+// ボードの名前は main.js のメニュー（PAGES）から入れる。ボードの名前や構成を変えても、ここを直さずに済むように
+const PAGE_LABEL = {}
+export function setPageLabels(pages) { for (const p of pages) PAGE_LABEL[p.id] = p.label }
+// 1つのテーブルを、行によって別のボードに分けるもの（本は 学び・本棚、やりたいことは 夢・目標）
+const ROUTE = { ld_list_items: r => (r.list === 'book' ? 'books' : 'vision') }
+const GROUP = { books: { page: 'learn', label: '本棚', go: ['learn', 'books'], what: '本' } }
 
 /* ---------- この端末に保存する記録（ログインしている人ごと） ---------- */
 const keyOf = (uid, k) => `ld:notify.${k}:${uid || 'none'}`
@@ -113,7 +118,7 @@ function remember(uid, list) {
 // 既読：記録にあって、いま一覧に出ていないもの。読んだ時刻（＝最後に一覧に出ていた時刻）の新しい順
 function readOf(uid, list) {
   const now = new Set(list.map(histKey))
-  return Object.entries(logOf(uid)).filter(([k]) => !now.has(k)).map(([, x]) => ({ ...x.n, readAt: x.t })).sort((a, b) => b.readAt - a.readAt)
+  return Object.entries(logOf(uid)).filter(([k]) => !now.has(k)).map(([, x]) => ({ ...x.n, title: x.n.title.replace(/^undefined/, PAGE_LABEL[x.n.page] || 'ボード'), readAt: x.t })).sort((a, b) => b.readAt - a.readAt)
 }
 // 消したときは、その時刻を既読の時刻にする
 function stamp(uid, list) {
@@ -155,18 +160,23 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
 
   /* 更新あり */
   const fresh = {}, freshAt = {}
-  for (const [t, pg] of Object.entries(TABLE_PAGE)) {
-    const since = seen[pg] || start
-    if (pg === page) continue
+  for (const [t, base] of Object.entries(TABLE_PAGE)) {
     const f = CREATED_ONLY.has(t) ? r => r.created_at || '' : ts
-    const rows = (s[t] || []).filter(r => { const x = f(r); return x > since && x < loadedAt })
-    if (rows.length) { (fresh[pg] ||= []).push([t, rows.length]); const m = maxBy(rows, f); if (m > (freshAt[pg] || '')) freshAt[pg] = m }
+    const by = {}
+    for (const r of s[t] || []) {
+      const g = ROUTE[t] ? ROUTE[t](r) : base, pg = GROUP[g]?.page || g
+      if (pg === page) continue
+      const x = f(r)
+      if (x > (seen[pg] || start) && x < loadedAt) (by[g] ||= []).push(r)
+    }
+    for (const [g, rows] of Object.entries(by)) { (fresh[g] ||= []).push([t, rows.length]); const m = maxBy(rows, f); if (m > (freshAt[g] || '')) freshAt[g] = m }
   }
-  const newText = { ld_world_events: '新しい予定', ld_balances: '残高の記録', ld_fin_transactions: '家計の明細', ld_learn_entries: '学びのマス', ld_events: '出来事', ld_trips: '旅の記録', ld_career_items: 'キャリアの記録', ld_quotes: '言葉・心得', ld_risks: 'リスク', ld_goals: '目標', ld_insurance_policies: '保険', ld_screen_time_weeks: 'スクリーンタイム', ld_mobile_data_months: '通信量', ld_contacts: '人脈', ld_contact_touches: '人とのやりとり' }
-  for (const [pg, list] of Object.entries(fresh)) {
+  const newText = { ld_world_events: '新しい予定', ld_balances: '残高の記録', ld_fin_transactions: '家計の明細', ld_learn_entries: '学びのマス', ld_events: '出来事', ld_trips: '旅の記録', ld_career_items: 'キャリアの記録', ld_quotes: '言葉・心得', ld_risks: 'リスク', ld_goals: '目標', ld_insurance_policies: '保険', ld_screen_time_weeks: 'スクリーンタイム', ld_mobile_data_months: '通信量', ld_contacts: '人脈', ld_contact_touches: '人とのやりとり', ld_list_items: 'やりたいこと', ld_wheel: 'ライフバランス', ld_learn_subjects: '学びのテーマ', ld_learn_memos: '学びのメモ', ld_accounts: '口座', ld_cf_plans: 'CFの計画', ld_asset_months: '資産の記録', ld_career: '職歴', ld_skills: 'スキル' }
+  for (const [g, list] of Object.entries(fresh)) {
+    const G = GROUP[g], pg = G?.page || g
     const total = list.reduce((a, [, n]) => a + n, 0)
-    const what = list.map(([t, n]) => `${newText[t] || '記録'} ${n}件`).join('・')
-    add({ kind: 'new', rule: 'new', page: pg, key: `new:${pg}`, title: `${PAGE_LABEL[pg]}が更新されました`, text: what, count: total, at: freshAt[pg], go: [pg] })
+    const what = list.map(([t, n]) => `${(G?.what) || newText[t] || '記録'} ${n}件`).join('・')
+    add({ kind: 'new', rule: 'new', page: pg, key: `new:${g}`, title: `${G?.label || PAGE_LABEL[pg] || 'ボード'}が更新されました`, text: what, count: total, at: freshAt[g], go: G?.go || [pg] })
   }
   // Studyplus とヘルスケアは取り込まれた時刻で数える
   if (page !== 'learn' && sp?.recs) {
@@ -230,13 +240,13 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
   /* もうすぐ */
   const soon = (k, n) => k && k >= today && inDays(k) <= n
   const evs = [...s.ld_events, ...autoMilestones(s.profile, s.ld_people), ...tripEvents(s.ld_trips).filter(e => e.trip.status === 'plan')]
-  for (const e of evs) if (soon(e.date, 7)) add({ kind: 'info', rule: 'events', page: 'years', key: `info:event:${e.id}:${e.date}`, title: `${leftText(inDays(e.date))}：${e.title}`, at: e.date, days: inDays(e.date), go: ['future', 'countdown'] })
+  for (const e of evs) if (soon(e.date, 7)) add({ kind: 'info', rule: 'events', page: 'years', key: `info:event:${e.id}:${e.date}`, title: `${leftText(inDays(e.date))}：${e.title}`, at: e.date, days: inDays(e.date), go: ['years', 'countdown'] })
   for (const p of [{ id: 'me', name: 'あなた', birthday: s.profile.birthday }, ...s.ld_people]) {
     if (!p.birthday) continue
     const y = Number(today.slice(0, 4)), b = p.birthday.slice(5)
     const next = `${y}-${b}` >= today ? `${y}-${b}` : `${y + 1}-${b}`
     const age = Number(next.slice(0, 4)) - Number(p.birthday.slice(0, 4))
-    if (age > 0 && soon(next, 7)) add({ kind: 'info', rule: 'birthdays', page: 'years', key: `info:bday:${p.id}:${next}`, title: `${leftText(inDays(next))}：${p.name}の誕生日（${age}歳）`, at: next, days: inDays(next), go: ['future'] })
+    if (age > 0 && soon(next, 7)) add({ kind: 'info', rule: 'birthdays', page: 'years', key: `info:bday:${p.id}:${next}`, title: `${leftText(inDays(next))}：${p.name}の誕生日（${age}歳）`, at: next, days: inDays(next), go: ['years'] })
   }
   for (const e of s.ld_learn_entries) {
     const k = e.day || null
@@ -306,7 +316,7 @@ export function NoticePanel({ list, read = [], uid, onClose }) {
   const toggle = id => api.setting('notifyOff', off.has(id) ? [...off].filter(x => x !== id) : [...off, id])
   const groups = ['stale', 'new', 'info'].map(k => [k, list.filter(n => n.kind === k)]).filter(([, l]) => l.length)
   const open = n => { onClose(); go(...n.go) }
-  const item = (n, extra) => html`<button class="ntf-i" onClick=${() => open(n)}><b>${n.title}</b>${n.text && html`<small>${n.text}</small>`}<span class="ntf-m"><em>${PAGE_LABEL[n.page] || ''} ›</em>${(t => t && html`<time datetime=${n.at} title=${t.title}>${t.label}</time>`)(noticeTime(n))}</span>${extra && html`<span class="ntf-ra">${extra}</span>`}</button>`
+  const item = (n, extra) => html`<button class="ntf-i" onClick=${() => open(n)}><b>${n.title}</b>${n.text && html`<small>${n.text}</small>`}<span class="ntf-m"><em>${PAGE_LABEL[n.page] || 'ボードを開く'} ›</em>${(t => t && html`<time datetime=${n.at} title=${t.title}>${t.label}</time>`)(noticeTime(n))}</span>${extra && html`<span class="ntf-ra">${extra}</span>`}</button>`
   return html`<div class="ntf-ov" onMouseDown=${e => { if (e.target === e.currentTarget) onClose() }}>
     <section class="ntf" role="dialog" aria-label="お知らせ">
       <header class="ntf-h"><h3>${setup ? 'お知らせの設定' : 'お知らせ'}</h3>
