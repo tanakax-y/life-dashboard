@@ -99,6 +99,24 @@ function normalize(f, x) {
   if (f.type === 'select' && f.nullable) return x === '' ? null : x
   return x ?? ''
 }
+// 候補つきの入力：入力欄の datalist は、入っている値に合う候補しか出さないので、
+// いつも全部の候補から選べる一覧にし、最後の「新しく入力…」で自由に書けるようにする
+const NEW_ITEM = '\u0000new'
+function ListInput({ id, f, v, set }) {
+  const val = v ?? ''
+  const opts = [...new Set(f.list.filter(Boolean))]
+  const [typing, setTyping] = useState(false)
+  const custom = typing || (val !== '' && !opts.includes(val))
+  return html`<div class="list-inp">
+    <select id=${custom ? undefined : id} value=${custom ? NEW_ITEM : val} onChange=${e => { const x = e.target.value; if (x === NEW_ITEM) { setTyping(true); set('') } else { setTyping(false); set(x) } }}>
+      <option value="" selected=${!custom && val === ''}>（なし）</option>
+      ${opts.map(x => html`<option value=${x} selected=${!custom && x === val}>${x}</option>`)}
+      <option value=${NEW_ITEM} selected=${custom}>＋ 新しく入力…</option>
+    </select>
+    ${custom && html`<input id=${id} value=${val} placeholder=${f.placeholder || '新しい名前'} autofocus onInput=${e => set(e.target.value)} />`}
+  </div>`
+}
+
 export function FieldInput({ f, v, set, all, setAll, err }) {
   const id = 'f_' + f.key
   let input
@@ -112,7 +130,7 @@ export function FieldInput({ f, v, set, all, setAll, err }) {
     case 'tags': input = html`<input id=${id} value=${Array.isArray(v) ? v.join('、') : v ?? ''} placeholder=${f.placeholder || '読点（、）やカンマで区切る'} onInput=${e => set(e.target.value)} />`; break
     case 'color': input = html`<div class="swatches">${SWATCHES.map(c => html`<button type="button" class=${v === c ? 'on' : ''} style=${{ background: c }} onClick=${() => set(c)} aria-label=${c}></button>`)}</div>`; break
     case 'info': input = html`<div class="hint">${f.text}</div>`; break
-    default: input = html`<div class="inp-u"><input id=${id} type=${f.type || 'text'} value=${v ?? ''} min=${f.min} max=${f.max} step=${f.step} placeholder=${f.placeholder} inputmode=${f.type === 'number' ? 'decimal' : undefined} list=${f.list ? id + '_list' : undefined} onInput=${e => set(e.target.value)} />${f.unit && html`<span>${f.unit}</span>`}
+    default: input = f.list && !f.type ? html`<${ListInput} id=${id} f=${f} v=${v} set=${set} />` : html`<div class="inp-u"><input id=${id} type=${f.type || 'text'} value=${v ?? ''} min=${f.min} max=${f.max} step=${f.step} placeholder=${f.placeholder} inputmode=${f.type === 'number' ? 'decimal' : undefined} list=${f.list ? id + '_list' : undefined} onInput=${e => set(e.target.value)} />${f.unit && html`<span>${f.unit}</span>`}
       ${f.list && html`<datalist id=${id + '_list'}>${f.list.map(x => html`<option value=${x} />`)}</datalist>`}</div>`
   }
   return html`<div class=${cls('field', f.full && 'full', f.half && 'half', err && 'has-err')}>

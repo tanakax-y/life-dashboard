@@ -138,6 +138,7 @@ pre { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size
 .field input:not([type=checkbox]):not([type=range]), .field select, .field textarea, .quick input, .search input, textarea.full-w, select {
   width: 100%; padding: 8px 11px; border-radius: 9px; border: 1px solid var(--border2); background: var(--surface); outline: none; }
 .field input:focus, .field select:focus, .field textarea:focus, .quick input:focus, textarea.full-w:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 18%, transparent); }
+.list-inp { display: flex; flex-direction: column; gap: 6px; }
 textarea { resize: vertical; line-height: 1.6; }
 .inp-u { display: flex; align-items: center; gap: 6px; }
 .inp-u span { color: var(--muted); font-size: 13px; white-space: nowrap; }
