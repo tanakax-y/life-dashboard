@@ -89,7 +89,19 @@ export function CellText({ value, onSave, label }) {
   return html`<button class=${cls('tl-cell', !value && 'empty')} onClick=${() => { setV(value || ''); setEdit(true) }} aria-label=${label}>${value || '＋'}</button>`
 }
 
-/* ---------------- 列の設定（表示のオンオフ・追加・名前の変更・削除） ---------------- */
+/* ---------------- 列の並び ----------------
+   家族（p:id）・出来事（ev）・旅行（trip）・読了（book）・自分で足す列（id）を、settings.tl_order の順に。
+   並びに無い列（あとから足した家族・列）は、もとの並びのまま後ろに付く。年・あなた・お金・秘密の列は動かさない */
+export function tlColumns(s) {
+  const st = s.profile.settings || {}
+  const keys = [...s.ld_people.map(x => 'p:' + x.id), 'ev', 'trip', 'book', ...(st.tl_cols || []).map(c => c.id)]
+  const ord = st.tl_order || []
+  const at = k => { const i = ord.indexOf(k); return i < 0 ? 1e6 + keys.indexOf(k) : i }
+  return [...keys].sort((a, b) => at(a) - at(b))
+}
+const BUILTIN = { ev: '出来事', trip: '旅行', book: '読了した本' }
+
+/* ---------------- 列の設定（表示のオンオフ・並べ替え・追加・名前の変更・削除） ---------------- */
 const Row = ({ on, onToggle, label, children }) => html`<li class="colrow"><label class="check"><input type="checkbox" checked=${on} onChange=${onToggle} /> ${label}</label>${children}</li>`
 const NameInput = ({ c, onRename }) => html`<input class="colname" value=${c.name} onBlur=${e => onRename(c, e.target.value)} onKeyDown=${e => isEnter(e) && e.target.blur()} aria-label="列の名前" />`
 export function ColumnsModal({ s, sec, setSec, onClose }) {
@@ -105,7 +117,9 @@ export function ColumnsModal({ s, sec, setSec, onClose }) {
     const { [c.id]: _, ...rest } = cells
     api.saveProfile({ settings: { ...st, tl_cols: cols.filter(x => x.id !== c.id), tl_cells: rest, tl_hide: [...hide].filter(k => k !== c.id) } })
   }
-  const move = (c, d) => { const i = cols.indexOf(c), j = i + d; if (j < 0 || j >= cols.length) return; const a = [...cols]; [a[i], a[j]] = [a[j], a[i]]; api.setting('tl_cols', a) }
+  const order = tlColumns(s)
+  const move = (k, d) => { const i = order.indexOf(k), j = i + d; if (j < 0 || j >= order.length) return; const a = [...order]; [a[i], a[j]] = [a[j], a[i]]; api.setting('tl_order', a) }
+  const person = k => s.ld_people.find(x => 'p:' + x.id === k), custom = k => cols.find(c => c.id === k)
   // 秘密の列（開いているときだけ出る）
   const sp = sec?.payload
   const sSave = async p => { try { setSec(await saveSecret(sec, p)) } catch { toast('保存できませんでした', 'error') } }
@@ -130,19 +144,18 @@ export function ColumnsModal({ s, sec, setSec, onClose }) {
     api.saveProfile({ settings: rest }); setSec(null); onClose()
   }
   return html`<${Modal} title="年表の列" onClose=${onClose} footer=${html`<button class="btn" onClick=${onClose}>閉じる</button>`}>
-    <p class="hint" style="margin-top:0">チェックを外した列は年表に出ません（消えるわけではありません）。年・あなたの列はいつも出ます。</p>
-    <ul class="collist">
-      <${Row} on=${!hide.has('ev')} onToggle=${() => toggle('ev')} label="出来事" />
-      <${Row} on=${!hide.has('trip')} onToggle=${() => toggle('trip')} label="旅行" />
-      <${Row} on=${!hide.has('book')} onToggle=${() => toggle('book')} label="読了した本" />
-      ${s.ld_people.map(x => html`<${Row} on=${!hide.has('p:' + x.id)} onToggle=${() => toggle('p:' + x.id)} label=${html`<span class="dot" style=${{ background: x.color }}></span>${x.name}`} />`)}
-    </ul>
+    <p class="hint" style="margin-top:0">チェックを外した列は年表に出ません（消えるわけではありません）。↑↓で左右の並びを変えられます（上が左）。年・あなたの列はいつも左端です。</p>
+    <ul class="collist">${order.map((k, i) => {
+      const x = person(k), c = custom(k)
+      const label = x ? html`<span class="dot" style=${{ background: x.color }}></span>${x.name}` : c ? '' : BUILTIN[k]
+      return html`<${Row} key=${k} on=${!hide.has(k)} onToggle=${() => toggle(k)} label=${label}>
+        ${c ? html`<${NameInput} c=${c} onRename=${rename} />` : html`<span style="flex:1"></span>`}
+        <button class="icon-btn" disabled=${i === 0} onClick=${() => move(k, -1)} aria-label="左へ（上へ）">↑</button><button class="icon-btn" disabled=${i === order.length - 1} onClick=${() => move(k, 1)} aria-label="右へ（下へ）">↓</button>
+        ${c ? html`<button class="icon-btn" onClick=${() => remove(c)} aria-label="消す">✕</button>` : html`<span class="icon-btn" aria-hidden="true"></span>`}
+      <//>`
+    })}</ul>
     <h4 class="colsec">自分で足す列</h4>
-    ${cols.length ? html`<ul class="collist">${cols.map(c => html`<${Row} on=${!hide.has(c.id)} onToggle=${() => toggle(c.id)} label="">
-      <${NameInput} c=${c} onRename=${rename} />
-      <button class="icon-btn" onClick=${() => move(c, -1)} aria-label="左へ">↑</button><button class="icon-btn" onClick=${() => move(c, 1)} aria-label="右へ">↓</button>
-      <button class="icon-btn" onClick=${() => remove(c)} aria-label="消す">✕</button>
-    <//>`)}</ul>` : html`<p class="hint">「住まい」「目標」「健康」など、年ごとに書きたい項目を列にできます。</p>`}
+    ${!cols.length && html`<p class="hint">「住まい」「目標」「健康」など、年ごとに書きたい項目を列にできます。足した列は上の一覧の最後に入ります。</p>`}
     <div class="coladd"><input placeholder="列の名前（例：住まい）" value=${name} onInput=${e => setName(e.target.value)} onKeyDown=${e => isEnter(e) && add()} /><button class="btn small soft" onClick=${add}><${Icon} name="plus" size="14" /> 足す</button></div>
     ${sp && html`<h4 class="colsec">🔒 秘密の列 <span class="muted small">（いま開いています）</span></h4>
       <ul class="collist">${sp.cols.map(c => html`<${Row} on=${!(sp.hide || []).includes(c.id)} onToggle=${() => sToggle(c.id)} label="">

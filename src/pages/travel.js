@@ -81,7 +81,7 @@ export function Travel({ s, onTrip }) {
     <section class="card map-card">
       <header class="card-h"><div><h3>${MAP_TITLE[mapTab] || MAP_TITLE.world}</h3><p class="sub">${mapTab === 'world' ? '国の濃さは行った回数。点は行き先（クリックで一覧を絞り込み）。ホイールで拡大・縮小、左右にドラッグで地図をスライド'
           : mapTab === 'globe' ? '国の濃さは行った回数。ドラッグで地球儀を回す・ホイールで拡大・縮小。点は行き先（クリックで一覧を絞り込み）'
-          : `行った都道府県 ${visitedP.length} / 47。濃さは行った回数`}</p></div>
+          : `行った都道府県 ${visitedP.length} / 47。濃さは行った回数。ホイールで拡大・縮小、拡大中はドラッグで動かせる`}</p></div>
         <div class="card-r"><${Tabs} small tabs=${[['world', '世界'], ['globe', '地球儀'], ['japan', '日本']]} value=${mapTab} onChange=${k => { setMapTab(k); setFocus(null) }} /></div></header>
       <div class="card-b">
         ${mapTab === 'japan' ? html`<${JapanMap} idx=${idx} focus=${focus} onFocus=${setFocus} />`
@@ -252,20 +252,41 @@ function GlobeMap({ idx, focus, onFocus }) {
   </div>`
 }
 
+// 都道府県マップ：ホイールで拡大縮小、拡大中はドラッグで動かせる
 function JapanMap({ idx, focus, onFocus }) {
   const [geo, err, retry] = useLoad(loadJapan)
   const [ref] = useWidth(800)
+  const [view, setView] = useState(null)
   const [tip, setTip] = useState(null)
+  const svgRef = useRef(null)
+  const [bx, by, bw, bh] = geo?.box || [0, 0, 1, 1]
+  const v = view || { x: bx, y: by, w: bw, h: bh }
+  const k = bw / v.w
+  const fit = n => { const w = clamp(n.w, bw / 12, bw), h = w * bh / bw; return { w, h, x: clamp(n.x, bx, bx + bw - w), y: clamp(n.y, by, by + bh - h) } }
+  const zoomAt = (f, cx = v.x + v.w / 2, cy = v.y + v.h / 2) => { const w = clamp(v.w / f, bw / 12, bw); const n = fit({ w, x: cx - (cx - v.x) * (w / v.w), y: cy - (cy - v.y) * (w / v.w) }); setView(n.w >= bw ? null : n) }
+  const toMap = e => { const r = svgRef.current.getBoundingClientRect(); return { x: v.x + (e.clientX - r.left) / r.width * v.w, y: v.y + (e.clientY - r.top) / r.height * v.h } }
+  useWheel(svgRef, k > 1.001, (f, e) => { const p = toMap(e); zoomAt(f, p.x, p.y) })
+  const [down, click] = useDrag((dx, dy, s) => {
+    if (!s.view) return
+    const r = svgRef.current.getBoundingClientRect()
+    setView(fit({ ...s.v, x: s.v.x - dx / r.width * s.v.w, y: s.v.y - dy / r.height * s.v.h }))
+  })
   const hover = (title, trips) => e => { const r = ref.current.getBoundingClientRect(); setTip({ x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, title, trips }) }
-  const cl = code => { const list = idx.pref[code], best = idx.best(list); return cls('lv' + level(idx.doneCount(list)), best === 'plan' && 'plan', best === 'wish' && 'wish', focus?.type === 'pref' && focus.code === code && 'on') }
+  const isOn = code => focus?.type === 'pref' && focus.code === code
+  const cl = code => { const list = idx.pref[code], best = idx.best(list); return cls('lv' + level(idx.doneCount(list)), best === 'plan' && 'plan', best === 'wish' && 'wish', isOn(code) && 'on') }
   const pick = code => () => idx.pref[code] && onFocus({ type: 'pref', code, label: prefName(code) })
   return html`<div class="japan-layout">
     <div class="map-wrap japan" ref=${ref} onMouseLeave=${() => setTip(null)}>
     ${err ? html`<div class="map-msg"><p>地図を読み込めませんでした（${err}）</p><button class="btn soft" onClick=${retry}>もう一度</button></div>`
     : !geo ? html`<div class="map-msg loading small">日本地図を読み込み中…（はじめてのときは少し時間がかかります）</div>` : html`
-    <svg class="map japan" viewBox=${geo.box.join(' ')} role="img" aria-label="都道府県マップ">
-      ${geo.prefs.map(p => html`<path d=${p.d} class=${cls('ct', cl(p.code))} onMouseMove=${hover(prefName(p.code), idx.pref[p.code] || [])} onClick=${pick(p.code)} />`)}
+    <svg ref=${svgRef} class=${cls('map japan', k > 1.001 && 'zoomed')} viewBox=${`${v.x} ${v.y} ${v.w} ${v.h}`} role="img" aria-label="都道府県マップ" onPointerDown=${e => down(e, { v, view })}>
+      ${geo.prefs.map(p => html`<path d=${p.d} class=${cls('ct', cl(p.code))} style=${k > 1.001 ? { strokeWidth: (isOn(p.code) ? 2 : 0.8) / k } : null} onMouseMove=${hover(prefName(p.code), idx.pref[p.code] || [])} onClick=${click(pick(p.code))} />`)}
     </svg>
+    <div class="map-ctl">
+      <button type="button" onClick=${() => zoomAt(1.6)} aria-label="拡大" title="拡大">＋</button>
+      <button type="button" onClick=${() => zoomAt(1 / 1.6)} aria-label="縮小" title="縮小" disabled=${k <= 1.001}>−</button>
+      <button type="button" onClick=${() => setView(null)} aria-label="もとに戻す" title="もとに戻す" disabled=${k <= 1.001}>⟲</button>
+    </div>
     <${MapTip} tip=${tip} />`}
     </div>
     <div class="pref-grid" aria-label="都道府県の一覧">

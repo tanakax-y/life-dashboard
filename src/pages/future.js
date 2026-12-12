@@ -9,7 +9,7 @@ import { useSim, tripEvents } from '../derived.js'
 import { careerMilestones } from '../career.js'
 import { EventModal, PersonModal, PeopleIssues } from './common.js'
 import { TripModal } from './travel.js'
-import { ColumnsModal, UnlockModal, CellText, secretMem, saveSecret, useSecretTaps } from './futurecols.js'
+import { ColumnsModal, UnlockModal, CellText, secretMem, saveSecret, useSecretTaps, tlColumns } from './futurecols.js'
 
 export function Timeline({ s, onEdit, onTrip }) {
   const [span, setSpan] = useLocal('future.span', 30)
@@ -39,8 +39,9 @@ export function Timeline({ s, onEdit, onTrip }) {
   const yStart = past === 'birth' ? Math.min(y0, by ?? y0 - 40) : y0 - (Number(past) || 0)
   const fromK = `${yStart}-01-01`
   const people = s.ld_people
-  const shownPeople = people.filter(x => !hide.has('p:' + x.id))
-  const showEv = !hide.has('ev'), showTrip = !hide.has('trip'), showBook = !hide.has('book')
+  // 列の並び（列の設定で↑↓）。見せる列だけ
+  const colOrder = tlColumns(s).filter(k => !hide.has(k))
+  const personOf = Object.fromEntries(people.map(x => ['p:' + x.id, x])), myColOf = Object.fromEntries(myCols.map(c => [c.id, c]))
   // 読了した本のレイヤー（学び → 本棚で「読み終えた」にした本。読み終えた日のある本だけ）
   const booksBy = useMemo(() => { const m = {}; for (const b of s.ld_list_items) if (b.list === 'book' && b.status === 'done' && b.done_at) (m[+b.done_at.slice(0, 4)] ||= []).push(b); return m }, [s.ld_list_items])
   const evs = useMemo(() => {
@@ -88,9 +89,12 @@ export function Timeline({ s, onEdit, onTrip }) {
       <table class="tl">
         <thead><tr>
           <th class="sticky" onClick=${taps}>年</th><th>あなた</th>
-          ${shownPeople.map(x => { const bad = birthdayIssue(x.birthday); return html`<th class="click" onClick=${() => setPersonEdit(x)} title=${bad ? `誕生日が${bad}` : '編集'}><span class="dot" style=${{ background: x.color }}></span>${x.name}${bad && html` <span class="err" aria-label="誕生日を確認">⚠</span>`}</th>` })}
-          ${showEv && html`<th class="ev-col">出来事</th>`}${showTrip && html`<th class="trip-col">旅行</th>`}${showBook && html`<th class="book-col">読了</th>`}
-          ${myCols.map(c => html`<th class="note-col">${c.name}</th>`)}
+          ${colOrder.map(k => {
+            const x = personOf[k], c = myColOf[k]
+            if (x) { const bad = birthdayIssue(x.birthday); return html`<th class="click" onClick=${() => setPersonEdit(x)} title=${bad ? `誕生日が${bad}` : '編集'}><span class="dot" style=${{ background: x.color }}></span>${x.name}${bad && html` <span class="err" aria-label="誕生日を確認">⚠</span>`}</th>` }
+            if (c) return html`<th class="note-col">${c.name}</th>`
+            return k === 'ev' ? html`<th class="ev-col">出来事</th>` : k === 'trip' ? html`<th class="trip-col">旅行</th>` : k === 'book' ? html`<th class="book-col">読了</th>` : ''
+          })}
           ${secCols.map(c => html`<th class="note-col sec-col">${c.name} <button class="icon-btn lockbtn" onClick=${() => setSec(null)} title="閉じる（もう一度見るにはパスワード）" aria-label="秘密の列を閉じる">🔒</button></th>`)}
           ${showMoney && html`<th class="num">年間収支</th><th class="num" title="過去の年は記録した残高（実績）、今年からは試算">年末資産</th>`}
         </tr></thead>
@@ -104,22 +108,26 @@ export function Timeline({ s, onEdit, onTrip }) {
             return html`<tr ref=${y === y0 ? nowRef : null} class=${cls(isPast && 'past', y === y0 && 'now', me === ra && 'retire', me != null && me % 10 === 0 && 'decade')}>
               <td class="sticky"><b>${y}</b><small class="muted">${wareki(y)}</small></td>
               <td class="age">${me != null && me >= 0 ? `${me}歳` : me != null ? '' : '—'}${me === ra && html`<small class="tag">リタイア</small>`}</td>
-              ${shownPeople.map(x => {
-                const ok = x.birthday && !birthdayIssue(x.birthday)
-                const a = ok ? y - keyToDate(x.birthday).getFullYear() : null
-                const st = ok && x.relation === 'child' ? schoolStage(x.birthday, y) : null
-                return html`<td class="age">${!ok ? '—' : a >= 0 ? `${a}歳` : ''}${a === 0 && html`<small class="muted">誕生</small>`}${st && a > 0 && st.key !== 'pre' && st.key !== 'adult' && html`<small class="muted">${st.label}</small>`}</td>`
+              ${colOrder.map(k => {
+                const x = personOf[k], c = myColOf[k]
+                if (x) {
+                  const ok = x.birthday && !birthdayIssue(x.birthday)
+                  const a = ok ? y - keyToDate(x.birthday).getFullYear() : null
+                  const st = ok && x.relation === 'child' ? schoolStage(x.birthday, y) : null
+                  return html`<td class="age">${!ok ? '—' : a >= 0 ? `${a}歳` : ''}${a === 0 && html`<small class="muted">誕生</small>`}${st && a > 0 && st.key !== 'pre' && st.key !== 'adult' && html`<small class="muted">${st.label}</small>`}</td>`
+                }
+                if (c) return html`<td class="note-col"><${CellText} value=${cells[c.id]?.[y]} onSave=${v => saveCell(c.id, y, v)} label=${`${y}年の${c.name}`} /></td>`
+                if (k === 'ev') return html`<td class="ev-col">
+                  <div class="chips">${evsY.map(chip)}
+                  <button class="evadd" onClick=${() => onEdit({ date: `${y}-01-01` })} aria-label=${`${y}年に出来事を追加`}>＋</button></div>
+                </td>`
+                if (k === 'trip') return html`<td class="trip-col">
+                  <div class="chips">${tripsY.map(chip)}
+                  <button class="evadd" onClick=${() => onTrip({ status: y < y0 ? 'done' : 'plan', start_date: `${y}-01-01`, date_precision: 'year' })} aria-label=${`${y}年に旅行を追加`}>＋</button></div>
+                </td>`
+                if (k === 'book') return html`<td class="book-col"><${BooksCell} xs=${booksBy[y]} /></td>`
+                return ''
               })}
-              ${showEv && html`<td class="ev-col">
-                <div class="chips">${evsY.map(chip)}
-                <button class="evadd" onClick=${() => onEdit({ date: `${y}-01-01` })} aria-label=${`${y}年に出来事を追加`}>＋</button></div>
-              </td>`}
-              ${showTrip && html`<td class="trip-col">
-                <div class="chips">${tripsY.map(chip)}
-                <button class="evadd" onClick=${() => onTrip({ status: y < y0 ? 'done' : 'plan', start_date: `${y}-01-01`, date_precision: 'year' })} aria-label=${`${y}年に旅行を追加`}>＋</button></div>
-              </td>`}
-              ${showBook && html`<td class="book-col"><${BooksCell} xs=${booksBy[y]} /></td>`}
-              ${myCols.map(c => html`<td class="note-col"><${CellText} value=${cells[c.id]?.[y]} onSave=${v => saveCell(c.id, y, v)} label=${`${y}年の${c.name}`} /></td>`)}
               ${secCols.map(c => html`<td class="note-col sec-col"><${CellText} value=${sec.payload.cells[c.id]?.[y]} onSave=${v => saveSecCell(c.id, y, v)} label=${`${y}年の${c.name}`} /></td>`)}
               ${showMoney && (isPast
                 ? html`<td class="num"></td><td class="num actual">${actual[y] != null ? man(actual[y]) : ''}</td>`
@@ -233,7 +241,10 @@ export function Weeks({ s }) {
 function BooksCell({ xs }) {
   const [all, setAll] = useState(false)
   if (!xs?.length) return ''
-  const list = [...xs].sort((a, b) => (a.done_at > b.done_at ? 1 : -1)), shown = all ? list : list.slice(0, 4)
-  return html`<div class="chips">${shown.map(b => html`<button class="evchip book" onClick=${() => go('learn', 'books')} title=${`${b.title}（${b.done_at} 読了）`}>📕 ${b.title}</button>`)}
-    ${list.length > 4 && html`<button class="link small" onClick=${() => setAll(!all)}>${all ? '閉じる' : `ほか${list.length - 4}冊`}</button>`}</div>`
+  const N = 3, list = [...xs].sort((a, b) => (a.done_at > b.done_at ? 1 : -1)), shown = all ? list : list.slice(0, N)
+  // 1冊1行の小さな文字（長い書名は「…」で切る。全文は押さえると出る）。上に冊数
+  return html`<div class="bkl">
+    <span class="bkl-n">📕 ${list.length}冊</span>
+    ${shown.map(b => html`<button class="bkl-t" onClick=${() => go('learn', 'books')} title=${`${b.title}（${b.done_at} 読了）`}>${b.title}</button>`)}
+    ${list.length > N && html`<button class="link bkl-more" onClick=${() => setAll(!all)}>${all ? '閉じる' : `ほか${list.length - N}冊`}</button>`}</div>`
 }
