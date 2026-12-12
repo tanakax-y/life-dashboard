@@ -326,6 +326,16 @@ export function careerStints(rows) {
   for (const st of stints) { const l = st.roles[st.roles.length - 1]; st.start = st.roles[0].start_date; st.end = st.roles.some(r => !r.end_date) ? null : l.end_date; st.id = st.roles[0].id }
   return stints
 }
+// 人生曲線に重ねる「仕事の満足度」：職歴の満足度（1〜10）を気持ちと同じ −5〜+5 に直し、その役割の期間（始まり〜終わり／いま）を平らな線に
+export const satToScore = v => round((v - 5.5) * 10 / 9, 1) // 1→−5、10→+5
+export function careerSatPoints(rows, ageF) {
+  const today = todayKey(), out = []
+  for (const c of rows.filter(x => kindOf(x) === 'job' && x.start_date && x.satisfaction && x.start_date < today).sort(byStart)) {
+    const end = c.end_date && c.end_date < today ? c.end_date : today, y = satToScore(c.satisfaction)
+    out.push({ x: ageF(c.start_date), y, c, at: 'start' }, { x: ageF(end), y, c, at: 'end' })
+  }
+  return out
+}
 // 年表に出す節目：入社・異動・退職、入学・卒業、その他の始まりと終わり
 export function careerMilestones(rows) {
   const out = []

@@ -7,7 +7,7 @@ import { LineChart, Meter } from '../charts.js'
 import { autoMilestones, EVENT_CATS } from '../sim.js'
 import { DIMS, dimOf } from '../analysis.js'
 import { useLogSummary, tripEvents } from '../derived.js'
-import { careerMilestones } from '../career.js'
+import { careerMilestones, careerSatPoints } from '../career.js'
 import { EventModal } from './common.js'
 import { Travel, TripModal, tripPeriod } from './travel.js'
 
@@ -66,16 +66,27 @@ export function Curve({ s, onEdit }) {
   const b = s.profile.birthday
   const pts = s.ld_events.filter(e => e.score != null && e.date < todayKey()).sort((a, c) => (a.date > c.date ? 1 : -1))
   if (!b) return html`<${Empty} text="誕生日を設定すると、年齢を横軸に人生曲線を描きます。" action=${html`<button class="btn soft" onClick=${() => go('settings')}>設定へ</button>`} />`
-  if (pts.length < 2) return html`<${Empty} icon="〰️" title="人生曲線（モチベーショングラフ）" text="過去の出来事に「そのときの気持ち（−5〜+5）」をつけると、山と谷の曲線になります。2つ以上で表示されます。" action=${html`<button class="btn" onClick=${() => onEdit({ date: `${new Date().getFullYear() - 5}-01-01`, score: 0 })}>出来事を追加</button>`} />`
   const bd = keyToDate(b)
   const ageF = d => round((keyToDate(d) - bd) / (365.25 * 864e5), 2)
+  // 仕事の満足度（キャリア → 経歴の「満足度」1〜10 を −5〜+5 に直して、その役割の期間を線で）
+  const work = careerSatPoints(s.ld_career || [], ageF)
+  if (pts.length + work.length / 2 < 2) return html`<${Empty} icon="〰️" title="人生曲線（モチベーショングラフ）" text="過去の出来事に「そのときの気持ち（−5〜+5）」をつけるか、キャリアの経歴に「満足度」をつけると、山と谷の曲線になります。2つ以上で表示されます。" action=${html`<button class="btn" onClick=${() => onEdit({ date: `${new Date().getFullYear() - 5}-01-01`, score: 0 })}>出来事を追加</button>`} />`
   const data = pts.map(e => ({ x: ageF(e.date), y: e.score, e }))
   const highs = [...pts].sort((a, c) => c.score - a.score).slice(0, 3), lows = [...pts].sort((a, c) => a.score - c.score).slice(0, 3)
+  const sgn = v => (v > 0 ? '+' : '') + v
+  const series = [
+    ...(data.length ? [{ name: 'そのときの気持ち（出来事）', color: 'var(--s1)', points: data, dots: true }] : []),
+    ...(work.length ? [{ name: '仕事の満足度（経歴）', color: 'var(--s3)', points: work, width: 2.5, dash: '6 4' }] : []),
+  ]
+  const tip = x => {
+    const d = data.find(q => q.x === x), w = work.find(q => q.x === x)
+    return html`${d && html`<b>${d.e.title}</b><div>${Math.floor(d.x)}歳・${fmtDate(d.e.date)}</div><div>気持ち ${sgn(d.y)}</div>${d.e.note && html`<div class="muted">${d.e.note}</div>`}`}
+      ${w && html`<div style=${d ? 'margin-top:6px' : ''}><b>${w.c.org}${w.c.role ? '・' + w.c.role : ''}</b></div><div>${Math.floor(w.x)}歳・${w.at === 'start' ? 'はじまり' : w.c.end_date && w.c.end_date < todayKey() ? 'おわり' : 'いま'}</div><div>仕事の満足度 ${w.c.satisfaction}/10（${sgn(w.y)}）</div>`}`
+  }
   return html`<div class="grid g-2-1">
-    <${Card} title="人生曲線" sub="横軸＝年齢、縦軸＝そのときの気持ち（−5〜+5）。点をクリックで編集">
-      <${LineChart} height=${300} series=${[{ name: '', color: 'var(--s1)', points: data, dots: true }]} xFmt=${v => `${Math.round(v)}歳`} yFmt=${v => (v > 0 ? '+' : '') + v} yTicks=${[-5, 0, 5]}
-        tipFmt=${x => { const d = data.find(q => q.x === x); return html`<b>${d.e.title}</b><div>${Math.floor(d.x)}歳・${fmtDate(d.e.date)}</div><div>気持ち ${d.y > 0 ? '+' : ''}${d.y}</div>${d.e.note && html`<div class="muted">${d.e.note}</div>`}` }}
-        onPoint=${x => { const d = data.find(q => q.x === x); d && onEdit(d.e) }} />
+    <${Card} title="人生曲線" sub="横軸＝年齢、縦軸＝気持ち（−5〜+5）。点線は経歴の「仕事の満足度」（1〜10 を −5〜+5 に直したもの）。点をクリックで編集">
+      <${LineChart} height=${300} series=${series} xFmt=${v => `${Math.round(v)}歳`} yFmt=${sgn} yTicks=${[-5, 0, 5]} tipFmt=${tip}
+        onPoint=${x => { const d = data.find(q => q.x === x); if (d) return onEdit(d.e); if (work.some(q => q.x === x)) go('career', 'history') }} />
     <//>
     <div class="stack">
       <${Card} title="山（よかったとき）">${highs.map(e => html`<div class="peak"><span class="score pos">+${e.score}</span><div><b>${e.title}</b><small class="muted">${Math.floor(ageF(e.date))}歳</small>${e.note && html`<p class="small">${e.note}</p>`}</div></div>`)}<//>

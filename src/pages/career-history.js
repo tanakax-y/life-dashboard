@@ -6,7 +6,7 @@ import { Card, Empty, Pill, FormModal, InlineText, go } from '../ui.js'
 import { Icon } from '../icons.js'
 import { LineChart } from '../charts.js'
 import { examGroups, thisMonth, addMonths, SUBJECT_COLORS, monthOf, parseYm, toYm } from '../learn.js'
-import { CHECKS, KISO_VIEWS, sheetOf, saveSheet, CAREER_KINDS, kindOf, careerStints, normName } from '../career.js'
+import { CHECKS, KISO_VIEWS, sheetOf, saveSheet, CAREER_KINDS, kindOf, careerStints, normName, careerSatPoints } from '../career.js'
 import { CheckCard } from './career-check.js'
 
 const REFLECT = [
@@ -116,15 +116,23 @@ function CareerModal({ edit, orgs, rows, onClose }) {
 function LifeLine({ s }) {
   const b = s.profile.birthday
   const pts = s.ld_events.filter(e => e.score != null && e.date < todayKey()).sort((a, c) => (a.date > c.date ? 1 : -1))
-  const sub = '横軸＝年齢、縦軸＝そのときの気持ち（−5〜+5）。縦線は職歴の始まり。山と谷の理由に、自分の大事にしているものが出ます'
-  if (!b || pts.length < 2) return html`<${Card} title="ライフライン（気持ちの浮き沈み）" sub=${sub}><${Empty} icon="〰️" text=${!b ? '設定で誕生日を入れると、年齢を横軸に描きます。' : '振り返り・棚卸で、過去の出来事に気持ちの点数（−5〜+5）をつけると曲線になります。'} action=${html`<button class="btn soft" onClick=${() => go(!b ? 'settings' : 'years', !b ? '' : 'curve')}>${!b ? '設定へ' : '振り返り・棚卸へ'}</button>`} /><//>`
+  const sub = '横軸＝年齢、縦軸＝そのときの気持ち（−5〜+5）。点線は経歴の「仕事の満足度」（1〜10 を −5〜+5 に）、縦線は職歴の始まり。山と谷の理由に、自分の大事にしているものが出ます'
+  const work = b ? careerSatPoints(s.ld_career, d => round((keyToDate(d) - keyToDate(b)) / (365.25 * 864e5), 2)) : []
+  if (!b || pts.length + work.length / 2 < 2) return html`<${Card} title="ライフライン（気持ちの浮き沈み）" sub=${sub}><${Empty} icon="〰️" text=${!b ? '設定で誕生日を入れると、年齢を横軸に描きます。' : '振り返り・棚卸で、過去の出来事に気持ちの点数（−5〜+5）をつけると曲線になります。'} action=${html`<button class="btn soft" onClick=${() => go(!b ? 'settings' : 'years', !b ? '' : 'curve')}>${!b ? '設定へ' : '振り返り・棚卸へ'}</button>`} /><//>`
   const bd = keyToDate(b)
   const ageF = d => round((keyToDate(d) - bd) / (365.25 * 864e5), 2)
   const data = pts.map(e => ({ x: ageF(e.date), y: e.score, e }))
-  const refX = careerStints(s.ld_career).map(st => ({ x: ageF(st.start), label: st.org.length > 8 ? st.org.slice(0, 8) + '…' : st.org })).filter(r => r.x >= data[0].x && r.x <= data[data.length - 1].x)
+  const xs = [...data, ...work].map(p => p.x), xMin = Math.min(...xs), xMax = Math.max(...xs)
+  const refX = careerStints(s.ld_career).map(st => ({ x: ageF(st.start), label: st.org.length > 8 ? st.org.slice(0, 8) + '…' : st.org })).filter(r => r.x >= xMin && r.x <= xMax)
+  const sgn = v => (v > 0 ? '+' : '') + v
+  const series = [
+    ...(data.length ? [{ name: 'そのときの気持ち（出来事）', color: 'var(--s1)', points: data, dots: true }] : []),
+    ...(work.length ? [{ name: '仕事の満足度（経歴）', color: 'var(--s3)', points: work, width: 2.5, dash: '6 4' }] : []),
+  ]
   return html`<${Card} title="ライフライン（気持ちの浮き沈み）" sub=${sub} right=${html`<button class="link" onClick=${() => go('years', 'curve')}>人生曲線を開く</button>`}>
-    <${LineChart} height=${220} series=${[{ name: '', color: 'var(--s1)', points: data, dots: true }]} refX=${refX} xFmt=${v => `${Math.round(v)}歳`} yFmt=${v => (v > 0 ? '+' : '') + v} yTicks=${[-5, 0, 5]}
-      tipFmt=${x => { const d = data.find(q => q.x === x); return html`<b>${d.e.title}</b><div>${Math.floor(d.x)}歳・${fmtDate(d.e.date)}</div><div>気持ち ${d.y > 0 ? '+' : ''}${d.y}</div>` }} />
+    <${LineChart} height=${220} series=${series} refX=${refX} xFmt=${v => `${Math.round(v)}歳`} yFmt=${sgn} yTicks=${[-5, 0, 5]}
+      tipFmt=${x => { const d = data.find(q => q.x === x), w = work.find(q => q.x === x)
+        return html`${d && html`<b>${d.e.title}</b><div>${Math.floor(d.x)}歳・${fmtDate(d.e.date)}</div><div>気持ち ${sgn(d.y)}</div>`}${w && html`<div><b>${w.c.org}${w.c.role ? '・' + w.c.role : ''}</b></div><div>仕事の満足度 ${w.c.satisfaction}/10（${sgn(w.y)}）</div>`}` }} />
   <//>`
 }
 
