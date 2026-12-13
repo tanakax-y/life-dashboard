@@ -259,7 +259,7 @@ export function defaultPlan(profile, people) {
   }
 }
 // 将来の見通しの表の列（支出の種類 → 列）
-export const EXP_COL = { living: 'living', leisure: 'living', car: 'living', housing: 'housing', insurance: 'insurance', care: 'other', other: 'other' }
+export const EXP_COL = { living: 'living', leisure: 'leisure', car: 'living', housing: 'housing', insurance: 'insurance', care: 'other', other: 'other' }
 export const EXPENSE_TYPES = { living: '生活費', housing: '住居', insurance: '保険', car: '車', leisure: 'ゆとり', care: '介護', other: 'その他' }
 
 // バランスシートから「運用に回る金融資産」を計算（不動産は除く・住宅ローンは住居費で計上するため差し引かない）
@@ -342,7 +342,7 @@ export function buildFlows(plan, ctx, mod = {}) {
         let v = 0
         if (h.kind === 'loan') v = (year >= y0 && ctx.loanYears?.[year]?.pay) || 0
         else if (age >= Number(h.from ?? 0) && age <= Number(h.to ?? 200)) v = Number(h.amount || 0) * (h.inflate ? inf : 1)
-        if (v) { expense += v; items.push({ k: 'out', name: h.name || (h.kind === 'loan' ? '住宅ローン返済' : '住宅関連費'), v, c: 'housing', loan: h.kind === 'loan', months: h.kind === 'tax' ? [6, 9, 12, 2] : undefined }) }
+        if (v) { expense += v; items.push({ k: 'out', name: h.name || (h.kind === 'loan' ? '住宅ローン返済' : '住宅関連費'), v, c: 'housing', loan: h.kind === 'loan', months: h.months?.length ? h.months : h.kind === 'tax' ? [6, 9, 12, 2] : undefined }) }
       }
     }
     // 区分ごとの前提：持株会の奨励金・DC の会社掛金は「収入」だが、現金ではなく持株会・DC に入る
@@ -374,18 +374,21 @@ export function buildFlows(plan, ctx, mod = {}) {
     if (plan.includeEvents) {
       for (const e of events) {
         if (!e.cost || e.date < today || keyToDate(e.date).getFullYear() !== year) continue
-        const v = Number(e.cost); ev += v; items.push({ k: 'ev', name: e.title, v })
+        const v = Number(e.cost); ev += v; items.push({ k: 'ev', name: e.title, v, month: Number(e.date.slice(5, 7)) })
       }
     }
     const xa = X?.byAge[age]
     if (xa) {
+      let salK = 1
       for (const it of xa.items) {
         let v = it.v * (it.infl ? inf : 1)
         if (it.self) { // 給与：減収・失業のシナリオと、もしもの出来事（収入の変化）を同じように
           const s = { who: 'self', type: 'work', name: it.name }
           if (mod.income) v = mod.income(s, age, t, v)
           for (const w of wf) if (w.type === 'income' && (w.who === 'all' || w.who === 'self')) v = v * (Number(w.pct) || 0) / 100
+          salK = it.v ? v / it.v : 1
         }
+        if (it.selfTax) v = v * salK // 給与が減ればその年の税・社会保険料も同じ割合で（住民税は前年の所得だが簡略化）
         if (it.oneoff && mod.oneoff) v = mod.oneoff({ name: '退職金' }, v)
         if (!v) continue
         if (it.k === 'in') { if (it.oneoff) oneoff += v; else income += v } else expense += v

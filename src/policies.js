@@ -40,7 +40,7 @@ export function policyFlows(plan, by, age) {
     const tp = totalPremium(po, plan, by)
     if (y.ann) { const totalAnn = (Number(po.annAmount) || 0) * fxOf(po, plan) * Math.max(1, Number(po.annYears) || 1); const exp = tp != null && totalAnn ? y.ann * Math.min(1, tp / totalAnn) : y.ann * 0.9; zatsu += Math.max(0, y.ann - exp) }
     if (y.lump) { const gain = y.lump - (tp ?? y.lump); ichiji += Math.max(0, gain - 500000) / 2 }
-    if (y.premium || y.ann || y.lump) items.push({ name: po.name || POLICY_KINDS[po.kind] || '保険', premium: y.premium, ann: y.ann, lump: y.lump })
+    if (y.premium || y.ann || y.lump) items.push({ id: po.id, name: po.name || POLICY_KINDS[po.kind] || '保険', premium: y.premium, ann: y.ann, lump: y.lump, mode: po.mode, startYm: po.startYm, payMonth: po.payMonth })
   }
   return { premium, ann, lump, zatsu, ichiji, items }
 }
@@ -54,4 +54,33 @@ export function lifeInsFromPolicies(plan, by, year) {
     if (y.premium) out[po.ded] = (out[po.ded] || 0) + Math.round(y.premium)
   }
   return out
+}
+
+/* 保険の記録（リスク・保険の ld_insurance_policies）を見通しの契約に。記録にない項目（払込の終わり・控除の区分・年金の年数など）は
+   plan.policyExtra[id] で上書きする。団体保険・共済会・企業年金などは在職中だけ払う（退職で終わる）とみなす */
+const GROUP_RE = /団体|グループ|共済会|企業年金|拠出型|団信/
+const KIND_OF = { pension: 'annuity', medical: 'medical', cancer: 'medical', life: 'whole', earthquake: 'other', fire: 'other', liability: 'other', other: 'other' }
+export const EXTRA_KEYS = ['kind', 'currency', 'payUntil', 'startYm', 'payMonth', 'ded', 'annStart', 'annYears', 'annAmount', 'lumpAge', 'lumpAmount', 'off']
+export function policyDefaults(r, { partnerName, retireAge = 65 } = {}) {
+  const nm = `${r.name || ''} ${r.insurer || ''}`
+  const m = /(\d{2})歳払込/.exec(nm)
+  return {
+    kind: KIND_OF[r.type] || 'other', currency: /米ドル|ドル建/.test(nm) ? 'USD' : 'JPY',
+    payUntil: m ? Number(m[1]) : GROUP_RE.test(nm) ? retireAge : null,
+    group: GROUP_RE.test(nm), ded: 'none',
+    annStart: r.pension_start_age ?? null, annYears: r.pension_years ?? (r.pension_yearly ? 10 : null), annAmount: r.pension_yearly ? Number(r.pension_yearly) * 10000 : null,
+    holder: partnerName && r.insured === partnerName ? 'partner' : 'self',
+  }
+}
+export function linkPolicies(rows = [], extra = {}, opt = {}) {
+  return rows.filter(r => !r.archived).map(r => {
+    const d = policyDefaults(r, opt), x = extra[r.id] || {}
+    // 記録の保険料は円（ドル建てでも円の引き落とし額）なので、通貨は円のまま計算し、年金額も記録の円の値
+    return { id: r.id, linked: true, name: r.name, insurer: r.insurer, premium: Number(r.premium) || 0, mode: r.premium_freq === 'yearly' ? 'year' : 'month', ...d, currency: 'JPY', ...x, fxNote: d.currency === 'USD' }
+  }).filter(p => !p.off)
+}
+// 保存するときは、記録から作った契約（linked）は params に残さない
+export function stripLinked(p) {
+  if (p._linkedPolicies) { delete p.policies; delete p._linkedPolicies }
+  return p
 }

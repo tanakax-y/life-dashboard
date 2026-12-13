@@ -3,7 +3,7 @@ import { html, useState, useMemo, uuid, cls } from '../lib.js'
 import { Card, Stat, Tabs, useLocal } from '../ui.js'
 import { StackedColumns } from '../charts.js'
 import { BENEFITS, benefitCfg, benefitFlows, benefitsByYear } from '../benefits.js'
-import { POLICY_KINDS, DED_LABEL, policyFlows, lifeInsFromPolicies, totalPremium, fxOf } from '../policies.js'
+import { DED_LABEL, policyFlows, lifeInsFromPolicies, EXTRA_KEYS } from '../policies.js'
 import { useFin } from '../store.js'
 import { W, savePlan } from './money-income.js'
 
@@ -63,35 +63,42 @@ export function Benefits({ s, sim }) {
 /* 保険の契約の表 */
 function Policies({ s, sim }) {
   const plan = sim.plan
+  const linked = !!plan._linkedPolicies
   const by = s.profile.birthday ? Number(s.profile.birthday.slice(0, 4)) : new Date().getFullYear() - 40
   const Y = new Date().getFullYear(), age = Y - by
   const [P, setP] = useState(() => JSON.parse(JSON.stringify(plan.policies || [])))
   const [fx, setFx] = useState(plan.fx ?? 150)
   const [dirty, setDirty] = useState(false)
   const up = (i, k, v) => { setP(ps => ps.map((p, j) => (j === i ? { ...p, [k]: v } : p))); setDirty(true) }
-  const pl = { ...plan, policies: P, fx }
+  const pl = { ...plan, policies: P.filter(p => !p.off), fx }
   const now = policyFlows(pl, by, age)
   const ded = lifeInsFromPolicies(pl, by, Y)
-  const save = () => { savePlan(sim, p => { p.policies = P; p.fx = fx }); setDirty(false) }
-  const toTax = () => savePlan(sim, p => { p.policies = P; p.fx = fx; p.tax = { ...(p.tax || {}), lifeIns: ded } })
-  const ni = (v, on, w = 76, step = 'any') => html`<input class="cell-in num" type="number" step=${step} style=${{ width: `${w}px` }} value=${v ?? ''} onInput=${e => on(e.target.value === '' ? null : Number(e.target.value))} />`
+  const extraOf = () => Object.fromEntries(P.map(p => [p.id, Object.fromEntries(EXTRA_KEYS.filter(k => p[k] !== undefined).map(k => [k, p[k]]))]))
+  const write = p => { if (linked) p.policyExtra = extraOf(); else p.policies = P; p.fx = fx }
+  const save = () => { savePlan(sim, write); setDirty(false) }
+  const toTax = () => savePlan(sim, p => { write(p); p.tax = { ...(p.tax || {}), lifeIns: ded } })
+  const ni = (v, on, w = 76, step = 'any', ph) => html`<input class="cell-in num" type="number" step=${step} placeholder=${ph ?? ''} style=${{ width: `${w}px` }} value=${v ?? ''} onInput=${e => on(e.target.value === '' ? null : Number(e.target.value))} />`
   const sel = (v, on, opts) => html`<select class="cell-in" value=${v || ''} onChange=${e => on(e.target.value)}>${Object.entries(opts).map(([k, l]) => html`<option value=${k} selected=${v === k}>${l}</option>`)}</select>`
-  return html`<${Card} title="保険" sub=${`保険料は将来の見通しの支出に、年金・満期金は収入に入ります（年金は雑所得、満期金は一時所得で税を引く）。金額は契約の通貨（円・ドル）で1回の額。今年の保険料 ${W(now.premium, 1)}万円`} pad=${false}
-    right=${html`<span class="small muted">1ドル</span>${ni(fx, v => { setFx(v); setDirty(true) }, 60)}<span class="small muted">円</span>${dirty && html`<button class="btn small" onClick=${save}>保存</button>`}<button class="btn small ghost" onClick=${() => { setP(ps => [...ps, { id: uuid(), name: '', kind: 'annuity', currency: 'JPY', premium: null, mode: 'month', startYm: null, payUntil: 60, ded: 'pensionNew' }]); setDirty(true) }}>契約を足す</button>`}>
+  const yearly = p => (Number(p.premium) || 0) * (p.mode === 'year' ? 1 : 12) * (p.currency === 'USD' ? fx : 1)
+  return html`<${Card} title="保険" sub=${linked
+      ? `「リスク・保険」に登録した契約をそのまま使います（名前・保険料・年金の額を直すときはそちらで）。ここでは見通しのための前提だけを決めます：何歳まで払うか（空欄なら一生）・年払いの月・控除の区分・年金を何年受け取るか・満期金。団体保険・共済会・企業年金は退職（${s.profile.retire_age || 65}歳）で払い終わる前提にしています。今年の保険料 ${W(now.premium, 1)}万円`
+      : `保険料は将来の見通しの支出に、年金・満期金は収入に入ります。「リスク・保険」に契約を登録すると、そちらを使います。今年の保険料 ${W(now.premium, 1)}万円`} pad=${false}
+    right=${html`${!linked && html`<span class="small muted">1ドル</span>${ni(fx, v => { setFx(v); setDirty(true) }, 60)}<span class="small muted">円</span>`}${dirty && html`<button class="btn small" onClick=${save}>保存</button>`}${!linked && html`<button class="btn small ghost" onClick=${() => { setP(ps => [...ps, { id: uuid(), name: '', kind: 'annuity', currency: 'JPY', premium: null, mode: 'month', startYm: null, payUntil: 60, ded: 'pensionNew' }]); setDirty(true) }}>契約を足す</button>`}`}>
     <div class="tbl-wrap"><table class="tbl small edit">
-      <thead><tr><th>名前</th><th>種類</th><th>通貨</th><th class="num">保険料</th><th></th><th>払い始め</th><th class="num">何歳まで払う</th><th>控除</th><th class="num">年金：何歳から</th><th class="num">何年</th><th class="num">年額</th><th class="num">満期金：何歳</th><th class="num">額</th><th class="num">払込の合計</th><th></th></tr></thead>
-      <tbody>${P.map((p, i) => { const tp = totalPremium(p, { fx }, by); return html`<tr>
-        <td><input class="cell-in" style="width:150px" value=${p.name || ''} placeholder="会社・商品" onInput=${e => up(i, 'name', e.target.value)} /></td>
-        <td>${sel(p.kind, v => up(i, 'kind', v), POLICY_KINDS)}</td><td>${sel(p.currency, v => up(i, 'currency', v), { JPY: '円', USD: 'ドル' })}</td>
-        <td>${ni(p.premium, v => up(i, 'premium', v), 84)}</td><td>${sel(p.mode, v => up(i, 'mode', v), { month: '月', year: '年' })}</td>
-        <td><input class="cell-in" type="month" value=${p.startYm || ''} onInput=${e => up(i, 'startYm', e.target.value || null)} /></td>
-        <td>${ni(p.payUntil, v => up(i, 'payUntil', v), 50, 1)}</td><td>${sel(p.ded, v => up(i, 'ded', v), DED_LABEL)}</td>
+      <thead><tr>${linked && html`<th>入れる</th>`}<th>契約</th><th class="num">保険料</th><th class="num">年あたり</th><th class="num">何歳まで払う<br /><small>（本人の年齢）</small></th><th class="num">年払いの月</th><th>控除の区分</th><th class="num">年金：何歳から</th><th class="num">何年</th><th class="num">年額（円）</th><th class="num">満期金：何歳</th><th class="num">額（円）</th>${!linked && html`<th></th>`}</tr></thead>
+      <tbody>${P.map((p, i) => html`<tr class=${cls(p.off && 'muted')}>
+        ${linked && html`<td><input type="checkbox" checked=${!p.off} onChange=${e => up(i, 'off', !e.target.checked)} /></td>`}
+        <td>${linked ? html`<b>${p.name}</b><div class="muted small">${p.insurer || ''}${p.holder === 'partner' ? '・パートナー' : ''}${p.group ? '・団体/会社' : ''}</div>` : html`<input class="cell-in" style="width:150px" value=${p.name || ''} placeholder="会社・商品" onInput=${e => up(i, 'name', e.target.value)} />`}</td>
+        <td class="num">${linked ? `${(Number(p.premium) || 0).toLocaleString()}円/${p.mode === 'year' ? '年' : '月'}` : html`${ni(p.premium, v => up(i, 'premium', v), 84)}${sel(p.mode, v => up(i, 'mode', v), { month: '月', year: '年' })}`}</td>
+        <td class="num muted">${W(yearly(p), 1)}万</td>
+        <td>${ni(p.payUntil, v => up(i, 'payUntil', v), 50, 1, '一生')}</td>
+        <td>${p.mode === 'year' ? ni(p.payMonth, v => up(i, 'payMonth', v), 44, 1, '1') : html`<span class="muted small">毎月</span>`}</td>
+        <td>${sel(p.ded, v => up(i, 'ded', v), DED_LABEL)}</td>
         <td>${ni(p.annStart, v => up(i, 'annStart', v), 50, 1)}</td><td>${ni(p.annYears, v => up(i, 'annYears', v), 44, 1)}</td><td>${ni(p.annAmount, v => up(i, 'annAmount', v), 90)}</td>
         <td>${ni(p.lumpAge, v => up(i, 'lumpAge', v), 50, 1)}</td><td>${ni(p.lumpAmount, v => up(i, 'lumpAmount', v), 90)}</td>
-        <td class="num muted">${tp != null ? `${W(tp, 0)}万` : '—'}</td>
-        <td><button class="icon-btn" onClick=${() => { setP(ps => ps.filter((_, j) => j !== i)); setDirty(true) }}>✕</button></td></tr>` })}</tbody>
+        ${!linked && html`<td><button class="icon-btn" onClick=${() => { setP(ps => ps.filter((_, j) => j !== i)); setDirty(true) }}>✕</button></td>`}</tr>`)}</tbody>
     </table></div>
-    <div class="row-end" style="padding:8px 16px"><span class="small muted">今年の生命保険料（控除の区分ごと）：${Object.entries(ded).map(([k, v]) => `${DED_LABEL[k]} ${v.toLocaleString()}円`).join('・') || 'なし'}</span><span style="flex:1"></span>
+    <div class="row-end" style="padding:8px 16px"><span class="small muted">今年の生命保険料（控除の区分ごと）：${Object.entries(ded).map(([k, v]) => `${DED_LABEL[k]} ${v.toLocaleString()}円`).join('・') || '区分を選ぶと出ます'}</span><span style="flex:1"></span>
       <button class="btn small ghost" disabled=${!Object.keys(ded).length} onClick=${toTax}>「収入と税」の生命保険料に入れる</button></div>
   <//>`
 }

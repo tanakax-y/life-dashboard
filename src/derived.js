@@ -3,6 +3,7 @@ import { useMemo, todayKey } from './lib.js'
 import { defaultPlan, financialAssets, buildFlows, runMonteCarlo, summarize, whatifMarket, runBuckets, bucketBalances, defaultBuckets, BUCKET_KEYS, DIV_TAX } from './sim.js'
 import { loansForSim } from './loan.js'
 import { payoutMode } from './flows-plus.js'
+import { linkPolicies } from './policies.js'
 import { summarizeLifelog, learnTime, exerciseTime, learnPerWeek } from './analysis.js'
 import { useStudyplusWindow } from './studyplus.js'
 import { S } from './store.js'
@@ -19,7 +20,13 @@ export function tripEvents(trips = []) {
 
 export function currentPlan(s = S) {
   const row = s.ld_cf_plans.find(p => p.is_default) || s.ld_cf_plans[0] || null
-  const plan = row?.params?.incomes ? row.params : defaultPlan(s.profile, s.ld_people)
+  let plan = row?.params?.incomes ? row.params : defaultPlan(s.profile, s.ld_people)
+  // 保険は「リスク・保険」の記録とつなぐ（記録があれば、前提の保険の表のかわりに使う）
+  const ins = (s.ld_insurance_policies || []).filter(x => !x.archived)
+  if (ins.length) {
+    const partner = (s.ld_people || []).find(p => p.relation === 'partner')
+    plan = { ...plan, policies: linkPolicies(ins, plan.policyExtra || {}, { partnerName: partner?.name, retireAge: s.profile?.retire_age || 65 }), _linkedPolicies: true }
+  }
   return { row, plan }
 }
 

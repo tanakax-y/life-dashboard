@@ -7,6 +7,8 @@ import { LineChart, Columns, Donut, Spark, manTick, BalanceBars } from '../chart
 import { financialAssets, latestBalances, isFxAccount, EDU_COURSES, EDU_COST, EXPENSE_TYPES, schoolStage, defaultPlan, EDU_UNIT, JUKU_LABEL, UNIV_KEYS, defaultEduDetail, eduDetailYear, WHATIF_TYPES } from '../sim.js'
 import { KIND_LABEL } from '../analysis.js'
 import { useSim, computeSim, currentPlan } from '../derived.js'
+import { stripLinked } from '../policies.js'
+import { LivingFromBook } from './money-living.js'
 import { PeopleIssues } from './common.js'
 import { useFin } from '../store.js'
 import { Kakei, Daily, TxBrowser } from './money-kakei.js'
@@ -279,7 +281,7 @@ function PlanEditor({ s, sim }) {
   const [p, setP] = useState(() => JSON.parse(JSON.stringify(sim.plan)))
   const [dirty, setDirty] = useState(false)
   const upd = f => { setP(o => { const n = JSON.parse(JSON.stringify(o)); f(n); return n }); setDirty(true) }
-  const save = () => { const params = { ...p, sample: false }; if (sim.row) api.update('ld_cf_plans', sim.row.id, { params }); else api.add('ld_cf_plans', { name: '基本プラン', params, is_default: true }); setDirty(false) }
+  const save = () => { const params = stripLinked(JSON.parse(JSON.stringify({ ...p, sample: false }))); if (sim.row) api.update('ld_cf_plans', sim.row.id, { params }); else api.add('ld_cf_plans', { name: '基本プラン', params, is_default: true }); setDirty(false) }
   const reset = () => { if (confirm('前提をサンプルの初期値に戻しますか？（保存するまで反映されません）')) { setP(defaultPlan(s.profile, s.ld_people)); setDirty(true) } }
   const kids = s.ld_people.filter(x => x.relation === 'child')
   const age = ageAt(s.profile.birthday) ?? 40
@@ -318,6 +320,7 @@ function PlanEditor({ s, sim }) {
       </table></div>
       <div class="card-f"><button class="btn small soft" onClick=${() => upd(n => { n.incomes.push({ id: uuid(), name: '収入', who: 'self', type: 'other', amount: 0, from: age, to: age + 10, growth: 0 }) })}><${Icon} name="plus" size="14" /> 収入を追加</button></div>
     <//>
+    <${LivingFromBook} s=${s} p=${p} upd=${upd} age=${age} />
     <${Card} title="支出（万円/年）" sub="インフレ連動にした項目は、インフレ率で毎年増えます。教育費・未来の出来事の費用は自動で入るので、ここには入れない" pad=${false}>
       <div class="tbl-wrap"><table class="tbl edit">
         <thead><tr><th>名前</th><th>種類</th><th class="num">金額</th><th class="num">何歳から</th><th class="num">何歳まで</th><th style="text-align:center">インフレ連動</th><th></th></tr></thead>

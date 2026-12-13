@@ -2,7 +2,8 @@
 // buildFlows（src/sim.js）が年ごとに使う。金額は万円で返す
 import { incomeYears, salaryYear, YEN } from './income.js'
 import { patternList, payoutRows } from './pension.js'
-import { benefitsByYear } from './benefits.js'
+import { benefitsByYear, BENEFITS } from './benefits.js'
+const BENEFIT_INCOME = new Set(BENEFITS.filter(b => b.kind === 'income').map(b => b.name))
 import { policyFlows } from './policies.js'
 
 export const NENKIN1_MONTHLY = 17920 // 国民年金保険料（2026年度・月額の目安）
@@ -40,9 +41,11 @@ export function extraFlows(plan, ctx, age0, endAge, opts = {}) {
   if (salaryMode(plan)) {
     for (const r of incomeYears(plan, ctx, y0, by + endAge)) {
       const age = r.year - by
-      if (r.gross > 0) add(age, { k: 'in', name: '本人の給与（額面から手取り）', v: Math.max(0, r.netPaid) / YEN, c: 'work', self: true, gross: r.gross / YEN, tax: (r.si.total + r.tax.incomeTax + r.residentPaid) / YEN })
-      else if (r.residentPaid > 0) add(age, { k: 'out', name: '前の年の所得の住民税', v: r.residentPaid / YEN, c: 'tax' })
-      if (r.furusato) add(age, { k: 'out', name: 'ふるさと納税（寄附。翌年の住民税で戻る）', v: r.furusato / YEN, c: 'other' })
+      if (r.gross > 0) {
+        add(age, { k: 'in', name: '本人の給与（額面）', v: r.gross / YEN, c: 'work', self: true })
+        add(age, { k: 'out', name: '給与の社会保険料・所得税・住民税', v: (r.si.total + r.tax.incomeTax + r.residentPaid) / YEN, c: 'tax', selfTax: true, si: r.si.total / YEN, it: r.tax.incomeTax / YEN, rs: r.residentPaid / YEN })
+      } else if (r.residentPaid > 0) add(age, { k: 'out', name: '前の年の所得の住民税', v: r.residentPaid / YEN, c: 'tax' })
+      if (r.furusato) add(age, { k: 'out', name: 'ふるさと納税（寄附。翌年の住民税で戻る）', v: r.furusato / YEN, c: 'tax' })
     }
   }
   // 老後の受け取り（選んだパターン）
@@ -73,15 +76,19 @@ export function extraFlows(plan, ctx, age0, endAge, opts = {}) {
     const B = benefitsByYear(plan, people, y0, by + endAge)
     for (const [y, o] of Object.entries(B)) {
       const age = Number(y) - by
-      if (o.income) add(age, { k: 'in', name: '子育ての給付（児童手当・018サポートなど）', v: o.income / YEN, c: 'other' })
-      if (o.saving) add(age, { k: 'in', name: '無償化・助成で浮く額（給食・授業料・医療）', v: o.saving / YEN, c: 'other' })
+      for (const [nm, v] of Object.entries(o.items)) if (BENEFIT_INCOME.has(nm) && v) add(age, { k: 'in', name: nm, v: v / YEN, c: 'benefit', benefit: true })
+      // 無償化・助成は現金の入金ではなく「教育費が減る分」。医療費助成は家計の実績（生活費）にもう入っているので数えない
+      if (plan.education?.enabled) {
+        const sv = Object.entries(o.items).filter(([nm]) => !BENEFIT_INCOME.has(nm) && nm !== '子どもの医療費助成').reduce((x, [, v]) => x + v, 0)
+        if (sv) add(age, { k: 'out', name: '教育費のうち無償化・助成で減る分（給食・授業料）', v: -sv / YEN, c: 'edu' })
+      }
     }
   }
   // 保険：保険料（老後の受け取りを使わないときは受け取りもここで）
   if (plan.policies?.length) {
     for (let age = age0; age <= endAge; age++) {
       const pf = policyFlows(plan, by, age)
-      if (pf.premium) add(age, { k: 'out', name: '保険料（保険の表）', v: pf.premium / YEN, c: 'insurance' })
+      for (const it of pf.items) if (it.premium) add(age, { k: 'out', name: `保険料：${it.name}`, v: it.premium / YEN, c: 'insurance', policy: it })
       if (!pay && pf.ann + pf.lump) add(age, { k: 'in', name: '保険の年金・満期金', v: (pf.ann + pf.lump) / YEN, c: 'other' })
     }
   }

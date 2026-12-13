@@ -2,7 +2,7 @@
 // 受け取り方のパターンごとに年ごとの手取りにして比べる。選んだパターンを将来の見通しで使う
 import { html, useState, useMemo, round, uuid, cls } from '../lib.js'
 import { Card, Stat, Tabs, Modal, useLocal } from '../ui.js'
-import { LineChart } from '../charts.js'
+import { LineChart, StackedColumns } from '../charts.js'
 import { estimatePension, retirementAt, patternList, comparePatterns, startFactor, KAKYU_DEFAULT, BASIC_FULL } from '../pension.js'
 import { W, savePlan } from './money-income.js'
 
@@ -39,23 +39,24 @@ export function Payout({ s, sim }) {
   return html`
     <div class="toolbar"><span class="muted small">${end}歳までの合計で比べます（前提の「何歳まで」）。金額は名目（インフレで割り引かない）</span><span style="flex:1"></span><button class="btn small" onClick=${() => setOpen(true)}>前提を直す</button></div>
     <div class="stats">
-      <${Stat} label="公的年金（本人・65歳から）" value=${Wu(pen.basic + pen.kosei)} sub=${`基礎 ${W(pen.basic)}・厚生 ${W(pen.kosei)}${plan.pension?.override?.kosei != null && plan.pension.override.kosei !== '' ? '（定期便）' : `（推計・加入 ${Math.round(pen.months / 12)}年）`}`} />
-      <${Stat} label=${`退職金（${sel.leave}歳）`} value=${Wu(sel.ret.total + sel.extra)} sub=${`一時金 ${W(sel.ret.lump)}・年金部分 ${W(sel.ret.annuity)}${sel.extra ? `・補填金 ${W(sel.extra)}` : ''}`} />
-      <${Stat} label=${`DC（${sel.dcAge}歳）`} value=${Wu(sel.dcVal)} sub=${sel.dcVal ? '将来の見通しの DC の試算から' : '「前提」の区分ごとの前提で DC を入れると出ます'} />
+      <${Stat} label="公的年金（本人・65歳から受け取るときの年額）" value=${Wu(pen.basic + pen.kosei)} sub=${`基礎 ${W(pen.basic)}・厚生 ${W(pen.kosei)}${plan.pension?.override?.kosei != null && plan.pension.override.kosei !== '' ? '（定期便）' : `（推計・加入 ${Math.round(pen.months / 12)}年）`}`} />
+      <${Stat} label=${`退職金（${sel.leave}歳で辞めるときの総額）`} value=${Wu(sel.ret.total + sel.extra)} sub=${`一時金 ${W(sel.ret.lump)}・年金部分 ${W(sel.ret.annuity)}${sel.extra ? `・補填金 ${W(sel.extra)}` : ''}`} />
+      <${Stat} label=${`DC（${sel.dcAge}歳時点の残高の見込み）`} value=${Wu(sel.dcVal)} sub=${sel.dcVal ? '将来の見通しの DC の試算から' : '「前提」の区分ごとの前提で DC を入れると出ます'} />
       <${Stat} label=${`手取りがいちばん多い受け取り方（${end}歳まで）`} value=${best !== res[0] ? `+${Wu(best.diff)}` : Wu(best.total.net)} sub=${`${best.pat.name}${best !== res[0] ? `（基準との差。合計 ${Wu(best.total.net)}）` : ''}`} />
     </div>
-    <${Card} title="受け取り方を比べる" sub="セルを直すとすぐ計算し直します（保存で残ります）。公的年金の開始は 60〜75歳（0.5 で6か月）。退職金の年金部分・DC は一時金か年金かと年数" pad=${false}
+    <${Card} title="受け取り方を比べる" sub=${`1行が1つの受け取り方です。左側（設定）で「何歳から受け取り始めるか」「一時金か年金か」を決めると、右側に ${end}歳までの合計（万円・額面と手取り）が出ます。いちばん上の行が比べる基準。行を押すと、下の図と表がその受け取り方になります`} pad=${false}
       right=${html`${dirty && html`<button class="btn small" onClick=${save}>保存</button>`}<button class="btn small ghost" onClick=${() => { setPats(ps => [...ps, { ...ps[0], id: uuid(), name: `自分のパターン${ps.length - 3}` }]); setDirty(true) }}>パターンを足す</button>`}>
       <div class="tbl-wrap"><table class="tbl small edit">
-        <thead><tr><th>パターン</th><th class="num">基礎年金</th><th class="num">厚生年金</th><th class="num">パートナー</th><th>退職金の年金部分</th><th>DC</th>
-          <th class="num">受け取りの合計</th><th class="num">税</th><th class="num">社会保険料</th><th class="num">手取り</th><th class="num">基準との差</th><th>基準に追いつく</th><th>見通しに使う</th><th></th></tr></thead>
+        <thead><tr><th rowspan="2">受け取り方</th><th class="grp" colspan="5">設定：いつ・どう受け取るか</th><th class="grp" colspan="6">${end}歳までの合計（万円）</th><th rowspan="2">見通しに<br />使う</th><th rowspan="2"></th></tr>
+          <tr><th class="num" title="老齢基礎年金を受け取り始める年齢。65歳より早いと1か月 −0.4%、遅いと +0.7%">基礎年金<br /><small>何歳から</small></th><th class="num" title="老齢厚生年金を受け取り始める年齢">厚生年金<br /><small>何歳から</small></th><th class="num">パートナーの年金<br /><small>何歳から（相手の年齢）</small></th><th title="退職金のうち年金で受け取れる部分を、一時金でもらうか、年金で何年かに分けてもらうか">退職金の年金部分<br /><small>一時金か年金か</small></th><th title="DC の残高を何歳で、一時金か年金（何年）で受け取るか">DC<br /><small>いつ・どう</small></th>
+          <th class="num" title="公的年金・退職金・DC・保険を受け取る額の合計（税引前）">受け取る額<br /><small>額面</small></th><th class="num">税</th><th class="num" title="国民健康保険・介護保険料（給与のない年）">社会保険料</th><th class="num">手取り</th><th class="num" title="基準の行との手取りの差">基準との差</th><th title="長生きするほど得になる受け取り方（繰下げなど）が、基準の累計を追い越す年齢">基準を追い越す<br />年齢</th></tr></thead>
         <tbody>${res.map((r, i) => { const p = r.pat; return html`<tr class=${cls(p.id === selId && 'now')} onClick=${() => setSelId(p.id)}>
           <td><i class="sw" style=${{ background: COLORS[i % COLORS.length] }}></i><input class="cell-in" style="width:200px" value=${p.name} onInput=${e => upd(i, 'name', e.target.value)} /></td>
           <td class="num">${num(p.selfBasic, v => upd(i, 'selfBasic', v), { step: 0.5 })}<div class="muted">${fTxt(p.selfBasic)}</div></td>
           <td class="num">${num(p.selfKosei, v => upd(i, 'selfKosei', v), { step: 0.5 })}<div class="muted">${fTxt(p.selfKosei)}</div></td>
           <td class="num">${num(p.partnerStart, v => upd(i, 'partnerStart', v), { step: 0.5 })}</td>
-          <td><select class="cell-in" value=${p.db} onChange=${e => upd(i, 'db', e.target.value)}><option value="lump" selected=${p.db === 'lump'}>一時金</option><option value="annuity" selected=${p.db === 'annuity'}>年金</option></select>${p.db === 'annuity' && html` ${num(p.dbYears, v => upd(i, 'dbYears', v), { w: 44 })}年`}</td>
-          <td><select class="cell-in" value=${p.dc} onChange=${e => upd(i, 'dc', e.target.value)}><option value="lump" selected=${p.dc === 'lump'}>一時金</option><option value="annuity" selected=${p.dc === 'annuity'}>年金</option></select> ${num(p.dcAge, v => upd(i, 'dcAge', v), { w: 44 })}歳${p.dc === 'annuity' && html`・${num(p.dcYears, v => upd(i, 'dcYears', v), { w: 44 })}年`}</td>
+          <td class="nowrap"><select class="cell-in" value=${p.db} onChange=${e => upd(i, 'db', e.target.value)}><option value="lump" selected=${p.db === 'lump'}>一時金</option><option value="annuity" selected=${p.db === 'annuity'}>年金</option></select>${p.db === 'annuity' && html` ${num(p.dbYears, v => upd(i, 'dbYears', v), { w: 44 })}年`}</td>
+          <td class="nowrap"><select class="cell-in" value=${p.dc} onChange=${e => upd(i, 'dc', e.target.value)}><option value="lump" selected=${p.dc === 'lump'}>一時金</option><option value="annuity" selected=${p.dc === 'annuity'}>年金</option></select> ${num(p.dcAge, v => upd(i, 'dcAge', v), { w: 44 })}歳${p.dc === 'annuity' && html`・${num(p.dcYears, v => upd(i, 'dcYears', v), { w: 44 })}年`}</td>
           <td class="num">${W(r.total.gross, 0)}</td><td class="num muted">${W(r.total.tax, 0)}</td><td class="num muted">${W(r.total.premium, 0)}</td><td class="num b">${W(r.total.net, 0)}</td>
           <td class=${cls('num', r.diff > 0 ? 'pos' : r.diff < 0 && 'neg')}>${i ? `${r.diff >= 0 ? '+' : '−'}${W(Math.abs(r.diff), 0)}` : '基準'}</td>
           <td class="small">${i ? (r.cross != null ? `${r.cross}歳から` : r.diff < 0 ? 'なし' : '—') : ''}</td>
@@ -65,7 +66,7 @@ export function Payout({ s, sim }) {
       <p class="hint" style="padding:0 16px">税・社会保険料は受け取りにかかる分（給与のある年は増えた税だけ、給与のない年は国民健康保険・介護保険料も）。一時金は退職所得（勤続年数の控除・1/2課税）で、同じ年はまとめて、DC の一時金のあと10年以内の退職金・退職金のあと20年以内の DC は控除を調整します。</p>
     <//>
     <div class="grid g-2-1">
-      <${Card} title=${view === 'ahead' ? '基準との差（累計の手取り）' : '累計の手取り'} sub="本人の年齢ごと。線が0を上に越えた年齢から、そのパターンのほうが得" right=${html`<${Tabs} small tabs=${[['ahead', '基準との差'], ['cum', '累計']]} value=${view} onChange=${setView} />`}>
+      <${Card} title=${view === 'ahead' ? '基準との差（その年齢までの手取りの累計）' : 'その年齢までの手取りの累計'} sub="本人の年齢ごと。累計なので線で。繰下げの線は、受け取らない間は基準より下がり、受け取り始めると戻ってきます。0を上に越える年齢より長生きすると、そのパターンのほうが得" right=${html`<${Tabs} small tabs=${[['ahead', '基準との差'], ['cum', '累計']]} value=${view} onChange=${setView} />`}>
         <${LineChart} height=${260} xFmt=${v => `${v}歳`} yFmt=${v => `${Math.round(v / 10000)}万`} yZero=${view === 'ahead'}
           series=${res.map((r, i) => ({ name: r.pat.name, color: COLORS[i % COLORS.length], dash: r.pat.id === selId ? null : '5 3', points: r.rows.map((x, k) => ({ x: x.age, y: view === 'ahead' ? (i ? r.ahead[k] : 0) : r.cum[k] })) }))}
           tipFmt=${x => html`<b>${x}歳</b>${res.map((r, i) => { const k = r.rows.findIndex(q => q.age === x); return k >= 0 && html`<div><i class="sw" style=${{ background: COLORS[i % COLORS.length] }}></i>${r.pat.name}：${view === 'ahead' ? (i ? `${r.ahead[k] >= 0 ? '+' : ''}${W(r.ahead[k], 0)}万` : '基準') : `${W(r.cum[k], 0)}万`}</div>` })}`} />
@@ -78,15 +79,13 @@ export function Payout({ s, sim }) {
         </table></div>
       <//>
     </div>
-    <${Card} title=${`年ごとの受け取り：${sel.pat.name}`} sub="万円。行を選ぶには上の表のパターンを押す" pad=${false}>
-      <div class="tbl-wrap" style="max-height:520px"><table class="tbl small">
-        <thead><tr><th>年齢</th><th class="num">基礎年金</th><th class="num">厚生年金</th><th class="num">加給</th><th class="num">パートナー</th><th class="num">退職金（年金）</th><th class="num">DC（年金）</th><th class="num">保険</th><th class="num">一時金</th><th class="num">税</th><th class="num">社会保険料</th><th class="num">手取り</th></tr></thead>
-        <tbody>${sel.rows.map(x => html`<tr class=${cls(x.lumpGross && 'b')}><td class="nowrap">${x.age}歳 <small class="muted">${x.year}${x.salary ? '・給与あり' : ''}</small></td>
-          <td class="num">${W(x.basic)}</td><td class="num">${W(x.kosei)}</td><td class="num">${x.kakyu ? W(x.kakyu) : ''}</td><td class="num">${x.partner ? W(x.partner) : ''}</td>
-          <td class="num">${x.db ? W(x.db) : ''}</td><td class="num">${x.dc ? W(x.dc) : ''}</td><td class="num">${x.ins ? W(x.ins) : ''}</td><td class="num">${x.lumpGross ? W(x.lumpGross, 0) : ''}</td>
-          <td class="num muted">${W(x.tax)}</td><td class="num muted">${x.premium ? W(x.premium) : ''}</td><td class="num b">${W(x.net)}</td></tr>`)}</tbody>
-      </table></div>
+    <${Card} title=${`毎年いくら受け取るか（年額・手取りのもと）：${sel.pat.name}`} sub="万円/年。棒の高さが、その年齢の1年間に受け取る額（税・社会保険料を引く前）。一時金は額が大きく、ほかが見えなくなるので棒には入れず、下に書きます。線（上の図）は累計なので、何歳まで生きると得かを見るときに。棒（この図）は、毎年の暮らしに使えるお金の厚さを見るときに">
+      <${StackedColumns} height=${240} yFmt=${v => `${Math.round(v)}万`} every=${5} tipTitle=${r => r.title}
+        keys=${[{ key: 'pub', label: '公的年金（本人・加給）', color: 'var(--s1)' }, { key: 'partner', label: 'パートナーの年金', color: 'var(--s5)' }, { key: 'db', label: '退職金（年金）', color: 'var(--s2)' }, { key: 'dc', label: 'DC（年金）', color: 'var(--s3)' }, { key: 'ins', label: '保険の年金', color: 'var(--s4)' }]}
+        rows=${sel.rows.map(x => ({ label: `${x.age}`, title: `${x.age}歳（${x.year}年）・手取り ${W(x.net)}万（税 ${W(x.tax)}万・社会保険料 ${W(x.premium || 0)}万を引いたあと）`, values: { pub: (x.basic + x.kosei + x.kakyu) / 10000, partner: (x.partner || 0) / 10000, db: (x.db || 0) / 10000, dc: (x.dc || 0) / 10000, ins: (x.ins || 0) / 10000 } }))} />
+      ${sel.lumps.length > 0 && html`<p class="small">一時金：${sel.lumps.map(l => `${l.year}年 ${l.kinds.map(k => (k === 'dc' ? 'DC' : '退職金')).join('＋')} ${W(l.amount, 0)}万（税 ${W(l.tax, 0)}万を引いて ${W(l.net, 0)}万）`).join('・')}</p>`}
     <//>
+    <${YearTable} sel=${sel} plan=${plan} />
     <p class="hint">公的年金は2026年度の額（基礎年金の満額 ${W(BASIC_FULL, 1)}万円）で、今後の改定（物価・賃金・マクロ経済スライド）は入れていません。繰上げは1か月 −0.4%、繰下げは +0.7%（75歳まで）。加給年金は厚生年金を繰り下げている間は止まります。在職中は、給与と厚生年金の月額の合計が65万円を超えた分の半分が止まります（在職老齢年金）。国民健康保険・介護保険料は江東区の料率を参考にした目安です。</p>
     ${open && html`<${PayoutModal} sim=${sim} s=${s} onClose=${() => setOpen(false)} />`}`
 }
@@ -130,5 +129,40 @@ function PayoutModal({ sim, s, onClose }) {
         </tbody></table><button class="link small" onClick=${() => up(setR, n => { const l = n.table?.[n.table.length - 1]; (n.table ||= []).push({ age: (l?.age ?? 44) + 1, total: l?.total ?? 0, annuity: l?.annuity ?? 0 }) })}>＋ 年齢を足す</button>
         <div class="hint">表の最後の年齢より後は、1年に 一時金 ${ni(R.growLump, v => up(setR, n => { n.growLump = v }), { w: 60 })}万・年金部分 ${ni(R.growAnnuity, v => up(setR, n => { n.growAnnuity = v }), { w: 60 })}万 ずつ増えるとみなします。</div></div>
     </div>
+  <//>`
+}
+
+/* 年ごとの明細：左から「受け取る額（額面）」→「引かれる額」→「手取り」。0 の列は出さない。できごとの年に印 */
+function YearTable({ sel, plan }) {
+  const rows = sel.rows
+  const V = v => (v ? W(v) : '')
+  const IN = [
+    { k: 'basic', l: '基礎年金', g: x => x.basic }, { k: 'kosei', l: '厚生年金', g: x => x.kosei }, { k: 'kakyu', l: '加給年金', g: x => x.kakyu, t: '配偶者が65歳になるまで、本人の厚生年金に上乗せ' },
+    { k: 'partner', l: 'パートナーの年金', g: x => x.partner }, { k: 'db', l: '退職金の年金', g: x => x.db }, { k: 'dc', l: 'DC の年金', g: x => x.dc }, { k: 'ins', l: '保険の年金・満期金', g: x => x.ins },
+  ].filter(c => rows.some(x => c.g(x)))
+  const gross = x => IN.reduce((a, c) => a + (c.g(x) || 0), 0)
+  // できごと：受け取り始め・一時金・給与の終わり
+  const ev = {}
+  const mark = (age, t) => { (ev[age] ||= []).push(t) }
+  for (const c of IN) { const r = rows.find(x => c.g(x)); if (r) mark(r.age, `${c.l}の受け取り開始`) }
+  for (const r of rows) if (r.lumpGross) mark(r.age, `一時金 ${W(r.lumpGross, 0)}万`)
+  const lastSal = [...rows].reverse().find(x => x.salary); if (lastSal) mark(lastSal.age, '給与はこの年まで')
+  const first = rows.find(x => !x.salary && gross(x))
+  return html`<${Card} title=${`年ごとの明細（年額・万円）：${sel.pat.name}`} pad=${false}
+    sub="1行がその年齢の1年間。左の「受け取る額」を足したものから、税・社会保険料を引いたのが右端の「手取り」＝その年に使える老後の収入です。一時金は受け取る年の総額。パターンを変えるには上の表の行を押す">
+    <div style="padding:0 16px 8px"><p class="small">
+      <b>見るところ</b>：右端の「手取り」。${first ? html`給与がなくなってからの最初の年（${first.age}歳）は <b>${W(first.net)}万円/年</b>（月 ${W(first.net / 12)}万円）。` : ''}
+      給与のある年は、受け取りにかかる税は「給与に上乗せで増える分」だけを出し、社会保険料は給与から引かれるので空欄です。給与のない年は国民健康保険・介護保険料（75歳からは後期高齢者医療）を引きます。
+    </p></div>
+    <div class="tbl-wrap" style="max-height:560px"><table class="tbl small fut">
+      <thead><tr><th rowspan="2">年齢</th><th class="grp" colspan=${IN.length + 1}>受け取る額（額面）</th><th class="grp" colspan="2">引かれる額</th><th rowspan="2" class="num">手取り<br /><small>年</small></th><th rowspan="2" class="num">手取り<br /><small>月あたり</small></th><th rowspan="2">できごと</th></tr>
+        <tr>${IN.map(c => html`<th class="num" title=${c.t || ''}>${c.l}</th>`)}<th class="num">一時金</th><th class="num">税</th><th class="num">社会保険料</th></tr></thead>
+      <tbody>${rows.filter(x => gross(x) || x.lumpGross || x.net || ev[x.age]).map(x => html`<tr class=${cls(ev[x.age] && 'b', x.salary && 'muted')}>
+        <td class="nowrap">${x.age}歳 <small class="muted">${x.year}${x.salary ? '・給与あり' : ''}</small></td>
+        ${IN.map(c => html`<td class="num">${V(c.g(x))}</td>`)}<td class="num">${x.lumpGross ? W(x.lumpGross, 0) : ''}</td>
+        <td class="num neg">${x.tax ? `−${W(x.tax)}` : ''}</td><td class="num neg">${x.premium ? `−${W(x.premium)}` : ''}</td>
+        <td class="num b">${V(x.net)}</td><td class="num muted">${x.net && !x.lumpGross ? W(x.net / 12) : ''}</td>
+        <td class="small">${(ev[x.age] || []).join('・')}</td></tr>`)}</tbody>
+    </table></div>
   <//>`
 }

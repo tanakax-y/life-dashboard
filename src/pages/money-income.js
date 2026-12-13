@@ -1,4 +1,5 @@
 // お金：収入と税。月の額面・賞与から、社会保険料・所得税・住民税・手取り、ふるさと納税の上限、住宅ローン控除の効き方を年ごと・月ごとに
+import { stripLinked } from '../policies.js'
 import { html, useState, useMemo, round, cls } from '../lib.js'
 import { api } from '../store.js'
 import { Card, Stat, Tabs, Modal, useLocal } from '../ui.js'
@@ -15,7 +16,7 @@ const ymNow = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 
 export function savePlan(sim, mutate) {
   const p = JSON.parse(JSON.stringify(sim.plan))
-  mutate(p); p.sample = false
+  mutate(p); p.sample = false; stripLinked(p)
   if (sim.row) api.update('ld_cf_plans', sim.row.id, { params: p }); else api.add('ld_cf_plans', { name: '基本プラン', params: p, is_default: true })
 }
 
