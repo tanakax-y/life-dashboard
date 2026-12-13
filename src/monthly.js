@@ -6,17 +6,10 @@ import { benefitFlows } from './benefits.js'
 const round1 = v => Math.round(v * 10) / 10
 import { salaryMode } from './flows-plus.js'
 import { ymAdd } from './loan.js'
+import { CF_COLS, cfCol } from './cf-src.js'
 
-export const MCOLS = [
-  { k: 'salary', l: '給与（額面）', g: 'in' }, { k: 'pension', l: '年金', g: 'in' }, { k: 'benefit', l: '給付', g: 'in' }, { k: 'inOther', l: 'その他', g: 'in' },
-  { k: 'tax', l: '税・社保', g: 'out' }, { k: 'housing', l: '住宅', g: 'out' }, { k: 'living', l: '生活費', g: 'out' }, { k: 'leisure', l: 'ゆとり費', g: 'out' },
-  { k: 'insurance', l: '保険', g: 'out' }, { k: 'edu', l: '教育', g: 'out' }, { k: 'outOther', l: 'その他', g: 'out' },
-]
-const colOf = it => {
-  if (it.k === 'in') return it.c === 'work' ? 'salary' : it.c === 'pension' ? 'pension' : it.benefit || it.c === 'benefit' ? 'benefit' : 'inOther'
-  if (it.c === 'edu' || it.k === 'edu') return 'edu'
-  return ['housing', 'living', 'leisure', 'insurance', 'tax'].includes(it.c) ? it.c : 'outOther'
-}
+export const MCOLS = CF_COLS
+const colOf = cfCol
 
 export function monthlyCF(plan, ctx, rows, loans, fromYm, n = 24) {
   const toYm = ymAdd(fromYm, n - 1)
@@ -53,10 +46,10 @@ export function monthlyCF(plan, ctx, rows, loans, fromYm, n = 24) {
       const s = sal.find(x => x.ym === m.ym)
       if (s?.gross > 0) {
         put(m.ym, { k: 'in', c: 'work', self: true, name: s.bonus ? `本人の給与（月給 ${round1(s.pay / YEN)}万＋賞与 ${round1(s.bonus / YEN)}万）` : '本人の給与（額面）', v: s.gross / YEN })
-        put(m.ym, { k: 'out', c: 'tax', name: '社会保険料', v: s.si / YEN })
-        put(m.ym, { k: 'out', c: 'tax', name: '所得税（源泉）', v: s.incomeTax / YEN })
+        put(m.ym, { k: 'out', c: 'tax', selfTax: true, name: '社会保険料', v: s.si / YEN })
+        put(m.ym, { k: 'out', c: 'tax', selfTax: true, name: '所得税（源泉）', v: s.incomeTax / YEN })
       }
-      if (s?.resident > 0) put(m.ym, { k: 'out', c: 'tax', name: m.ym.slice(5) >= '06' ? `住民税（${y - 1}年の所得の分）` : `住民税（${y - 2}年の所得の分）`, v: s.resident / YEN })
+      if (s?.resident > 0) put(m.ym, { k: 'out', c: 'tax', selfTax: true, name: m.ym.slice(5) >= '06' ? `住民税（${y - 1}年の所得の分）` : `住民税（${y - 2}年の所得の分）`, v: s.resident / YEN })
     }
     for (const p of ben.filter(b => b.ym === m.ym)) put(m.ym, { k: 'in', c: 'benefit', benefit: true, name: `${p.name}（${p.child}・${p.months.length}か月分）`, v: p.amount / YEN })
   }

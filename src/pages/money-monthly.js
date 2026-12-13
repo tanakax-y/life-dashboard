@@ -4,6 +4,7 @@ import { Card, Tabs, useLocal } from '../ui.js'
 import { Columns, manTick } from '../charts.js'
 import { monthlyCF, MCOLS } from '../monthly.js'
 import { CHECKLIST, checkCfg } from '../flows-plus.js'
+import { ItemsByCol, Assumptions, otherNames } from '../cf-src.js'
 import { savePlan } from './money-income.js'
 
 const M = v => (v && Math.abs(v) >= 0.05 ? (Math.round(v * 10) / 10).toLocaleString('ja-JP', { maximumFractionDigits: 1 }) : '')
@@ -15,26 +16,32 @@ export function MonthlyCF({ r, plan }) {
   const months = useMemo(() => monthlyCF(plan, r.ctx, r.det.rows, r.loans, thisYm(), Number(n)), [plan, r, n])
   const low = months.reduce((a, m) => (m.cum < a.cum ? m : a), months[0] || { cum: 0 })
   const minus = months.filter(m => m.cash < 0)
-  const SV = [['invest', '投信へ'], ['espp', '持株会へ'], ['dc', 'DC へ（自分）']]
+  const SV = [['invest', '投信へ'], ['espp', '持株会へ'], ['dc', 'DC へ（自分の拠出）']]
   const sv = SV.filter(([k]) => months.some(m => m.save[k]))
-  const nIn = MCOLS.filter(c => c.g === 'in').length, nOut = MCOLS.filter(c => c.g === 'out').length
-  return html`<${Card} title="これからの月ごとのCF" sub=${`万円。行を押すと内訳。給与は額面（賞与の月を含む）で、税・社保に社会保険料・源泉の所得税・住民税（6月から前の年の所得の分に切り替わる）。児童手当・018サポートは入金の月、住宅ローンは返済予定表、固定資産税は住宅関連費で決めた月、ふるさと納税は${plan.tax?.furusatoMonth || 12}月、年払いの保険は払う月。生活費・ゆとり費などは年額÷12。積立・掛金は「前提」の区分ごとの前提から（持株会の賞与拠出は6・12月）`}
+  // 値のない列は出さない。「その他」の列は中身の名前を見出しに
+  const cols = MCOLS.filter(c => months.some(m => Math.abs(m.c[c.k]) >= 0.05))
+  const nIn = cols.filter(c => c.g === 'in').length, nOut = cols.filter(c => c.g === 'out').length
+  const hdr = c => { const nm = c.other ? otherNames(months.map(m => m.items), c.k) : null; return html`<th class="num" title=${c.t || (nm || []).join('・')}>${c.l}${nm?.length ? html`<br /><small class="muted">${nm.slice(0, 2).join('・')}${nm.length > 2 ? ' ほか' : ''}</small>` : ''}</th>` }
+  const cell = (c, v) => (c.g === 'out' ? html`<td class=${cls('num', v > 0.05 && 'neg')}>${v > 0.05 ? '−' + M(v) : v < -0.05 ? '+' + M(-v) : ''}</td>` : html`<td class="num">${M(v)}</td>`)
+  return html`<${Card} title="これからの月ごとのCF" sub=${`万円。1行がその月に現預金を出入りするお金。収入（＋）から支出（赤の −）を引いたのが「収支」、そこから投信・持株会への積立を引いたのが「現預金の増減」。行を押すと、列ごとの内訳と出どころ（「仮」は自分で確かめていない想定）`}
     right=${html`<${Tabs} small tabs=${[['12', '12か月'], ['24', '24か月'], ['36', '36か月']]} value=${n} onChange=${setN} />`} pad=${false}>
     <div style="padding:0 16px">
+      <${Assumptions} plan=${plan} ctx=${r.ctx} />
       <p class="small">${minus.length ? html`積立のあとで現預金が減る月：<b>${minus.map(m => `${m.ym.slice(2, 4)}/${Number(m.ym.slice(5))}`).slice(0, 14).join('・')}</b>${minus.length > 14 ? ' ほか' : ''}。` : '積立のあとでも現預金が減る月はありません。'}
         ${low && low.cum < 0 ? html` 現預金がいちばん減るのは <b>${low.ym.replace('-', '/')}</b>（いまから ${man(low.cum, { sign: true })}）。` : ''}</p>
       <${Columns} height=${150} data=${months.map(m => ({ x: m.ym, label: `${Number(m.ym.slice(5))}`, value: m.cash, m }))} yFmt=${manTick} color="var(--pos, #1baf7a)" negColor="var(--s8)"
         tipFmt=${q => html`<b>${q.m.ym.replace('-', '/')}</b><div>収入 ${man(q.m.in)}・支出 ${man(q.m.out)}・収支 ${man(q.m.net, { sign: true })}</div><div>積立 ${man(q.m.saveAll)} → 現預金 <b>${man(q.m.cash, { sign: true })}</b>（累計 ${man(q.m.cum, { sign: true })}）</div>`} />
     </div>
     <div class="tbl-wrap" style="max-height:560px"><table class="tbl cf small fut">
-      <thead><tr><th rowspan="2">年月</th><th class="grp" colspan=${nIn}>収入</th><th class="grp" colspan=${nOut}>支出</th><th rowspan="2" class="num">収支</th>${sv.length ? html`<th class="grp" colspan=${sv.length}>積立・掛金</th>` : ''}<th rowspan="2" class="num">現預金の<br />増減</th><th rowspan="2" class="num">累計</th></tr>
-        <tr>${MCOLS.map(c => html`<th class="num">${c.l}</th>`)}${sv.map(([, l]) => html`<th class="num">${l}</th>`)}</tr></thead>
+      <thead><tr><th rowspan="2">年月</th><th class="grp" colspan=${nIn}>収入</th><th class="grp" colspan=${nOut}>支出</th><th rowspan="2" class="num">収支</th>${sv.length ? html`<th class="grp" colspan=${sv.length} title="現預金から積み立てる額（自分の拠出）。会社の DC 掛金・持株会の奨励金は現金を通らないので入れていない">積立（現預金から）</th>` : ''}<th rowspan="2" class="num">現預金の<br />増減</th><th rowspan="2" class="num">累計</th></tr>
+        <tr>${cols.map(hdr)}${sv.map(([, l]) => html`<th class="num">${l}</th>`)}</tr></thead>
       <tbody>${months.map(m => html`<tr class=${cls('click', m.ym.endsWith('-01') && 'b')} onClick=${() => setOpen(open === m.ym ? null : m.ym)}>
-          <td class="nowrap">${m.ym.replace('-', '/')}</td>${MCOLS.map(c => html`<td class="num">${M(m.c[c.k])}</td>`)}
-          <td class=${cls('num b', m.net < 0 && 'neg')}>${m.net >= 0 ? '+' : ''}${M(m.net) || '0'}</td>
-          ${sv.map(([k]) => html`<td class="num muted">${M(m.save[k])}</td>`)}
-          <td class=${cls('num b', m.cash < 0 && 'neg')}>${m.cash >= 0 ? '+' : ''}${M(m.cash) || '0'}</td><td class=${cls('num', m.cum < 0 && 'neg')}>${M(m.cum)}</td></tr>
-        ${open === m.ym && html`<tr class="detail"><td colspan=${MCOLS.length + sv.length + 4}><div class="cf-items">${[...m.items].sort((a, b) => (a.k === 'in' ? 0 : 1) - (b.k === 'in' ? 0 : 1) || b.v - a.v).map(i => html`<span class=${'it-' + (i.k === 'in' ? 'in' : 'out')}>${i.k === 'in' || i.v < 0 ? '＋' : '−'} ${i.name} ${man(Math.abs(i.v))}</span>`)}</div></td></tr>`}`)}</tbody>
+          <td class="nowrap">${m.ym.replace('-', '/')}</td>${cols.map(c => cell(c, m.c[c.k]))}
+          <td class=${cls('num b', m.net < 0 && 'neg')}>${m.net >= 0 ? '+' : '−'}${M(Math.abs(m.net)) || '0'}</td>
+          ${sv.map(([k]) => html`<td class="num muted">${m.save[k] ? '−' + M(m.save[k]) : ''}</td>`)}
+          <td class=${cls('num b', m.cash < 0 && 'neg')}>${m.cash >= 0 ? '+' : '−'}${M(Math.abs(m.cash)) || '0'}</td><td class=${cls('num', m.cum < 0 && 'neg')}>${m.cum < 0 ? '−' : ''}${M(Math.abs(m.cum))}</td></tr>
+        ${open === m.ym && html`<tr class="detail"><td colspan=${cols.length + sv.length + 4}><${ItemsByCol} items=${m.items} plan=${plan} year=${Number(m.ym.slice(0, 4))} monthly
+          extra=${m.saveAll ? html`<div class="cf-g"><h4><span>積立（現預金から）</span><span class="muted">−${M(m.saveAll)}</span></h4>${sv.map(([k, l]) => m.save[k] ? html`<div class="cf-li"><span>${l}<small class="muted">「前提」の区分ごとの前提（積立の額）</small></span><span class="muted">−${M(m.save[k])}</span></div>` : '')}</div>` : ''} /></td></tr>`}`)}</tbody>
     </table></div>
   <//>`
 }

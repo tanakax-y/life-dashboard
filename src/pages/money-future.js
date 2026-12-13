@@ -9,6 +9,7 @@ import { stripLinked } from '../policies.js'
 import { scenarioList } from '../loan.js'
 import { useBook, twr } from './money-book.js'
 import { MonthlyCF, Checklist } from './money-monthly.js'
+import { CF_COLS, cfCol, ItemsByCol, Assumptions, otherNames } from '../cf-src.js'
 
 const ageFmt = v => `${v}歳`
 const BCOLOR = { cash: '#7fb0e6', invest: 'var(--s1)', espp: 'var(--s4)', dc: 'var(--s7)' }
@@ -107,73 +108,53 @@ function WorthChart({ rows, adj, retire }) {
   <//>`
 }
 
-/* 年ごと・月ごとの明細（年金シミュのような列）。月ごとは年額を12で割り、住宅ローンは返済予定表の月の額、持株会の賞与拠出は6・12月 */
+/* 年ごとの明細。収入・支出は現預金を出入りするお金（支出は赤の −）。会社の DC 掛金・持株会の奨励金は現金を通らないので積立の側に */
 const COLS = [
-  { g: '収入', k: 'work', l: '給与（額面）' }, { g: '収入', k: 'pension', l: '年金' }, { g: '収入', k: 'benefit', l: '給付' }, { g: '収入', k: 'divCash', l: '配当（受取）' }, { g: '収入', k: 'inOther', l: 'その他' },
-  { g: '支出', k: 'living', l: '生活費' }, { g: '支出', k: 'leisure', l: 'ゆとり費' }, { g: '支出', k: 'housing', l: '住宅関連' }, { g: '支出', k: 'insurance', l: '保険' }, { g: '支出', k: 'edu', l: '教育' }, { g: '支出', k: 'tax', l: '税・社保' }, { g: '支出', k: 'outOther', l: 'その他' },
-  { g: '', k: 'net', l: '収支', b: true },
-  { g: '移し替え', k: 'cInvest', l: '投信へ' }, { g: '移し替え', k: 'cEspp', l: '持株会へ' }, { g: '移し替え', k: 'cDc', l: 'DC へ' }, { g: '移し替え', k: 'dcPay', l: 'DC 受取' }, { g: '移し替え', k: 'draw', l: '取り崩し' },
-  { g: '年末の資産', k: 'bCash', l: '現預金' }, { g: '年末の資産', k: 'bInvest', l: '投信' }, { g: '年末の資産', k: 'bEspp', l: '持株会' }, { g: '年末の資産', k: 'bDc', l: 'DC' }, { g: '年末の資産', k: 'loanBal', l: 'ローン残高', neg: true }, { g: '年末の資産', k: 'worth', l: '純資産', b: true },
+  ...CF_COLS.filter(c => c.g === 'in').map(c => ({ ...c, g: '収入' })),
+  { g: '収入', k: 'divCash', l: '配当（受取）', t: '持株会の配当を現金で受け取る場合（再投資なら運用益に入る）' },
+  ...CF_COLS.filter(c => c.g === 'out').map(c => ({ ...c, g: '支出', out: true })),
+  { g: '', k: 'net', l: '収支', b: true, always: true, t: '収入 − 支出。現預金に残る額（積立の前）' },
+  { g: '積立（現預金から）', k: 'cInvest', l: '投信へ', save: true, t: '「前提」の区分ごとの前提の毎月の積立' },
+  { g: '積立（現預金から）', k: 'sweep', l: '余りを投信へ', save: true, t: '現預金が「手元に残す額」を超えた分を投信に移す（区分ごとの前提）' },
+  { g: '積立（現預金から）', k: 'cEspp', l: '持株会へ', save: true, t: '持株会の自分の拠出（毎月＋賞与）' },
+  { g: '積立（現預金から）', k: 'cDc', l: 'DC へ（自分）', save: true, t: 'DC の自分の拠出（マッチング拠出・iDeCo）。0 なら出ません' },
+  { g: '会社から', k: 'company', l: 'DC・持株会へ', t: '会社の DC 掛金と持株会の奨励金。給与とは別に会社が出し、現金を通らず DC・持株会に入る' },
+  { g: '現預金へ', k: 'dcPay', l: 'DC から', t: 'DC を受け取って現預金へ（「老後の受け取り」を使うときは収入の年金・一時金に入っているので出ません）' },
+  { g: '現預金へ', k: 'draw', l: '取り崩し', t: '現預金が足りない年に、投信・持株会・DC から取り崩した額' },
+  { g: '年末の資産', k: 'bCash', l: '現預金', always: true }, { g: '年末の資産', k: 'bInvest', l: '投信', always: true }, { g: '年末の資産', k: 'bEspp', l: '持株会' }, { g: '年末の資産', k: 'bDc', l: 'DC' }, { g: '年末の資産', k: 'loanBal', l: 'ローン残高', neg: true }, { g: '年末の資産', k: 'worth', l: '純資産', b: true, always: true },
 ]
 function colsOf(r) {
-  const sumC = (k, c) => (r.items || []).filter(i => i.k === k && i.c === c).reduce((x, i) => x + i.v, 0)
-  const inAll = (r.items || []).filter(i => i.k === 'in').reduce((x, i) => x + i.v, 0)
-  const work = sumC('in', 'work'), pension = sumC('in', 'pension'), benefit = sumC('in', 'benefit')
-  const outC = c => (r.items || []).filter(i => i.k !== 'in' && i.c === c).reduce((x, i) => x + i.v, 0)
-  const living = outC('living'), leisure = outC('leisure'), housing = outC('housing'), insurance = outC('insurance'), edu = outC('edu'), tax = outC('tax')
-  const outAll = (r.items || []).filter(i => i.k !== 'in').reduce((x, i) => x + i.v, 0)
-  return { work, pension, benefit, divCash: r.divCash || 0, inOther: inAll - work - pension - benefit, living, leisure, housing, insurance, edu, tax, outOther: outAll - living - leisure - housing - insurance - edu - tax, net: r.net + (r.divCash || 0),
-    cInvest: (r.contrib?.invest || 0) + (r.sweep || 0), cEspp: r.contrib?.espp || 0, cDc: r.contrib?.dc || 0, dcPay: r.dcPay || 0, draw: r.draw || 0,
+  const o = Object.fromEntries(CF_COLS.map(c => [c.k, 0]))
+  let company = 0
+  for (const i of r.items || []) { const k = cfCol(i); if (k) o[k] += i.v; else company += i.v }
+  return { ...o, divCash: r.divCash || 0, net: r.net + (r.divCash || 0) - company, company,
+    cInvest: r.contrib?.invest || 0, sweep: r.sweep || 0, cEspp: r.contrib?.espp || 0, cDc: r.contrib?.dc || 0, dcPay: r.dcOut == null ? r.dcPay || 0 : 0, draw: r.draw || 0,
     bCash: r.by?.cash, bInvest: r.by?.invest, bEspp: r.by?.espp, bDc: r.by?.dc, loanBal: r.loanBal || 0, worth: r.worth }
 }
 function FlowTable({ s, r, rows, adj, retire, plan }) {
-  const [mode, setMode] = useLocal('fut.tbl', 'year')
   const [open, setOpen] = useState(null)
-  const y0 = rows[0]?.year
-  const [from, setFrom] = useLocal('fut.mfrom', y0)
-  const [span, setSpan] = useLocal('fut.mspan', 3)
   const kids = s.ld_people.filter(p => p.relation === 'child' && p.birthday && !birthdayIssue(p.birthday))
-  const groups = [...new Set(COLS.map(c => c.g))]
-  const head = html`<tr>${mode === 'year' ? html`<th rowspan="2">年</th><th rowspan="2">年齢</th>${kids.map(k => html`<th rowspan="2">${k.name}</th>`)}` : html`<th rowspan="2">年月</th>`}${groups.map(g => html`<th class="grp" colspan=${COLS.filter(c => c.g === g).length}>${g}</th>`)}</tr>
-    <tr>${COLS.map(c => html`<th class="num">${c.l}</th>`)}</tr>`
-  const cell = (c, v) => html`<td class=${cls('num', c.b && 'b', (c.k === 'net' || c.k === 'worth') && v < 0 && 'neg', c.neg && v > 0 && 'neg')}>${c.neg && v > 0 ? '−' + M(v) : c.k === 'net' ? Ms(v) : M(v)}</td>`
-  // 月ごと
-  const months = useMemo(() => {
-    if (mode !== 'month') return []
-    const out = []
-    const B = plan.buckets || {}
-    const loanMonths = y => { const o = {}; for (const L of r.loans || []) { const by = L.byYear[y]; if (by) for (const [m, v] of Object.entries(by.months)) o[m] = (o[m] || 0) + v } return o }
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i]; if (row.year < from || row.year >= Number(from) + Number(span)) continue
-      const prev = i ? rows[i - 1] : { by: r.init, loanBal: rows[0].loanBal, worth: rows[0].worth }
-      const y = colsOf(row), lm = loanMonths(row.year)
-      const loanItem = (row.items || []).filter(it => it.loan).reduce((x, it) => x + it.v, 0)
-      const esppBonus = Number(B.espp?.bonus) || 0
-      for (let m = 1; m <= 12; m++) {
-        const f = m / 12, c = {}
-        for (const k of ['work', 'pension', 'benefit', 'divCash', 'inOther', 'living', 'leisure', 'insurance', 'edu', 'tax', 'outOther', 'cInvest', 'cDc', 'dcPay', 'draw']) c[k] = y[k] / 12
-        c.housing = (y.housing - loanItem) / 12 + (loanItem ? (lm[m] || 0) : 0)
-        c.cEspp = (y.cEspp - esppBonus) / 12 + (m === 6 || m === 12 ? esppBonus / 2 : 0)
-        c.net = c.work + c.pension + c.benefit + c.divCash + c.inOther - c.living - c.leisure - c.housing - c.insurance - c.edu - c.tax - c.outOther
-        const lerp = (a, b2) => (a ?? 0) + ((b2 ?? 0) - (a ?? 0)) * f
-        c.bCash = lerp(prev.by?.cash, row.by?.cash); c.bInvest = lerp(prev.by?.invest, row.by?.invest); c.bEspp = lerp(prev.by?.espp, row.by?.espp); c.bDc = lerp(prev.by?.dc, row.by?.dc)
-        c.loanBal = lerp(prev.loanBal, row.loanBal); c.worth = c.bCash + c.bInvest + c.bEspp + c.bDc - c.loanBal
-        out.push({ ym: `${row.year}/${m}`, row, c })
-      }
-    }
-    return out
-  }, [mode, from, span, rows, r])
-  return html`<${Card} title="年ごと・月ごとの明細" sub=${mode === 'year' ? '万円。行を押すと内訳。給与は額面で、税・社保に社会保険料・所得税・住民税。給付は児童手当・018サポート（給食・授業料の無償化は教育費から引いています）。生活費・ゆとり費は「前提」の支出（家計の実績から作れます）、住宅関連は住宅関連費の表、保険は「リスク・保険」の契約、教育は進路の設定から。収支（収入−支出）の残りは、移し替え（投信・持株会・DC への積立）のあと、現預金の「手元に残す額」を超えた分が投信へ' : '万円。月の数字は年額÷12（住宅ローンは返済予定表の月の額、持株会の賞与拠出は6・12月）。年末の資産は前の年末との間を月でならした目安'} pad=${false}
->
-    <div class="toolbar" style="padding:0 16px 10px"><${Tabs} small tabs=${[['year', '年ごと'], ['month', '月ごと']]} value=${mode} onChange=${setMode} />
-      ${mode === 'month' && html`<select class="small" value=${from} onChange=${e => setFrom(Number(e.target.value))}>${rows.map(x => html`<option value=${x.year} selected=${x.year === Number(from)}>${x.year}年（${x.age}歳）から</option>`)}</select><select class="small" value=${span} onChange=${e => setSpan(Number(e.target.value))}>${[1, 2, 3, 5].map(n => html`<option value=${n} selected=${n === Number(span)}>${n}年分</option>`)}</select>`}</div>
+  const vals = useMemo(() => rows.map(colsOf), [rows])
+  const cols = COLS.filter(c => c.always || vals.some(v => Math.abs(v[c.k] || 0) >= 0.5))
+  const groups = [...new Set(cols.map(c => c.g))]
+  const hdr = c => { const nm = c.other ? otherNames(rows.map(x => x.items), c.k) : null; return html`<th class="num" title=${c.t || (nm || []).join('・')}>${c.l}${nm?.length ? html`<br /><small class="muted">${nm.slice(0, 2).join('・')}${nm.length > 2 ? ' ほか' : ''}</small>` : ''}</th>` }
+  const head = html`<tr><th rowspan="2">年</th><th rowspan="2">年齢</th>${kids.map(k => html`<th rowspan="2">${k.name}</th>`)}${groups.map(g => html`<th class="grp" colspan=${cols.filter(c => c.g === g).length}>${g}</th>`)}</tr>
+    <tr>${cols.map(hdr)}</tr>`
+  const cell = (c, v) => {
+    if (v == null) return html`<td></td>`
+    if (c.out) return html`<td class=${cls('num', v >= 0.5 && 'neg')}>${v >= 0.5 ? '−' + M(v) : v <= -0.5 ? '+' + M(-v) : ''}</td>`
+    if (c.save) return html`<td class="num muted">${v >= 0.5 ? '−' + M(v) : ''}</td>`
+    return html`<td class=${cls('num', c.b && 'b', (c.k === 'net' || c.k === 'worth') && v < 0 && 'neg', c.neg && v > 0 && 'neg')}>${c.neg && v > 0 ? '−' + M(v) : c.k === 'net' ? Ms(v) : M(v)}</td>`
+  }
+  return html`<${Card} title="年ごとの明細" sub="万円。1行が1年。収入（＋）から支出（赤の −）を引いた「収支」が現預金に残り、そこから積立（投信・持株会）に回します。会社の DC 掛金・持株会の奨励金は現金を通らないので「会社から」の列に。値のない列は出しません。見出しにカーソルを置くと説明、行を押すと列ごとの内訳と出どころ（「仮」は自分で確かめていない想定）。月ごとは下の「これからの月ごとのCF」" pad=${false}>
+    <div style="padding:0 16px 8px"><${Assumptions} plan=${plan} ctx=${r.ctx} /></div>
     <div class="tbl-wrap" style="max-height:620px"><table class="tbl cf small fut">
       <thead>${head}</thead>
-      <tbody>${mode === 'year' ? rows.map(x => { const c = colsOf(x), a = adj(x); return html`<tr class=${cls('click', x.age === retire && 'retire', x.t === 0 && 'now')} onClick=${() => setOpen(open === x.year ? null : x.year)}>
+      <tbody>${rows.map((x, i) => { const c = vals[i], a = adj(x); return html`<tr class=${cls('click', x.age === retire && 'retire', x.t === 0 && 'now')} onClick=${() => setOpen(open === x.year ? null : x.year)}>
           <td>${x.year}</td><td>${x.age}</td>${kids.map(k => { const st = schoolStage(k.birthday, x.year); const ag = x.year - keyToDate(k.birthday).getFullYear(); return html`<td class="muted small">${ag >= 0 ? `${ag}歳` : ''}${st.key !== 'pre' && st.key !== 'adult' && ag >= 0 ? ` ${st.label}` : ''}</td>` })}
-          ${COLS.map(col => cell(col, c[col.k] == null ? null : c[col.k] * a))}</tr>
-          ${open === x.year && html`<tr class="detail"><td colspan=${2 + kids.length + COLS.length}><div class="cf-items">${x.items.map(i => html`<span class=${'it-' + i.k}>${i.k === 'in' || i.v < 0 ? '＋' : '−'} ${i.name} ${man(Math.abs(i.v) * a)}${i.into ? `（${BUCKET_LABEL[i.into]}へ）` : ''}</span>`)}${x.gain ? html`<span class="it-in">運用益 ${man(x.gain * a, { sign: true })}</span>` : ''}${x.div ? html`<span class="it-in">持株会の配当（税引前）${man(x.div * a)}</span>` : ''}</div></td></tr>`}` })
-        : months.map(m => html`<tr class=${cls(m.ym.endsWith('/1') && 'b')}><td class="nowrap">${m.ym}</td>${COLS.map(col => cell(col, m.c[col.k]))}</tr>`)}</tbody>
+          ${cols.map(col => cell(col, c[col.k] == null ? null : c[col.k] * a))}</tr>
+          ${open === x.year && html`<tr class="detail"><td colspan=${2 + kids.length + cols.length}><${ItemsByCol} items=${x.items} plan=${plan} year=${x.year} a=${a}
+            extra=${html`${x.gain ? html`<div class="cf-g"><h4><span>運用益（現金を通らない）</span><span class=${x.gain < 0 ? 'neg' : 'pos'}>${Ms(x.gain * a)}</span></h4><div class="cf-li"><span>投信・持株会・DC・現預金の値動き<small class="muted">区分ごとの前提の利回り</small></span><span></span></div></div>` : ''}`} /></td></tr>`}` })}</tbody>
     </table></div>
   <//>`
 }

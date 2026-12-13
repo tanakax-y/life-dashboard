@@ -325,7 +325,7 @@ export function buildFlows(plan, ctx, mod = {}) {
       if (mod.income) v = mod.income(s, age, t, v)
       // もしもの出来事：収入が変わる（勤労収入だけ）
       for (const w of wf) if (w.type === 'income' && s.type === 'work' && (w.who === 'all' || w.who === s.who)) v = v * (Number(w.pct) || 0) / 100
-      income += v; if (v) items.push({ k: 'in', name: s.name, v, c: s.type === 'work' ? 'work' : s.type === 'pension' ? 'pension' : 'other' })
+      income += v; if (v) items.push({ k: 'in', name: s.name, v, c: s.type === 'work' ? 'work' : s.type === 'pension' ? 'pension' : 'other', src: 'incomes' })
     }
     const useHousing = Array.isArray(plan.housing)
     for (const s of plan.expenses || []) {
@@ -334,7 +334,7 @@ export function buildFlows(plan, ctx, mod = {}) {
       if (polOn && s.type === 'insurance') continue // 保険の表に移したもの
       let v = Number(s.amount || 0) * (s.inflate ? inf : 1)
       if (mod.expense) v = mod.expense(s, age, t, v)
-      expense += v; if (v) items.push({ k: 'out', name: s.name, v, c: EXP_COL[s.type] || 'other' })
+      expense += v; if (v) items.push({ k: 'out', name: s.name, v, c: EXP_COL[s.type] || 'other', src: s.book ? 'book' : 'expenses', inflate: !!s.inflate })
     }
     // 住宅関連費：住宅ローンは住宅ローンのタブで選んだシナリオの返済額（その年の合計）、ほかは金額×インフレ
     if (useHousing) {
@@ -342,7 +342,7 @@ export function buildFlows(plan, ctx, mod = {}) {
         let v = 0
         if (h.kind === 'loan') v = (year >= y0 && ctx.loanYears?.[year]?.pay) || 0
         else if (age >= Number(h.from ?? 0) && age <= Number(h.to ?? 200)) v = Number(h.amount || 0) * (h.inflate ? inf : 1)
-        if (v) { expense += v; items.push({ k: 'out', name: h.name || (h.kind === 'loan' ? '住宅ローン返済' : '住宅関連費'), v, c: 'housing', loan: h.kind === 'loan', months: h.months?.length ? h.months : h.kind === 'tax' ? [6, 9, 12, 2] : undefined }) }
+        if (v) { expense += v; items.push({ k: 'out', name: h.name || (h.kind === 'loan' ? '住宅ローン返済' : '住宅関連費'), v, c: 'housing', src: 'housing', loan: h.kind === 'loan', months: h.months?.length ? h.months : h.kind === 'tax' ? [6, 9, 12, 2] : undefined }) }
       }
     }
     // 区分ごとの前提：持株会の奨励金・DC の会社掛金は「収入」だが、現金ではなく持株会・DC に入る
@@ -368,13 +368,13 @@ export function buildFlows(plan, ctx, mod = {}) {
         const course = mod.eduCourse || plan.education.courses?.[c.id] || 'public'
         const det = !mod.eduCourse && plan.education.detail?.[c.id]
         const v = (det ? eduDetailYear(c, year, det, plan.education.unit).total : eduCostForYear(c, year, course, plan.education.away?.[c.id])) * inf
-        if (v) { edu += v; items.push({ k: 'edu', name: `${c.name}の教育費（${schoolStage(c.birthday, year).label}）`, v }) }
+        if (v) { edu += v; items.push({ k: 'edu', name: `${c.name}の教育費（${schoolStage(c.birthday, year).label}）`, v, src: 'edu' }) }
       }
     }
     if (plan.includeEvents) {
       for (const e of events) {
         if (!e.cost || e.date < today || keyToDate(e.date).getFullYear() !== year) continue
-        const v = Number(e.cost); ev += v; items.push({ k: 'ev', name: e.title, v, month: Number(e.date.slice(5, 7)) })
+        const v = Number(e.cost); ev += v; items.push({ k: 'ev', name: e.title, v, month: Number(e.date.slice(5, 7)), src: 'event' })
       }
     }
     const xa = X?.byAge[age]
@@ -401,7 +401,7 @@ export function buildFlows(plan, ctx, mod = {}) {
       if (payOn && /退職/.test(o.name || '')) continue // 老後の受け取り（パターン）の一時金に置き換え
       let v = Number(o.amount || 0)
       if (mod.oneoff) v = mod.oneoff(o, v)
-      oneoff += v; items.push({ k: v >= 0 ? 'in' : 'out', name: o.name, v: Math.abs(v), oneoff: true })
+      oneoff += v; items.push({ k: v >= 0 ? 'in' : 'out', name: o.name, v: Math.abs(v), oneoff: true, src: 'oneoffs' })
     }
     // 表の列：教育費・出来事・一時金・もしも（生活費の変化）など、まだ列のないもの
     for (const i of items) if (!i.c) i.c = i.k === 'edu' ? 'edu' : i.k === 'ev' ? 'ev' : i.oneoff ? 'oneoff' : /^もしも/.test(i.name) && i.k === 'out' ? 'living' : 'other'
@@ -513,6 +513,7 @@ export function runBuckets(flows, init, plan, retireAge = 65, shocks = {}, retBy
 export function bucketOfAccount(a) {
   const nm = a.name || ''
   if (a.kind === 'loan' || a.kind === 'debt' || a.kind === 'realestate') return null
+  if (a.kind === 'insurance' || /解約返戻/.test(nm)) return null // 保険の解約返戻金は使えるお金ではない（保険の年金・満期金は受け取りの年に収入へ）
   if (/持株/.test(nm)) return 'espp'
   if (a.kind === 'pension' || /iDeCo|確定拠出|企業型|DC/i.test(nm)) return 'dc'
   if (a.kind === 'invest' || /MRF|証券口座|預り金/.test(nm)) return 'invest'
