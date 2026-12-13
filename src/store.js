@@ -149,6 +149,10 @@ HAS_UPDATED.add('ld_insurance_policies')
 TABLES.push('ld_world_events')
 ORDER.ld_world_events = 'start_date'
 HAS_UPDATED.add('ld_world_events')
+// サブスク（定期の支払い）。候補は家計の明細から画面で計算し、登録・解約・「違う」を残す
+TABLES.push('ld_subscriptions')
+ORDER.ld_subscriptions = 'position'
+HAS_UPDATED.add('ld_subscriptions')
 // 人が確定するつなぎ（旅 ↔ 明細、日記の遠出 → 旅 など）。確定と「違う」だけを残す（docs/redesign-2026-12.md 4-2）
 TABLES.push('ld_links')
 ORDER.ld_links = 'created_at'

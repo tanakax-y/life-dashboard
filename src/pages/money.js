@@ -22,15 +22,16 @@ import { AssetBook } from './money-book.js'
 import { IncomeTax } from './money-income.js'
 import { Payout } from './money-payout.js'
 import { Benefits } from './money-benefits.js'
+import { Subs } from './money-subs.js'
 
 const KIND_COLOR = { cash: 'var(--s1)', fx: 'var(--s2)', invest: 'var(--s3)', pension: 'var(--s7)', realestate: 'var(--s4)', insurance: 'var(--s5)', other: 'var(--s6)', loan: 'var(--s8)', debt: 'var(--s2)' }
 const KLABEL = { ...KIND_LABEL, cash: '現預金（円）', fx: '外貨預金' }
 const ageFmt = v => `${v}歳`
 const manAxis = manTick
 
-const FIN_TABS = ['kakei', 'tx', 'daily', 'assets', 'espp', 'dc', 'import']
+const FIN_TABS = ['kakei', 'tx', 'daily', 'subs', 'assets', 'espp', 'dc', 'import']
 // 2段のタブ：いまの記録／これからの見通し。前の「キャッシュフロー」「シミュレーション」は「将来の見通し」に
-const TAB_NOW = [['bs', 'バランスシート'], ['kakei', '家計'], ['tx', '明細'], ['daily', '毎日の支出'], ['assets', '資産の区分'], ['espp', '持株会'], ['dc', 'DC'], ['import', '取り込み']]
+const TAB_NOW = [['bs', 'バランスシート'], ['kakei', '家計'], ['tx', '明細'], ['daily', '毎日の支出'], ['subs', 'サブスク'], ['assets', '資産の区分'], ['espp', '持株会'], ['dc', 'DC'], ['import', '取り込み']]
 const TAB_FUT = [['future', '将来の見通し'], ['income', '収入と税'], ['payout', '老後の受け取り'], ['benefits', '給付と保険'], ['loan', '住宅ローン'], ['plan', '前提']]
 const TAB_ALIAS = { cf: 'future', mc: 'future' }
 export function Money({ sub }) {
@@ -60,6 +61,7 @@ export function Money({ sub }) {
     ${fin && finReady && t === 'kakei' && html`<${Kakei} s=${s} />`}
     ${fin && finReady && t === 'tx' && html`<${TxBrowser} s=${s} />`}
     ${fin && finReady && t === 'daily' && html`<${Daily} s=${s} />`}
+    ${fin && finReady && t === 'subs' && html`<${Subs} s=${s} />`}
     ${fin && finReady && t === 'assets' && html`<${AssetBook} s=${s} /><${Assets} s=${s} />`}
     ${fin && finReady && t === 'espp' && html`<${Espp} s=${s} />`}
     ${fin && finReady && t === 'dc' && html`<${Dc} s=${s} />`}

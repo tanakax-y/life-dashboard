@@ -1457,3 +1457,9 @@ button.pill.click.on { background: var(--s1); color: #fff; }
 .cl li.new .cl-i time { color: var(--accent-ink); font-weight: 700; }
 .cl li.new .cl-i time::before { content: '● '; font-size: 8px; vertical-align: middle; }
 .cl-b { margin: 0 8px 6px 56px; font-size: 12.5px; color: var(--text2); white-space: pre-wrap; line-height: 1.6; }
+/* サブスク */
+.bars { display: grid; gap: 6px; }
+.bar-row { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; align-items: center; font-size: 12.5px; }
+.bar-row .bar { height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; }
+.bar-row .bar i { display: block; height: 100%; background: var(--s1); border-radius: 4px; }
+ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; }

@@ -230,6 +230,13 @@ function buildBase() {
     lifelog: demoLifelog(R), health: demoHealth(R), tokens: [],
     ld_world_events: demoWorld(), worldTokens: [],
     ld_insurance_policies: demoPolicies(risks),
+    ld_subscriptions: [
+      { id: id(), name: '携帯電話（家族2回線）', category: 'phone', amount: 6400, cycle: 'month', status: 'active', account: 'カードA', match: '携帯電話', source: 'manual', position: 1 },
+      { id: id(), name: '新聞（電子版）', category: 'learn', amount: 4277, cycle: 'month', status: 'active', account: 'カードB', match: '新聞', source: 'manual', note: '家族で読む', position: 2 },
+      { id: id(), name: 'ソフトのライセンス', category: 'software', amount: 16800, cycle: 'year', status: 'active', account: 'カードA', match: 'ライセンス', next_date: '2027-01-20', source: 'manual', position: 3 },
+      { id: id(), name: '音楽配信', category: 'music', amount: 1080, cycle: 'month', status: 'candidate', source: 'gmail', evidence: 'メールの領収書（毎月）', position: 4 },
+      { id: id(), name: '雑誌の読み放題', category: 'books', amount: 418, cycle: 'month', status: 'cancelled', cancelled_on: '2026-06-30', source: 'manual', position: 5 },
+    ],
     ld_value_work: demoValueWork(),
   }
   out.ld_loans = [demoLoan(accounts)]
