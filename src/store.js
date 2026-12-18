@@ -135,6 +135,11 @@ const learnCascade = (d, id) => {
   d.ld_learn_memos = (d.ld_learn_memos || []).map(m => (m.subject_id === id ? { ...m, subject_id: null } : m))
 }
 
+// 学びの棚（Udemy・オンライン講座・サロンのアーカイブ・番組とその回。learnitems.js）
+TABLES.push('ld_learn_items')
+ORDER.ld_learn_items = 'created_at'
+HAS_UPDATED.add('ld_learn_items')
+
 // 人脈（つながりの棚卸）。やりとりの記録は、人を消すと一緒に消える（DB の on delete cascade と同じ）
 TABLES.push('ld_contacts', 'ld_contact_touches')
 Object.assign(ORDER, { ld_contacts: 'position', ld_contact_touches: 'date' })

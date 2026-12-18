@@ -1474,3 +1474,42 @@ button.pill.click.on { background: var(--s1); color: #fff; }
 .bar-row .bar { height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; }
 .bar-row .bar i { display: block; height: 100%; background: var(--s1); border-radius: 4px; }
 ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; }
+
+/* 学び → Udemy・講座・サロン・番組（learn-shelf.js） */
+.sh-focus { margin: 4px 0 14px; }
+.sh-focus h3 { display: flex; align-items: baseline; gap: 10px; font-size: 14px; margin: 0 0 8px; }
+.sh-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.sh-card { display: flex; flex-direction: column; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; cursor: pointer; }
+.sh-card:hover { box-shadow: 0 0 0 1px var(--border2), var(--shadow); }
+.sh-img { width: 100%; aspect-ratio: 16 / 7; object-fit: cover; display: block; background: var(--surface2); }
+.sh-card-b { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; flex: 1; }
+.sh-card-h { display: flex; align-items: flex-start; gap: 6px; } .sh-card-h b { flex: 1; font-size: 13.5px; line-height: 1.4; }
+.sh-card-f { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; }
+.sh-memo { margin: 0; font-size: 12.5px; color: var(--text2); white-space: pre-wrap; line-height: 1.55; max-height: 5.2em; overflow: hidden; }
+.sh-pin { border: 0; background: none; cursor: pointer; font-size: 14px; padding: 2px 4px; border-radius: 6px; filter: grayscale(1); opacity: .35; }
+.sh-pin:hover { opacity: .8; } .sh-pin.on { filter: none; opacity: 1; }
+.sh-tools { margin: 6px 0 8px; } .sh-q { width: 240px; max-width: 100%; padding: 6px 10px; border-radius: 8px; font-size: 13px; }
+.sh-st { margin-bottom: 8px; } .sh-st small { opacity: .7; margin-left: 2px; }
+.sh-wrap { max-height: none !important; }
+.sh-tbl td { vertical-align: top; }
+.sh-tbl .sh-pc { width: 28px; padding-right: 0; }
+.sh-tbl .sh-t b { display: block; font-weight: 600; line-height: 1.45; }
+.sh-tbl .sh-t small { display: block; margin-top: 1px; }
+.sh-note { color: var(--accent-ink); } .sh-sum { color: var(--text2); }
+.sh-tbl .sh-d { white-space: nowrap; } .sh-tbl .sh-d span { display: block; }
+.sh-tbl .sh-p { width: 130px; } .sh-tbl .sh-o { width: 1%; white-space: nowrap; text-align: right; }
+.sh-tbl .sh-l { white-space: nowrap; } .sh-link { text-decoration: none; margin: 0 4px 2px 0; }
+.sh-meter { display: flex; align-items: center; gap: 6px; } .sh-meter .meter { flex: 1; min-width: 50px; } .sh-meter small { font-variant-numeric: tabular-nums; min-width: 32px; text-align: right; }
+.sh-g td { background: var(--surface2); font-weight: 700; font-size: 12.5px; padding: 6px 12px !important; position: sticky; top: 0; }
+.sh-g small { margin-left: 8px; font-weight: 600; }
+.sh-open { padding: 3px 9px; font-size: 12px; text-decoration: none; }
+.sh-steps { margin: 0 0 10px; padding-left: 20px; line-height: 1.8; font-size: 13px; } .sh-steps ul { padding-left: 18px; margin: 4px 0; }
+.sh-paste { width: 100%; font-size: 12px; } .sh-paste.mono { font-family: ui-monospace, monospace; font-size: 11px; }
+.sh-progs { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.sh-prog { display: flex; flex-direction: column; gap: 5px; padding: 11px 13px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); cursor: pointer; text-align: left; border: 0; font: inherit; color: inherit; }
+.sh-prog.on { box-shadow: 0 0 0 2px var(--accent); }
+.sh-prog-add { align-items: center; justify-content: center; flex-direction: row; color: var(--muted); background: none; box-shadow: inset 0 0 0 1px dashed var(--border2); border: 1px dashed var(--border2); min-height: 90px; }
+@media (max-width: 700px) {
+  .sh-tbl .sh-l, .sh-tbl .sh-d { display: none; }
+  .sh-tbl .sh-p { width: 90px; }
+}

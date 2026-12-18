@@ -13,8 +13,9 @@ import { StudyplusTab } from './learn-studyplus.js'
 import { useStudyplus } from '../studyplus.js'
 import { llColumn } from '../links.js'
 import { Books } from './library.js'
+import { UdemyTab, CourseTab, MediaTab } from './learn-shelf.js'
 
-const TABS = [['map', 'ロードマップ'], ['books', '本棚'], ['daily', '毎日の記録'], ['studyplus', 'Studyplus'], ['scores', 'スコア・資格'], ['subjects', 'テーマと連携']]
+const TABS = [['map', 'ロードマップ'], ['books', '本棚'], ['udemy', 'Udemy'], ['courses', '講座・サロン'], ['media', '番組'], ['daily', '毎日の記録'], ['studyplus', 'Studyplus'], ['scores', 'スコア・資格'], ['subjects', 'テーマと連携']]
 const NOMAP = {}
 
 export function Learn({ sub }) {
@@ -36,6 +37,9 @@ export function Learn({ sub }) {
     <${Tabs} tabs=${TABS} value=${t} onChange=${k => { setTab(k); if (sub) go('learn') }} />
     ${t === 'map' && html`<${Roadmap} ...${ctx} />`}
     ${t === 'books' && html`<${Books} s=${s} />`}
+    ${t === 'udemy' && html`<${UdemyTab} s=${s} />`}
+    ${t === 'courses' && html`<${CourseTab} s=${s} />`}
+    ${t === 'media' && html`<${MediaTab} s=${s} />`}
     ${t === 'daily' && html`<${Daily} ...${ctx} />`}
     ${t === 'studyplus' && html`<${StudyplusTab} ...${ctx} />`}
     ${t === 'scores' && html`<${Scores} ...${ctx} />`}

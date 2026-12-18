@@ -512,7 +512,27 @@ function demoLearn(base) {
     if (R() < (wd === 0 || wd === 6 ? 0.7 : 0.45)) ll.dailyValues.push({ item_id: ai.id, day, value: topics[Math.floor(R() * topics.length)] })
     if (R() < 0.8) ll.dailyValues.push({ item_id: words.id, day, value: String(R() < 0.1 ? 0 : 10 + Math.floor(R() * 50)) })
   }
-  return { ld_learn_subjects: subjects, ld_learn_entries: entries, ld_learn_memos: memos }
+  return { ld_learn_subjects: subjects, ld_learn_entries: entries, ld_learn_memos: memos, ld_learn_items: demoLearnItems(now) }
+}
+
+// 学びの棚のサンプル（架空）：Udemy・オンライン講座・サロンのアーカイブ・番組とその回
+function demoLearnItems(now) {
+  const R = rng(77), out = []
+  const ago = d => dayKey(addDays(startOfDay(now), -d))
+  const I = (kind, title, extra = {}) => { const x = { id: uuid(), kind, ext_id: null, parent_id: null, source: '', title, subtitle: '', category: '', url: '', links: [], date: null, last_at: null, progress: null, status: 'todo', pinned: false, rating: null, note: '', data: {}, created_at: new Date(now - out.length * 1000).toISOString(), ...extra }; out.push(x); return x }
+  const ud = [['Python で学ぶデータ分析 入門', 'IT・ソフトウェア', 'データ花子'], ['生成AI アプリ開発 実践', '開発', 'AI 太郎'], ['はじめての統計学', 'ビジネス', '数理 次郎'], ['クラウド資格 対策講座', 'IT・ソフトウェア', 'クラウド三郎'], ['Excel 業務効率化', 'オフィス生産性', '表計算 四郎'], ['英語プレゼン 基礎', '自己啓発', 'English Five'], ['SQL 集中講座', '開発', 'データ花子'], ['プロジェクトマネジメント入門', 'ビジネス', '管理 六子']]
+  ud.forEach(([t, c, who], i) => {
+    const p = [100, 62, 35, 100, 8, 0, 80, 0][i], bought = 40 + i * 70
+    I('udemy', t, { ext_id: String(1000 + i), source: 'Udemy', subtitle: who, category: c, url: 'https://www.udemy.com/home/my-courses/learning/', date: ago(bought), last_at: p ? new Date(+startOfDay(now) - (i * 9 + 1) * 864e5).toISOString() : null, progress: p, pinned: i === 1 || i === 2, note: i === 1 ? 'RAG の章まで。社内文書の検索に使えそう' : '', data: { sub: '', length: `${4 + i} total hours`, lectures: 40 + i * 6 } })
+  })
+  const lec = [['AIエージェント ハンズオン Day1', 3], ['AIエージェント ハンズオン Day2', 4], ['業務自動化ワークショップ', 30], ['データ可視化セミナー', 60]]
+  lec.forEach(([t, d], i) => I('lecture', t, { source: i < 3 ? 'サンプル講座' : 'セミナー会社', category: 'AI', date: ago(d), status: i === 0 ? 'done' : i === 1 ? 'doing' : 'todo', pinned: i === 1, links: [{ label: 'アーカイブ動画', url: 'https://example.com/video' }, { label: '資料', url: 'https://example.com/slides' }], note: i === 0 ? '複数の AI に役割を分けて渡すと速い' : '' }))
+  ;[['講義', 'K', 12], ['対談', 'T', 18]].forEach(([c, k, n]) => { for (let i = 1; i <= n; i++) I('salon', `${c}サンプル ${i}：これからのビジネスモデル`, { ext_id: `${k}-${i}`, source: '尾原サロン', category: c, date: ago(900 - i * 40 - (k === 'T' ? 10 : 0)), status: R() < 0.3 ? 'done' : 'todo', url: 'https://example.com/salon', data: { no: `${k}-${i}` } }) })
+  const prog = I('program', '歴史を学ぶポッドキャスト', { source: 'Spotify', category: '歴史', pinned: true, data: { cadence: '毎週月曜' } })
+  const news = I('program', '経済ニュース番組', { source: '動画配信', category: '経済', data: { cadence: '毎週水曜' } })
+  for (let w = 0; w < 6; w++) I('episode', `第${120 - w}回 世界史のターニングポイント`, { parent_id: prog.id, category: '歴史', date: ago(w * 7 + 2), status: w < 4 ? 'done' : 'todo', data: { summary: '人物の決断と、その背景にあった社会の変化' }, note: w === 0 ? '組織の意思決定にも通じる' : '' })
+  for (let w = 0; w < 3; w++) I('episode', `今週の経済 ${w + 1}`, { parent_id: news.id, category: '経済', date: ago(w * 7 + 4), status: 'done' })
+  return out
 }
 
 // キャリアのサンプル（架空）：ワークシートの答え・質問票の回答・キャリア資産・行動計画・変えたいこと・セカンドキャリアの案
