@@ -78,7 +78,7 @@ export function Diary({ sub }) {
       <button class="btn" onClick=${() => setImp(true)}>表を取り込む</button></div>`}
     ${d.days && html`
       <${OnThisDay} ctx=${ctx} md=${md} setMd=${setMd} first=${first} onOpen=${setOpen} />
-      ${(m => color === 'place' ? m(null) : html`<${MetricOf} color=${color} render=${m} />`)(metric => html`<${Matrix} ctx=${{ ...ctx, metric }} years=${years} order=${order} setOrder=${setOrder} onOpen=${setOpen} onPickMd=${setMd}
+      ${(m => color === 'place' || color === 'memo' ? m(null) : html`<${MetricOf} color=${color} render=${m} />`)(metric => html`<${Matrix} ctx=${{ ...ctx, metric, memoMode: color === 'memo' }} years=${years} order=${order} setOrder=${setOrder} onOpen=${setOpen} onPickMd=${setMd}
         color=${color} setColor=${setColor} stat=${`場所 ${placed.toLocaleString()}日・メモ ${memos.toLocaleString()}日`} />`)}`}
     ${open && d.days && html`<${DayModal} date=${open} ctx=${ctx} onGo=${setOpen} onClose=${() => setOpen(null)} />`}
     ${imp && html`<${DiaryImport} onClose=${() => setImp(false)} />`}
@@ -118,6 +118,7 @@ function OnThisDay({ ctx, md, setMd, first, onOpen }) {
 
 /* ---------- マトリックスの色の切り替え（つなぎ 15）：場所のかわりに、その日の数字の多い・少ないで塗る。数字は ld_day_summary（metrics.js）から ---------- */
 const COLORS = {
+  memo: { label: 'メモ', hint: '自分のメモを書いた日に、その文を出します。マスを押すと書けます' },
   place: { label: '場所' },
   study: { ...DAY_METRICS.study_min, field: 'study_min' },
   spend: { ...DAY_METRICS.spend, field: 'spend' },
@@ -140,7 +141,7 @@ function MetricOf({ color, render }) {
 
 /* ---------- マトリックス（月ごとに、見えそうになったら描く） ---------- */
 function Matrix({ ctx, years, order, setOrder, onOpen, onPickMd, stat, color, setColor }) {
-  const M = ctx.metric, C = COLORS[color] || COLORS.place
+  const M = ctx.metric, C = COLORS[color] || COLORS.place, MM = color === 'memo'
   const wrap = useRef(null)
   const todayMd = ctx.today.slice(5), curM = +todayMd.slice(0, 2), nowY = +ctx.today.slice(0, 4)
   const scrollToEl = (el, smooth, above = 0) => {
@@ -162,17 +163,18 @@ function Matrix({ ctx, years, order, setOrder, onOpen, onPickMd, stat, color, se
     <div class="dx-bar">
       <div class="chips">${MONTH_DAYS.map((_, i) => html`<button class=${cls('chip', i + 1 === curM && 'on')} onClick=${() => scrollToEl(wrap.current?.querySelector(`tbody[data-m="${i + 1}"]`), true)}>${i + 1}月</button>`)}
         <button class="btn ghost small" onClick=${() => toToday(true)}>今日へ</button></div>
-      <div class="dx-legend">${!M ? KINDS.map(([k, l]) => html`<span><i class=${cls('dx-sw', 'k-' + k)}></i>${l}</span>`)
+      <div class="dx-legend">${MM ? html`<span><i class="dx-sw k-memo"></i>メモを書いた日</span>` : !M ? KINDS.map(([k, l]) => html`<span><i class=${cls('dx-sw', 'k-' + k)}></i>${l}</span>`)
         : M.loading ? html`<span>${C.label}を読み込み中…</span>`
         : !M.n ? html`<span>${C.label}の記録がありません</span>`
         : html`<span title=${C.hint}>${C.label}：少ない</span>${[1, 2, 3, 4].map(i => html`<span title=${i === 1 ? `〜${C.fmt(M.th[0])}` : i === 4 ? `${C.fmt(M.th[2])}〜` : `${C.fmt(M.th[i - 2])}〜${C.fmt(M.th[i - 1])}`}><i class=${cls('dx-sw', 'lv-' + i)} style=${{ '--mc': C.color }}></i></span>`)}<span>多い（${M.n.toLocaleString()}日）</span>`}
-        <span><i class="dx-sw dot m"></i>メモあり</span><span><i class="dx-sw dot e"></i>出来事</span>
+        ${!MM && html`<span><i class="dx-sw dot m"></i>メモあり</span>`}<span><i class="dx-sw dot e"></i>出来事</span>
         <span><b class="dx-wd sat">土</b>土曜</span><span><b class="dx-wd sun">日</b>日曜</span><span><b class="dx-wd hol">祝</b>祝日</span></div>
     </div>
     <div class="dx-colors"><span class="muted small">色</span><${Tabs} small tabs=${Object.entries(COLORS).map(([k, x]) => [k, x.label])} value=${color} onChange=${setColor} />
+      ${MM && html`<span class="muted small">${C.hint}</span>`}
       ${M && C.hint && html`<span class="muted small">${C.hint}。マスの濃さは、記録のある日の中での多い・少ない（4段階）</span>`}</div>
     <div class="dx-wrap" ref=${wrap} onClick=${onClick}>
-      <table class=${cls('dx', M && 'metric')} style=${M && C.color ? { '--mc': C.color } : null}>
+      <table class=${cls('dx', M && 'metric', MM && 'memo')} style=${M && C.color ? { '--mc': C.color } : null}>
         <thead><tr><th class="dx-d" title="日付を押すと、上の「過去の今日」がその日に変わります">日付</th>${years.map(y => html`<th class=${cls(y === nowY && 'now')}>${y}<small>${ageText(ctx.birthday, y) || ' '}</small></th>`)}</tr></thead>
         ${MONTH_DAYS.map((_, i) => html`<${MonthBody} key=${i} m=${i + 1} years=${years} ctx=${ctx} root=${wrap} eager=${Math.abs(i + 1 - curM) <= 1} rank=${Math.abs(i + 1 - curM)} />`)}
       </table>
@@ -214,6 +216,7 @@ function cell(ctx, y, md) {
   const M = ctx.metric?.map ? ctx.metric : null, C = M && COLORS[M.key], mv = M ? M.map.get(k) : undefined, lv = M ? M.lv(mv) : 0
   const tip = [`${y}/${+md.slice(0, 2)}/${+md.slice(3, 5)}(${wdOf(k)})${hol ? ' ' + hol : ''}`, mv > 0 && `${C.label} ${C.fmt(mv)}`, x.r?.route || x.r?.place, x.trips && '✈ ' + x.trips.map(tripTitle).join('、'),
     x.events && '★ ' + x.events.map(e => e.title).join('、'), x.memo && '✎ ' + x.memo.slice(0, 120)].filter(Boolean).join('\n')
+  if (ctx.memoMode) return html`<td data-d=${k} class=${cls(x.memo && 'k-memo', k === ctx.today && 'td-today')} title=${tip}>${wd}${x.memo && html`<span class="dx-p">${x.memo}</span>`}${x.events && html`<i class="dx-dot e"></i>`}</td>`
   const text = M && mv > 0 ? html`<span class="dx-p dx-v">${C.fmt(mv)}</span>` : x.label ? html`<span class="dx-p">${x.label}</span>` : x.memo ? html`<span class="dx-p dx-mt">${x.memo}</span>` : ''
   return html`<td data-d=${k} class=${cls(M ? lv && 'lv-' + lv : x.kind && 'k-' + x.kind, M && !lv && 'lv-0', k === ctx.today && 'td-today')} title=${tip}>${wd}${text}${(x.memo || x.events) && html`<i class=${cls('dx-dot', x.memo ? 'm' : 'e')}></i>`}</td>`
 }

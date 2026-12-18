@@ -88,6 +88,14 @@ export function buildMatrix(tx, cats, year) {
   return { rows: out, years: ys, nMonths, totals, partial }
 }
 
+// 証券会社への積立（カードの明細の「ＳＢＩ証券投信積立」「楽天証券投信積立」など）。毎日の支出には入れず、資産の「拠出」の実績にする（万円・月ごと）
+export const INVEST_TX = /投信積立|積立.*証券|証券.*積立/
+export function investByMonth(tx) {
+  const out = {}
+  for (const t of tx || []) if (Number(t.amount) < 0 && INVEST_TX.test(t.merchant || '')) { const ym = t.date.slice(0, 7); out[ym] = (out[ym] || 0) - Number(t.amount) / 10000 }
+  return out
+}
+
 // 毎日の支出に入る明細：項目（item）がついたもの、または「毎日の支出に入れる」分類の支出
 // （Excel から入れた月合計は日の明細ではないので、項目がない限り入れない）
 export function isDaily(t, catMap) { const c = catMap[t.category_id]; return Number(t.amount) < 0 && (!!t.item || (!!c?.daily && !t.excluded && t.source !== 'excel')) }

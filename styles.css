@@ -1035,6 +1035,10 @@ button.ntf-gh:hover { background: var(--hover); }
 .dx td.fut .dx-wd.hol { opacity: .6; }
 .dx-legend .dx-wd { margin: 0; }
 .dx .dx-mt { color: var(--text2); font-style: italic; }
+.k-memo { --kb: color-mix(in oklab, var(--accent) 16%, var(--surface)); }
+.dx.memo td { white-space: normal; }
+.dx.memo td .dx-wd { float: left; margin-top: 3px; }
+.dx.memo .dx-p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; max-width: none; font-size: 11px; line-height: 1.3; word-break: break-all; }
 .dx td.k-photo { color: var(--muted); }
 .dx-dot, .dx-sw.dot { background: var(--accent); }
 .dx-dot { position: absolute; top: 4px; right: 3px; width: 6px; height: 6px; border-radius: 50%; }
