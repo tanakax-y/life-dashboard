@@ -3,7 +3,7 @@ import { html, useState, useMemo, cls, ageAt, round } from '../lib.js'
 import { api } from '../store.js'
 import { Card, Empty, Modal, Stat, Tabs, useLocal } from '../ui.js'
 import { LineChart, StackedColumns, manTick } from '../charts.js'
-import { man1, ymAdd, ymLabel, ymStart, ymEnd, thisYm, finSettings, saveFinSettings, LINES, BUCKETS, BUCKET_COLOR, bucketOf, monthlyActuals, genPlan, planSummary } from '../fin.js'
+import { man1, ymAdd, ymLabel, ymStart, ymEnd, thisYm, finSettings, saveFinSettings, LINES, BUCKETS, BUCKET_COLOR, bucketOf, monthlyActuals, genPlan, planSummary, investByMonth } from '../fin.js'
 import { KIND_LABEL } from '../analysis.js'
 
 const ymTs = ym => new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1).getTime()
@@ -25,6 +25,9 @@ export function useAssetRows(s, line) {
     const act = monthlyActuals(s.ld_accounts.filter(a => !a.archived), s.ld_balances, map, months)
     const buckets = lines.flatMap(l => LINES[l].buckets)
     const byYm = {}; for (const r of am) ((byYm[r.ym.slice(0, 7)] ||= {})[r.bucket] = r)
+    // 運用の拠出の実績：記録（Excel・手入力）がない月は、カードの明細の証券会社への積立から
+    const txInv = s.finReady === false ? {} : investByMonth(s.ld_fin_transactions)
+    const lineAc = (l, r, ym) => (r && (r.contrib != null || r.bonus != null) ? n(r.contrib) + n(r.bonus) + n(r.incentive) : l === 'invest' && txInv[ym] != null ? round(txInv[ym], 2) : null)
     let cumPlan = 0, cumAct = 0
     const cumBy = {} // 線（運用・DC・持株会）ごとの累計拠出
     const rows = months.map((ym, i) => {
@@ -32,8 +35,10 @@ export function useAssetRows(s, line) {
       const L = lines.map(l => recs[l]).filter(Boolean)
       const plan = L.some(r => r.plan_value != null) ? L.reduce((x, r) => x + n(r.plan_value), 0) : null
       const pc = L.reduce((x, r) => x + n(r.plan_contrib) + n(r.plan_bonus), 0)
-      const ac = L.reduce((x, r) => x + n(r.contrib) + n(r.bonus) + n(r.incentive), 0)
-      const hasAc = L.some(r => r.contrib != null || r.bonus != null)
+      const acs = lines.map(l => lineAc(l, recs[l], ym))
+      const ac = acs.reduce((x, v) => x + n(v), 0)
+      const hasAc = acs.some(v => v != null)
+      const fromTx = lines.includes('invest') && txInv[ym] != null && !(recs.invest && (recs.invest.contrib != null || recs.invest.bonus != null))
       cumPlan += pc; cumAct += hasAc ? ac : pc
       const value = a.total == null ? null : buckets.reduce((x, b) => x + n(a[b]), 0)
       const anyBucket = a.total != null && buckets.some(b => a[b] != null)
@@ -43,8 +48,8 @@ export function useAssetRows(s, line) {
       for (const l of lines) {
         const r = recs[l], bs = LINES[l].buckets
         const lv = anyBucket && bs.some(b => a[b] != null) ? bs.reduce((x, b) => x + n(a[b]), 0) : null
-        const hasL = r && (r.contrib != null || r.bonus != null)
-        cumBy[l] = (cumBy[l] || 0) + (hasL ? n(r.contrib) + n(r.bonus) + n(r.incentive) : r ? n(r.plan_contrib) + n(r.plan_bonus) : 0)
+        const la = lineAc(l, r, ym)
+        cumBy[l] = (cumBy[l] || 0) + (la != null ? la : r ? n(r.plan_contrib) + n(r.plan_bonus) : 0)
         if (r?.plan_value != null) { planLines.push(l); planVal += n(lv); if (lv == null) planOk = false }
         const g = r?.gain != null ? n(r.gain) : lv != null ? lv - cumBy[l] : null
         if (r?.gain != null) gainFromBroker = true; else if (g != null) gainCalc = true
@@ -53,7 +58,7 @@ export function useAssetRows(s, line) {
       return {
         ym, by: Object.fromEntries(buckets.map(b => [b, a[b] ?? null])), value: anyBucket ? value : null, plan, diff: anyBucket && plan != null && planOk ? planVal - plan : null,
         planScope: planLines.length < lines.length ? planLines.map(l => SHORT[l]).join('・') : '',
-        contrib: hasAc ? ac : null, planContrib: pc || null, cumPlan, cumAct,
+        contrib: hasAc ? ac : null, contribFromTx: fromTx, planContrib: pc || null, cumPlan, cumAct,
         gainPlan: plan != null ? plan - cumPlan : null, gain: anyBucket ? gain : null, gainFromBroker,
         gainNote: gainFromBroker ? (gainCalc ? '証券会社の数字＋残高 − 累計拠出' : '証券会社の数字') : '残高 − 累計拠出',
         dist: L.some(r => r.dist != null) ? L.reduce((x, r) => x + n(r.dist), 0) : null, distNet: L.some(r => r.dist_net != null) ? L.reduce((x, r) => x + n(r.dist_net), 0) : null,
@@ -62,7 +67,7 @@ export function useAssetRows(s, line) {
       }
     })
     return { rows, buckets }
-  }, [s.ld_asset_months, s.ld_balances, s.ld_accounts, s.ld_fin_settings, line])
+  }, [s.ld_asset_months, s.ld_balances, s.ld_accounts, s.ld_fin_settings, s.ld_fin_transactions, line])
 }
 
 export function Assets({ s }) {
@@ -124,14 +129,14 @@ export function Assets({ s }) {
           <td class="num">${r.plan != null ? man1(r.plan).replace('万円', '') : ''}</td><td class="num b">${r.value != null ? man1(r.value).replace('万円', '') : ''}</td>
           <td class=${cls('num', r.diff < 0 && 'neg', r.diff > 0 && 'pos')}>${r.diff != null ? man1(r.diff, { sign: true }).replace('万円', '') : ''}</td>
           ${buckets.map(b => html`<td class="num">${r.by[b] != null ? man1(r.by[b]).replace('万円', '') : ''}</td>`)}
-          <td class="num">${(r.contrib ?? r.planContrib) ? man1(r.contrib ?? r.planContrib).replace('万円', '') : ''}</td><td class="num muted">${r.cumAct ? man1(r.cumAct).replace('万円', '') : ''}</td>
+          <td class="num" title=${r.contribFromTx ? 'カードの明細の証券会社への積立から' : null}>${(r.contrib ?? r.planContrib) ? man1(r.contrib ?? r.planContrib).replace('万円', '') : ''}${r.contribFromTx ? html`<small class="muted">（明細）</small>` : ''}</td><td class="num muted">${r.cumAct ? man1(r.cumAct).replace('万円', '') : ''}</td>
           <td class="num muted">${r.gainPlan != null ? man1(r.gainPlan).replace('万円', '') : ''}</td><td class=${cls('num', r.gain < 0 && 'neg')}>${r.gain != null ? man1(r.gain).replace('万円', '') : ''}</td>
           <td class="num muted">${r.planDist != null ? man1(r.planDist).replace('万円', '') : ''}</td><td class="num">${(r.distNet ?? r.dist) != null ? man1(r.distNet ?? r.dist).replace('万円', '') : ''}</td>
           ${showCols.espp && html`<td class="num">${r.shares != null ? Math.round(r.shares).toLocaleString() : ''}</td><td class="num">${r.incentive != null ? man1(r.incentive).replace('万円', '') : ''}</td>`}</tr>`)}</tbody>
       </table></div>
     <//>
     ${!mapped.length && html`<p class="hint">⚠ バランスシートの科目が NISA・一般などに対応づいていません。「科目の対応」で決めると実績が出ます。</p>`}
-    <p class="hint">実績の残高は、その月末までに記録した最新の残高です（バランスシート・SBI証券の CSV・Excel の取り込み）。含み益（実績）は証券会社の数字がなければ「残高 − 累計拠出」で出しています。</p>
+    <p class="hint">実績の残高は、その月末までに記録した最新の残高です（バランスシート・SBI証券の CSV・Excel の取り込み）。含み益（実績）は証券会社の数字がなければ「残高 − 累計拠出」で出しています。拠出の実績を記録していない月は、家計の明細にあるカードの証券会社への積立（SBI証券・楽天証券の投信積立）を拠出にしています（「（明細）」の印）。</p>
     ${month && html`<${MonthModal} s=${s} row=${month} onClose=${() => setMonth(null)} />`}
     ${mapOpen && html`<${MapModal} s=${s} onClose=${() => setMapOpen(false)} />`}
     ${planOpen && html`<${PlanModal} s=${s} onClose=${() => setPlanOpen(false)} />`}`

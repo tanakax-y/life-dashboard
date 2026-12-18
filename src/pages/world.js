@@ -12,8 +12,8 @@ export const WORLD_CATS = {
   people: { label: '友人・親族', short: '人', color: '#eb6834', icon: '🎂' },
   mine: { label: '自分の予定・ルーティン', short: '自分', color: '#2a78d6', icon: '🔁' },
 }
-export const RECURS = { '': 'なし', monthly: '毎月（同じ日）', monthly_end: '毎月（月末）', yearly: '毎年（誕生日・記念日）' }
-const RECUR_TAG = { monthly: '毎月', monthly_end: '毎月末', yearly: '毎年' }
+export const RECURS = { '': 'なし', weekly: '毎週（同じ曜日）', monthly: '毎月（同じ日）', monthly_end: '毎月（月末）', yearly: '毎年（誕生日・記念日）' }
+const RECUR_TAG = { weekly: '毎週', monthly: '毎月', monthly_end: '毎月末', yearly: '毎年' }
 const T = 'ld_world_events'
 const TOK = 'ld_world_ingest_tokens'
 export const WORLD_ENDPOINT = `${SUPABASE_URL}/functions/v1/world-ingest`
@@ -34,7 +34,7 @@ export function gcalUrl(e) {
   // 毎年の予定は年齢を題名に入れない（来年も同じ題名で繰り返すため）
   const q = new URLSearchParams({ action: 'TEMPLATE', text: e.recurKind === 'yearly' && e.row ? e.row.title : e.title, dates, ctz: 'Asia/Tokyo', details })
   if (e.location) q.set('location', e.location)
-  const rule = { yearly: 'FREQ=YEARLY', monthly: `FREQ=MONTHLY;BYMONTHDAY=${Number((e.row?.start_date || e.date).slice(8))}`, monthly_end: 'FREQ=MONTHLY;BYMONTHDAY=-1' }[e.recurKind]
+  const rule = { weekly: `FREQ=WEEKLY;BYDAY=${['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][keyToDate(e.row?.start_date || e.date).getDay()]}`, yearly: 'FREQ=YEARLY', monthly: `FREQ=MONTHLY;BYMONTHDAY=${Number((e.row?.start_date || e.date).slice(8))}`, monthly_end: 'FREQ=MONTHLY;BYMONTHDAY=-1' }[e.recurKind]
   if (rule) q.set('recur', 'RRULE:' + rule)
   return 'https://calendar.google.com/calendar/render?' + q.toString()
 }
@@ -45,9 +45,12 @@ function occurrences(kind, start, from, to) {
   const last = n => new Date(f.getFullYear(), n + 1, 0).getDate()
   const dd = Number(start.slice(8)), mm = Number(start.slice(5, 7)) - 1
   const lim = to || dayKey(addDays(f, kind === 'yearly' ? 400 : 40))
+  // 毎週：始まりの日の曜日に合わせた、f 以降の最初の日から7日おき
+  const w0 = kind === 'weekly' ? addDays(f, (keyToDate(start).getDay() - f.getDay() + 7) % 7) : null
   for (let i = 0; i < 200; i++) {
     let x
-    if (kind === 'yearly') { const y = f.getFullYear() + i; x = new Date(y, mm, Math.min(dd, new Date(y, mm + 1, 0).getDate())) }
+    if (kind === 'weekly') x = addDays(w0, i * 7)
+    else if (kind === 'yearly') { const y = f.getFullYear() + i; x = new Date(y, mm, Math.min(dd, new Date(y, mm + 1, 0).getDate())) }
     else { const m = f.getMonth() + i; x = new Date(f.getFullYear(), m, kind === 'monthly_end' ? last(m) : Math.min(dd, last(m))) }
     const k = dayKey(x)
     if (k > lim) break
@@ -89,8 +92,43 @@ export function worldItems(s, { from = todayKey(), to, showHidden = false } = {}
 
 // カウントダウン：⏳ をつけた予定・毎月のルーティン（⏳つき）・重要度3（days 日以内）の、次の1回
 export function countdownItems(s, { important = true, days = 90 } = {}) {
-  const today = todayKey(), lim = dayKey(addDays(new Date(), days))
-  return worldItems(s, { from: today }).filter(e => e.row && (e.countdown || (important && e.importance === 3 && e.date <= lim)))
+  const today = todayKey(), lim = dayKey(addDays(new Date(), days)), now = Date.now()
+  const out = []
+  for (const e of worldItems(s, { from: today })) {
+    if (!e.row || !(e.countdown || (important && e.importance === 3 && e.date <= lim))) continue
+    // 今日の時刻つきの予定で、その時刻を過ぎたもの：繰り返しなら次の回、そうでなければ出さない
+    if (e.date === today && e.start_time && eventTime(e) <= now) {
+      if (e.recurKind) { const nx = worldItems({ [T]: [e.row] }, { from: dayKey(addDays(new Date(), 1)) })[0]; if (nx) out.push(nx) }
+      continue
+    }
+    out.push(e)
+  }
+  return out.sort((a, b) => eventTime(a) - eventTime(b))
+}
+
+// 予定の時刻（時刻がなければその日の0時）
+export function eventTime(e) {
+  const d = keyToDate(e.date)
+  if (e.start_time) { const [h, m] = e.start_time.split(':').map(Number); d.setHours(h, m, 0, 0) }
+  return d.getTime()
+}
+
+// 「あと◯日」。時刻つきで48時間を切ったら「あと◯時間◯分」
+export function untilParts(e, now = Date.now()) {
+  if (e.start_time) {
+    const ms = eventTime(e) - now
+    if (ms <= 0) return { big: 'まもなく' }
+    if (ms < 48 * 3600e3) { const m = Math.ceil(ms / 60e3); return { pre: 'あと', big: m >= 60 ? `${Math.floor(m / 60)}時間${m % 60 ? (m % 60) + '分' : ''}` : `${m}分`, post: '' } }
+  }
+  const days = daysBetween(new Date(now), keyToDate(e.date))
+  return days === 0 ? { big: '今日' } : { pre: 'あと', big: days.toLocaleString(), post: '日' }
+}
+
+// 1分ごとに描き直す（カウントダウンの時間・分を進める）
+export function useMinuteTick() {
+  const [t, setT] = useState(Date.now())
+  useEffect(() => { const id = setInterval(() => setT(Date.now()), 30e3); return () => clearInterval(id) }, [])
+  return t
 }
 
 const VIEWS = [['list', '一覧'], ['cal', 'カレンダー'], ['cat', 'カテゴリー'], ['cd', 'カウントダウン'], ['auto', '自動更新']]
@@ -182,17 +220,18 @@ function ByCategory({ s, f, onEdit }) {
 // カウントダウン：毎月のルーティンと、⏳ をつけた予定・重要度3の予定を「あと何日」で
 function Countdowns({ s, onEdit, onAdd }) {
   const [important, setImportant] = useLocal('world.cdImp', true)
-  const items = useMemo(() => countdownItems(s, { important }), [s[T], important])
-  const routine = items.filter(e => e.recurKind === 'monthly' || e.recurKind === 'monthly_end')
+  const tick = useMinuteTick()
+  const items = useMemo(() => countdownItems(s, { important }), [s[T], important, Math.floor(tick / 300e3)])
+  const routine = items.filter(e => ['weekly', 'monthly', 'monthly_end'].includes(e.recurKind))
   const other = items.filter(e => !routine.includes(e))
   const card = e => {
-    const c = WORLD_CATS[e.category], days = daysBetween(new Date(), keyToDate(e.date)), d = keyToDate(e.date)
-    return html`<div class=${cls('card wv-cd-card', days <= 3 && 'soon')} style=${{ '--c': e.color || c.color }}>
+    const c = WORLD_CATS[e.category], days = daysBetween(new Date(), keyToDate(e.date)), d = keyToDate(e.date), u = untilParts(e, tick)
+    return html`<div class=${cls('card wv-cd-card', days <= (e.recurKind === 'weekly' ? 1 : 3) && 'soon')} style=${{ '--c': e.color || c.color }}>
       <div class="wv-cd-top"><${Pill} color=${c.color}>${c.short}<//>${RECUR_TAG[e.recurKind] && html`<${Pill}>${RECUR_TAG[e.recurKind]}<//>`}${e.importance === 3 && html`<span class="wv-imp">★★★</span>`}
         <span style="flex:1"></span>
         <button class="icon-btn" onClick=${() => onEdit(e.row)} aria-label="編集"><${Icon} name="edit" size="15" /></button></div>
       <div class="wv-cd-title">${e.url ? html`<a href=${e.url} target="_blank" rel="noopener">${e.title}</a>` : e.title}</div>
-      <div class="wv-cd-big">${days === 0 ? html`<b>今日</b>` : html`<span>あと</span><b>${days.toLocaleString()}</b><span>日</span>`}</div>
+      <div class="wv-cd-big">${u.pre && html`<span>${u.pre}</span>`}${String(u.big).split(/(時間|分)/).filter(Boolean).map(x => (x === '時間' || x === '分' ? html`<span>${x}</span>` : html`<b>${x}</b>`))}${u.post && html`<span>${u.post}</span>`}</div>
       <div class="small muted">${d.getFullYear() !== new Date().getFullYear() ? d.getFullYear() + '/' : ''}${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})${e.start_time ? ' ' + e.start_time.slice(0, 5) : ''}${e.years ? `・${e.years}年目` : ''}</div>
       <div class="row-c" style="margin-top:8px"><a class="btn small soft" href=${gcalUrl(e)} target="_blank" rel="noopener"><${Icon} name="plus" size="14" /> Google カレンダー</a>
         ${e.countdown && html`<button class="link small" onClick=${() => api.update(T, e.row.id, { countdown: false })}>外す</button>`}</div>
@@ -202,11 +241,11 @@ function Countdowns({ s, onEdit, onAdd }) {
     <div class="toolbar">
       <label class="check"><input type="checkbox" checked=${important} onChange=${x => setImportant(x.target.checked)} /> 重要度★3の予定も（90日以内）</label>
       <span style="flex:1"></span>
-      <button class="btn soft" onClick=${onAdd}><${Icon} name="plus" size="16" /> 毎月のルーティンを追加</button>
+      <button class="btn soft" onClick=${onAdd}><${Icon} name="plus" size="16" /> 毎週・毎月のルーティンを追加</button>
     </div>
-    <p class="hint">一覧・カレンダーの予定の ⏳ を押すと、ここ（とホームのカウントダウン）に出ます。毎月の予定は「繰り返し：毎月」で一度入れれば、毎月の次の日を数えます。</p>
-    <h3 class="wv-mh">🔁 毎月のルーティン</h3>
-    ${routine.length ? html`<div class="grid g-cd wv-cd-grid">${routine.map(card)}</div>` : html`<${Empty} icon="🔁" text="給料日・カードの引き落とし・月次の振り返り・家計の締めなど、毎月の予定を入れると、次の日まであと何日かが出ます。" action=${html`<button class="btn soft" onClick=${onAdd}>毎月のルーティンを追加</button>`} />`}
+    <p class="hint">一覧・カレンダーの予定の ⏳ を押すと、ここ（とホームのカウントダウン）に出ます。毎週・毎月の予定は「繰り返し」で一度入れれば、次の回を数えます。時刻を入れた予定は、48時間を切ると「あと◯時間◯分」で出ます（例：Claude の利用枠のリセット）。</p>
+    <h3 class="wv-mh">🔁 毎週・毎月のルーティン</h3>
+    ${routine.length ? html`<div class="grid g-cd wv-cd-grid">${routine.map(card)}</div>` : html`<${Empty} icon="🔁" text="給料日・カードの引き落とし・週次の振り返り・Claude の利用枠のリセットなど、毎週・毎月の予定を入れると、次の回まであとどれくらいかが出ます。" action=${html`<button class="btn soft" onClick=${onAdd}>ルーティンを追加</button>`} />`}
     <h3 class="wv-mh" style="margin-top:18px">⏳ 大事な予定</h3>
     ${other.length ? html`<div class="grid g-cd wv-cd-grid">${other.map(card)}</div>` : html`<${Empty} icon="⏳" text="一覧やカレンダーで、気になる予定の ⏳ を押してください。" />`}`
 }
@@ -279,11 +318,11 @@ export function WorldModal({ value, onClose }) {
   const isNew = !value?.id
   const v = { category: 'people', title: '', start_date: todayKey(), end_date: null, start_time: '', end_time: '', location: '', url: '', org: '', summary: '', importance: 2, certainty: 'confirmed', recur: '', countdown: false, ...value }
   v.start_time = (v.start_time || '').slice(0, 5); v.end_time = (v.end_time || '').slice(0, 5)
-  const dateHint = x => (x.recur === 'yearly' ? '誕生日は生まれた日（年齢も出ます。年がわからなければ今年で）' : x.recur === 'monthly' ? '最初の日。毎月この日（ない月は月末）に繰り返します' : x.recur === 'monthly_end' ? '最初の月の月末。毎月の月末に繰り返します' : '')
+  const dateHint = x => (x.recur === 'weekly' ? `最初の日。毎週この曜日（${x.start_date ? WD[keyToDate(x.start_date).getDay()] + '曜' : '—'}）に繰り返します。時刻も入れると、直前は「あと◯時間◯分」で数えます` : x.recur === 'yearly' ? '誕生日は生まれた日（年齢も出ます。年がわからなければ今年で）' : x.recur === 'monthly' ? '最初の日。毎月この日（ない月は月末）に繰り返します' : x.recur === 'monthly_end' ? '最初の月の月末。毎月の月末に繰り返します' : '')
   const fields = [
     { key: 'category', label: '種類', type: 'select', options: Object.entries(WORLD_CATS).map(([k, c]) => [k, c.label]) },
     { key: 'recur', label: '繰り返し', type: 'select', options: Object.entries(RECURS) },
-    { key: 'title', label: '予定', full: true, placeholder: '例：給料日／カードの引き落とし／月次の振り返り／いとこの結婚式', check: x => (!String(x || '').trim() ? '予定を入れてください' : null) },
+    { key: 'title', label: '予定', full: true, placeholder: '例：給料日／Claude の利用枠リセット／週次の振り返り／いとこの結婚式', check: x => (!String(x || '').trim() ? '予定を入れてください' : null) },
     { key: 'start_date', label: '日付', type: 'date', check: x => (!x ? '日付を入れてください' : null) },
     { key: '', type: 'custom', full: true, show: x => !!dateHint(x), render: (_, __, all) => html`<div class="hint" style="margin:0">${dateHint(all)}</div>` },
     { key: 'countdown', type: 'check', text: '⏳ カウントダウンに出す（ホームにも）', full: true },
