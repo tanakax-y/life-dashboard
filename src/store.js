@@ -172,6 +172,11 @@ TABLES.push('ld_value_work')
 ORDER.ld_value_work = 'position'
 HAS_UPDATED.add('ld_value_work')
 
+// 週次レビュー（夢・目標 → 週次レビュー）。1行＝1週（week_start は月曜）
+TABLES.push('ld_weekly_reviews')
+ORDER.ld_weekly_reviews = 'week_start'
+HAS_UPDATED.add('ld_weekly_reviews')
+
 // スマホ（ログ分析）：スクリーンタイムの週の値と、モバイル通信量の月の値（どちらも手入力）。
 // アプリの開閉の記録（ld_phone_app_events）は行が多いので、スマホのタブを開いたときに日 × アプリの集計だけを読む
 TABLES.push('ld_screen_time_weeks', 'ld_mobile_data_months')
