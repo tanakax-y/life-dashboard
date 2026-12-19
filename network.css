@@ -115,3 +115,32 @@
   .net-ratio { width: 80px; }
   .net-bars li { grid-template-columns: 96px minmax(40px, 1fr) 24px 34px; gap: 6px; }
 }
+
+/* ---------- 家系図（src/pages/network-family.js） ---------- */
+.ft-body { position: relative; }
+.ft-wrap { overflow: auto; max-height: 680px; }
+.ft-wrap.fit { overflow: visible; max-height: none; }
+.ft-wrap.fit svg { height: auto; }
+.ft-side { position: absolute; top: 8px; right: 8px; width: min(320px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow-lg); padding: 14px; }
+.ft-side-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+.ft { display: block; }
+.ft-gen { font-size: 11px; fill: var(--muted); }
+.ft-mar, .ft-kid { fill: none; stroke: var(--axis); stroke-width: 1.5; }
+.ft-n { cursor: pointer; outline: none; }
+.ft-n rect { fill: var(--surface); stroke: var(--border2); stroke-width: 1.2; }
+.ft-n.m rect { stroke: var(--s1); }
+.ft-n.f rect { stroke: var(--s2); }
+.ft-n.me rect { fill: var(--accent-weak); stroke: var(--accent); stroke-width: 2; }
+.ft-n.dead rect { fill: var(--surface2); stroke-dasharray: 4 3; }
+.ft-n.dead .nm { fill: var(--text2); }
+.ft-n:hover rect, .ft-n:focus-visible rect { stroke: var(--text); }
+.ft-n.on rect { stroke: var(--text); stroke-width: 2.4; }
+.ft-n .nm { font-size: 13px; font-weight: 700; fill: var(--text); text-anchor: middle; pointer-events: none; }
+.ft-n .lf { font-size: 11px; fill: var(--muted); text-anchor: middle; pointer-events: none; }
+.ft-n .ct { fill: var(--good); }
+.ft-detail { display: flex; flex-direction: column; gap: 12px; }
+.ft-dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 13px; margin: 0; }
+.ft-dl dt { color: var(--muted); }
+.ft-dl dd { margin: 0; }
+.ft-dl .pre { white-space: pre-wrap; }
+.ft-add { display: flex; flex-wrap: wrap; gap: 6px; }
