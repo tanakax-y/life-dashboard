@@ -61,6 +61,7 @@ export const LL_COLS = {
   words: /名言|心構え|心得/,
   wants: /欲しいもの|ほしいもの/,
   learn: /学ぶもの|調べるもの|🔍/,
+  todo: /^\s*(TODO|進行中|未着手|NICE TO DO)\s*$/i, // 週次レビューで見直すタスク
 }
 // 列の名前で、その列のカード（未完了・完了とも）を返す。列が読めない古いデータでは []
 export function llColumn(ll, key) {

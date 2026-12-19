@@ -1531,3 +1531,42 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 .ll-logs li:last-child { border: 0; } .ll-logs li > span { flex: 1; min-width: 0; }
 .seg.small button { padding: 4px 10px; font-size: 12.5px; }
 .dx-meal { padding: 4px 8px; margin-bottom: 6px; border-radius: 8px; background: var(--surface2); }
+/* 週次レビュー（夢・目標 → 週次レビュー、src/pages/review.js） */
+.wr { display: grid; gap: 14px; }
+.wr-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.wr-step { padding: 10px 12px; border-radius: 10px; background: var(--surface2); }
+.wr-step.ok { opacity: .72; }
+.wr-step-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.wr-step-h label.check { color: var(--text); font-size: 14px; }
+.wr-step .hint { margin: 4px 0 6px; }
+.wr-b { display: grid; gap: 6px; }
+.wr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 13px; }
+.wr-list li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.wr-list li > span, .wr-list li > label { min-width: 0; overflow-wrap: anywhere; }
+.wr-list li small { flex: none; }
+.wr-list li.old > span { color: var(--critical); }
+.wr-goals { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.wr-goals li { padding: 6px 8px; border-radius: 8px; background: var(--surface); }
+.wr-goals li.none { box-shadow: inset 3px 0 0 var(--serious); }
+.wr-g-t { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.wr-some { display: flex; flex-wrap: wrap; gap: 6px; }
+.wr-prev { padding: 6px 8px; border-radius: 8px; background: var(--surface); }
+.wr-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.wr-role { display: grid; gap: 4px; padding: 8px; border-radius: 8px; background: var(--surface); font-size: 13px; }
+.wr-rock { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.wr-role .quick input { font-size: 12.5px; }
+.wr-mission { margin: 0; font-size: 12.5px; color: var(--text2); }
+.wr-score { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.wr-score .stars { font-size: 20px; }
+.wr-notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.wr-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.wr-bars li { display: grid; grid-template-columns: minmax(90px, 160px) 1fr auto; gap: 8px; align-items: center; font-size: 12.5px; }
+.wr-bar { height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; }
+.wr-bar i { display: block; height: 100%; background: var(--s3); border-radius: 4px; }
+.wr-hist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.wr-hist li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.wr-hist li.dim { opacity: .6; }
+.wr-h-n { flex: 1 1 200px; min-width: 0; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wr-home { display: grid; gap: 8px; }
+.wr-home .kvs { display: flex; gap: 14px; font-size: 13px; }
+.wr-home .kvs b { font-size: 18px; }

@@ -7,6 +7,7 @@ import { Icon } from '../icons.js'
 import { Radar, Meter, LineChart } from '../charts.js'
 import { WHEEL } from '../analysis.js'
 import { ValuesWork } from './values.js'
+import { WeeklyReview } from './review.js'
 
 const HORIZON = [['life', '人生'], ['10y', '10年'], ['3y', '3年'], ['1y', '今年'], ['q', '今期（3ヶ月）']]
 const AREAS = [['family', '家族'], ['work', '仕事'], ['money', 'お金'], ['health', '健康'], ['growth', '学び・成長'], ['people', '人間関係'], ['fun', '遊び・趣味'], ['purpose', '生きがい・貢献']]
@@ -19,11 +20,12 @@ export function Vision({ sub }) {
   const t = sub || tab
   return html`<div class="page">
     <${PageHead} title="夢・目標" sub="どう生きたいか（ビジョン）から、今期やることまでを一本の線でつなぐ" />
-    <${Tabs} tabs=${[['vision', 'ビジョン・価値観'], ['values', '価値観ワーク'], ['wheel', 'ライフバランス'], ['goals', '目標'], ['bucket', 'やりたいこと']]} value=${t} onChange=${k => { setTab(k); if (sub) go('vision') }} />
+    <${Tabs} tabs=${[['vision', 'ビジョン・価値観'], ['values', '価値観ワーク'], ['wheel', 'ライフバランス'], ['goals', '目標'], ['review', '週次レビュー'], ['bucket', 'やりたいこと']]} value=${t} onChange=${k => { setTab(k); if (sub) go('vision') }} />
     ${t === 'vision' && html`<${VisionTab} s=${s} />`}
     ${t === 'values' && html`<${ValuesWork} s=${s} />`}
     ${t === 'wheel' && html`<${Wheel} s=${s} />`}
     ${t === 'goals' && html`<${Goals} s=${s} />`}
+    ${t === 'review' && html`<${WeeklyReview} s=${s} />`}
     ${t === 'bucket' && html`<${Bucket} s=${s} />`}
   </div>`
 }
