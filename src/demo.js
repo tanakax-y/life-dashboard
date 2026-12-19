@@ -536,9 +536,11 @@ function demoLearnItems(now) {
   const lec = [['AIエージェント ハンズオン Day1', 3], ['AIエージェント ハンズオン Day2', 4], ['業務自動化ワークショップ', 30], ['データ可視化セミナー', 60]]
   lec.forEach(([t, d], i) => I('lecture', t, { source: i < 3 ? 'サンプル講座' : 'セミナー会社', category: 'AI', date: ago(d), status: i === 0 ? 'done' : i === 1 ? 'doing' : 'todo', pinned: i === 1, links: [{ label: 'アーカイブ動画', url: 'https://example.com/video' }, { label: '資料', url: 'https://example.com/slides' }], note: i === 0 ? '複数の AI に役割を分けて渡すと速い' : '' }))
   ;[['講義', 'K', 12], ['対談', 'T', 18]].forEach(([c, k, n]) => { for (let i = 1; i <= n; i++) I('salon', `${c}サンプル ${i}：これからのビジネスモデル`, { ext_id: `${k}-${i}`, source: '尾原サロン', category: c, date: ago(900 - i * 40 - (k === 'T' ? 10 : 0)), status: R() < 0.3 ? 'done' : 'todo', url: 'https://example.com/salon', data: { no: `${k}-${i}` } }) })
-  const prog = I('program', '歴史を学ぶポッドキャスト', { source: 'Spotify', category: '歴史', pinned: true, data: { cadence: '毎週月曜', match: '英語の耳' }, links: [{ label: 'Spotify', url: 'https://open.spotify.com/' }, { label: 'Apple Podcasts', url: 'https://podcasts.apple.com/' }] })
+  const prog = I('program', '歴史を学ぶポッドキャスト', { source: 'Spotify', category: '歴史', pinned: true, data: { cadence: '毎週月曜', match: '英語の耳', feed: 'https://example.com/podcast/rss', feed_at: new Date(+now - 3 * 3600e3).toISOString(), feed_title: '歴史を学ぶポッドキャスト', feed_total: 12 }, links: [{ label: 'Spotify', url: 'https://open.spotify.com/' }, { label: 'Apple Podcasts', url: 'https://podcasts.apple.com/' }] })
   const news = I('program', '経済ニュース番組', { source: '動画配信', category: '経済', data: { cadence: '毎週水曜', channels: ['AI ニュース解説'] } })
-  for (let w = 0; w < 6; w++) I('episode', `第${120 - w}回 世界史のターニングポイント`, { parent_id: prog.id, category: '歴史', date: ago(w * 7 + 2), status: w < 4 ? 'done' : 'todo', data: { summary: '人物の決断と、その背景にあった社会の変化' }, note: w === 0 ? '組織の意思決定にも通じる' : '' })
+  // Web（RSS）から取り込んだ形の回：タイトルの【…編N】でシリーズに分かれる
+  for (let w = 0; w < 12; w++) { const ser = w < 6 ? ['ナポレオン編', 6 - w] : ['産業革命編', 12 - w]
+    I('episode', `第${120 - w}回 世界史のターニングポイント【歴史ラジオ ${ser[0]}${ser[1]}】`, { ext_id: `feed:demo-${120 - w}`, parent_id: prog.id, category: '歴史', url: 'https://example.com/podcast', date: ago(w * 7 + 2), status: w < 4 ? 'done' : 'todo', data: { feed: true, summary: '人物の決断と、その背景にあった社会の変化', duration: 2400 + w * 60 }, note: w === 0 ? '組織の意思決定にも通じる' : '' }) }
   for (let w = 0; w < 3; w++) I('episode', `今週の経済 ${w + 1}`, { parent_id: news.id, category: '経済', date: ago(w * 7 + 4), status: 'done' })
   return out
 }

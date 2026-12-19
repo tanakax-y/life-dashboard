@@ -3,7 +3,8 @@
 //   ・Udemy は udemy.com でスクリプトを動かして取り込む。サロンは表をコピーして貼り付け
 import { html, useState, useMemo, useEffect, cls, fmtDate, todayKey, dayKey, addDays, keyToDate } from '../lib.js'
 import { uploadFile, openFile, removeFile, sizeText } from '../files.js'
-import { api, toast } from '../store.js'
+import { api, toast, S } from '../store.js'
+import { refreshEpisodes, autoRefresh, searchPodcasts, previewFeed, feedLabel, seriesOf } from '../episodes.js'
 import { Tabs, Empty, Pill, FormModal, Modal, Stat, Stars, useLocal } from '../ui.js'
 import { Icon } from '../icons.js'
 import { Meter } from '../charts.js'
@@ -325,6 +326,55 @@ function slotsOf(p, eps, today) {
 const near = (a, b, n = 3) => Math.abs((keyToDate(a) - keyToDate(b)) / 864e5) <= n
 const isOneDrive = u => /1drv\.ms|onedrive|sharepoint\.com/i.test(u)
 
+const durText = sec => { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)}時間${m % 60 ? `${m % 60}分` : ''}` : `${m}分` }
+const agoText = iso => { if (!iso) return ''; const h = (Date.now() - Date.parse(iso)) / 3600e3; return h < 1 ? 'さっき' : h < 24 ? `${Math.floor(h)}時間前` : `${Math.floor(h / 24)}日前` }
+// 番組カードの「Web から」の1行
+function FeedLine({ p, n }) {
+  const d = p.data || {}
+  if (!d.feed) return html`<small class="muted ep-feed off">🌐 回の取得元なし</small>`
+  if (d.feed_error) return html`<small class="ep-feed err" title=${d.feed_error}>⚠ Web から取れませんでした（${agoText(d.feed_at)}）</small>`
+  return html`<small class="muted ep-feed">🌐 ${feedLabel(d.feed)}から ${n}回${d.feed_at ? `・${agoText(d.feed_at)}に確認` : ''}</small>`
+}
+
+// 回の取得元：Apple Podcasts を探して選ぶ／RSS・YouTube の URL を入れる。プレビューしてから保存 → すぐ取ってくる
+function FeedModal({ p, onClose }) {
+  const d = p.data || {}
+  const [term, setTerm] = useState(p.title), [res, setRes] = useState(null)
+  const [feed, setFeed] = useState(d.feed || ''), [filter, setFilter] = useState(d.feed_filter || '')
+  const [pv, setPv] = useState(null), [busy, setBusy] = useState('')
+  const demo = S.backend?.demo
+  const run = async (what, f) => { setBusy(what); try { await f() } catch (e) { toast(e.message || String(e), 'error') } setBusy('') }
+  const find = () => run('search', async () => setRes(await searchPodcasts(term.trim())))
+  const check = (fd = feed) => run('preview', async () => setPv(await previewFeed(fd.trim(), filter.trim())))
+  const pick = r => { const f = `apple:${r.id}`; setFeed(f); setPv(null); check(f) }
+  const save = async () => {
+    const f = feed.trim()
+    await api.update(T, p.id, { data: { ...(p.data || {}), feed: f, feed_filter: filter.trim(), feed_error: null, feed_at: null } })
+    onClose()
+    if (f) { toast('回を取りに行っています…'); refreshEpisodes(p.id) }
+  }
+  return html`<${Modal} title=${`回の取得元：${p.title}`} wide onClose=${onClose}
+    footer=${html`${d.feed && html`<button class="btn ghost" onClick=${() => { setFeed(''); setPv(null) }}>取得元を外す</button>`}<span style="flex:1"></span><button class="btn ghost" onClick=${onClose}>やめる</button><button class="btn" disabled=${demo || !!busy} onClick=${save}>保存して回を取ってくる</button>`}>
+    ${demo && html`<p class="hint">デモでは Web に出ません。ログインすると使えます。</p>`}
+    <p class="hint">ここに書いた取得元から、すべての回（タイトル・配信日・内容）を取り込みます。毎朝 5:40 と、番組タブを開いたときに新しい回を足します。自分でつけた状態・メモ・添付は変わりません。</p>
+    <h4 class="ep-h">Podcast を探す（Apple Podcasts）</h4>
+    <div class="row-c ep-feed-row"><input class="field-in" value=${term} onInput=${e => setTerm(e.target.value)} onKeyDown=${e => e.key === 'Enter' && !e.isComposing && find()} placeholder="番組名" />
+      <button class="btn soft" disabled=${demo || !term.trim() || !!busy} onClick=${find}>${busy === 'search' ? '探しています…' : '探す'}</button></div>
+    ${res && (res.length ? html`<div class="ep-pods">${res.map(r => html`<button class=${cls('ep-pod', feed === `apple:${r.id}` && 'on')} onClick=${() => pick(r)}>
+        ${r.image && html`<img src=${r.image} alt="" loading="lazy" />`}<span><b>${r.name}</b><small class="muted">${[r.artist, r.count && `${r.count}回`].filter(Boolean).join('・')}</small></span></button>`)}</div>`
+      : html`<p class="hint">見つかりませんでした。YouTube の番組なら、下にチャンネルの URL を入れてください。</p>`)}
+    <h4 class="ep-h">取得元</h4>
+    <label class="field"><span>Apple Podcasts の URL・RSS の URL・YouTube のチャンネルか再生リストの URL</span>
+      <input value=${feed} onInput=${e => { setFeed(e.target.value); setPv(null) }} placeholder="例：https://podcasts.apple.com/jp/podcast/…/id1450522865　https://www.youtube.com/@…" /></label>
+    <label class="field"><span>タイトルでしぼる（任意・| で区切る）</span>
+      <input value=${filter} onInput=${e => { setFilter(e.target.value); setPv(null) }} placeholder="例：OCHIAI|落合陽一（チャンネルの中の一部の番組だけ取るとき）" /></label>
+    <p class="hint">Spotify の URL からは回の一覧を読めません（同じ番組を Apple Podcasts で探してください）。YouTube は、新しい 15 本と、自分が見た動画（デジタルで取り込んだ視聴履歴）を回にします。</p>
+    <div class="ep-bulk"><button class="btn soft" disabled=${demo || !feed.trim() || !!busy} onClick=${() => check()}>${busy === 'preview' ? '確かめています…' : 'プレビュー'}</button>
+      ${pv && html`<span class="muted small">「${pv.title}」${pv.count}回${pv.count !== pv.total ? `（全 ${pv.total} 回のうち）` : ''}</span>`}</div>
+    ${pv && pv.items.length > 0 && html`<div class="card ep-list ep-pv">${pv.items.map(x => html`<div class="ep-row"><div class="ep-main"><span class="ep-date">${x.date ? fmtDate(x.date, false) : ''}</span><span class="ep-title"><b>${x.title}</b></span></div></div>`)}</div>`}
+  <//>`
+}
+
 function StatusChips({ e }) {
   const cur = epStatus(e)
   return html`<div class="ep-chips" onClick=${ev => ev.stopPropagation()}>${EP.map(([k, l]) => html`<button class=${cls('ep-chip', cur === k && 'on')} style=${{ '--c': EP_COLOR[k] }} onClick=${() => cur !== k && api.update(T, e.id, { status: k })}>${l}</button>`)}</div>`
@@ -365,9 +415,9 @@ function EpRow({ e, prog, showProg, onEdit, openId, setOpenId }) {
   const fut = e.date && e.date > todayKey()
   return html`<div class=${cls('ep-row', open && 'open', 'st-' + epStatus(e))} style=${{ '--c': EP_COLOR[epStatus(e)] }}>
     <div class="ep-main" onClick=${() => setOpenId(open ? '' : e.id)}>
-      <span class="ep-date">${e.date ? fmtDate(e.date, false) : '日付なし'}${fut ? html`<small>予定</small>` : ''}</span>
+      <span class="ep-date">${e.date ? fmtDate(e.date, false) : '日付なし'}${fut ? html`<small>予定</small>` : e.data?.date_is_watched ? html`<small>視聴日</small>` : ''}</span>
       <span class="ep-title"><b>${e.title}</b>
-        <small class="muted">${[showProg && prog?.title, e.subtitle, e.data?.auto && '自動で見つけた回', e.data?.from === 'history' && `視聴履歴（${e.source}）`].filter(Boolean).join('・')}</small>
+        <small class="muted">${[showProg && prog?.title, e.subtitle, e.data?.duration && durText(e.data.duration), e.data?.auto && '自動で見つけた回', e.data?.from === 'history' && `視聴履歴（${e.source}）`].filter(Boolean).join('・')}</small>
         ${!open && e.note && html`<small class="sh-note">📝 ${e.note.split('\n')[0]}</small>`}</span>
       <span class="ep-meta">${nAtt ? html`<span class="muted small" title="添付">📎${nAtt}</span>` : ''}${e.rating ? html`<${Stars} value=${e.rating} size="11px" />` : ''}</span>
       <${StatusChips} e=${e} />
@@ -376,7 +426,7 @@ function EpRow({ e, prog, showProg, onEdit, openId, setOpenId }) {
       ${e.data?.summary && html`<p class="ep-sum"><span class="muted small">内容</span> ${e.data.summary}</p>`}
       <label class="field"><span>メモ（内容・学んだこと・次にやること）</span><textarea rows="5" value=${note} onInput=${ev => setNote(ev.target.value)} onBlur=${saveNote} placeholder="この回の内容や気づき。入力欄から出ると保存されます"></textarea></label>
       <${Attachments} e=${e} />
-      <div class="ep-foot"><button class="btn small ghost" onClick=${() => { saveNote(); onEdit(e) }}>詳しく編集（タイトル・日付・評価）</button><span style="flex:1"></span>${linkOf(e) && html`<${Open} x=${e} label="回のページを開く" />`}</div>
+      <div class="ep-foot"><button class="btn small ghost" onClick=${() => { saveNote(); onEdit(e) }}>詳しく編集（タイトル・日付・評価）</button><span style="flex:1"></span>${e.data?.audio && e.data.audio !== e.url && html`<a class="btn small ghost sh-open" href=${e.data.audio} target="_blank" rel="noopener noreferrer">🎧 音声 ↗</a>`}${linkOf(e) && html`<${Open} x=${e} label="回のページを開く" />`}</div>
     </div>`}
   </div>`
 }
@@ -395,6 +445,11 @@ export function MediaTab({ s }) {
   const [st, setSt] = useLocal('learn.media.st2', 'all')
   const [openId, setOpenId] = useState('')
   const [hShow, setHShow] = useState(20)
+  const [ser, setSer] = useState('') // 選んだ番組の中のシリーズ
+  const [show, setShow] = useState(150) // 長い一覧は少しずつ
+  const [feedP, setFeedP] = useState(null) // 回の取得元を編集中の番組
+  const [busy, setBusy] = useState('') // Web から取っている番組（'all' はぜんぶ）
+  const [bulk, setBulk] = useState('done'), [until, setUntil] = useState('')
   const h = useWebHistory()
   const today = todayKey()
   const sources = [...new Set(programs.map(x => x.source).filter(Boolean))]
@@ -410,6 +465,11 @@ export function MediaTab({ s }) {
   const logged = new Set(episodes.map(e => e.ext_id).filter(Boolean))
   const toLog = (p, v) => api.add(T, { kind: 'episode', ext_id: v.key, parent_id: p.id, title: v.title, subtitle: v.channel, source: SRC_LABEL[v.src] || v.src, category: p.category || '', url: v.url, date: v.last, status: 'done', note: '', links: [], data: { from: 'history', first: v.first } })
   const togglePin = x => api.update(T, x.id, { pinned: !x.pinned })
+  useEffect(() => { autoRefresh(programs) }, [programs.length])
+  useEffect(() => { setSer(''); setShow(150) }, [open])
+  useEffect(() => setShow(150), [q, st, ser])
+  const pull = async id => { if (busy) return; setBusy(id || 'all'); await refreshEpisodes(id); setBusy('') }
+  const hasFeed = programs.some(p => p.data?.feed)
   const newEp = (p, d) => setEdit({ kind: 'episode', value: { parent_id: p.id, category: p.category, source: p.source, date: d || today, status: d && d > today ? 'doing' : 'todo' } })
   const editEp = e => setEdit({ kind: 'episode', value: e })
   if (!programs.length) return html`<${Empty} icon="🎧" title="毎週の番組" text="COTEN RADIO・NewsPicks など、毎週聴いたり見たりしている番組を登録すると、回ごとに内容と自分の学びをログに残せます。"
@@ -417,26 +477,47 @@ export function MediaTab({ s }) {
     ${edit && html`<${ItemModal} value=${edit.value} kind=${edit.kind} cats=${pcats} sources=${sources} onClose=${() => setEdit(null)} />`}`
   const d30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10)
   const ql = q.toLowerCase()
-  const hit = e => (st === 'all' || epStatus(e) === st) && (!q || `${e.title} ${e.subtitle} ${e.note} ${e.data?.summary || ''} ${prog(e.parent_id)?.title || ''} ${(e.data?.files || []).map(f => f.name).join(' ')}`.toLowerCase().includes(ql))
+  const hit = e => (st === 'all' || epStatus(e) === st) && (!open || !ser || seriesOf(e.title) === ser) && (!q || `${e.title} ${e.subtitle} ${e.note} ${e.data?.summary || ''} ${prog(e.parent_id)?.title || ''} ${(e.data?.files || []).map(f => f.name).join(' ')}`.toLowerCase().includes(ql))
   const rowProps = { onEdit: editEp, openId, setOpenId }
   const openP = open && prog(open)
   // 選んだ番組：予定（これから）と過去。配信のペースから出した日で、回がまだない日は空きの行
   let body
   if (openP) {
     const eps = episodes.filter(e => e.parent_id === open)
-    const slots = slotsOf(openP, eps, today).filter(d => !eps.some(e => e.date && near(e.date, d)))
+    const slots = ser ? [] : slotsOf(openP, eps, today).filter(d => !eps.some(e => e.date && near(e.date, d)))
+    // シリーズ（タイトルの【…編】）ごとの数。新しいシリーズから
+    const sers = Object.values(eps.reduce((m, e) => { const k = seriesOf(e.title); if (!k) return m; const o = (m[k] ||= { k, n: 0, done: 0, last: '' }); o.n++; if (epStatus(e) === 'done') o.done++; if ((e.date || '') > o.last) o.last = e.date || ''; return m }, {})).sort((a, b) => dcmp(a.last, b.last))
+    const shown = eps.filter(hit)
+    const applyBulk = () => {
+      const lab = EP.find(x => x[0] === bulk)[1]
+      const target = shown.filter(e => epStatus(e) !== bulk && (!until || (e.date && e.date <= until)))
+      if (!target.length) return toast('変える回はありません')
+      if (!confirm(`${until ? `${fmtDate(until)} までの` : '表示中の'}${target.length}回を「${lab}」にしますか？`)) return
+      api.updateMany(T, target.map(e => e.id), { status: bulk }); toast(`${target.length}回を「${lab}」にしました`)
+    }
     const futEps = eps.filter(e => e.date && e.date > today).filter(hit)
     const pastEps = eps.filter(e => !e.date || e.date <= today).filter(hit)
     const futRows = [...futEps.map(e => ({ d: e.date, e })), ...(st === 'all' && !q ? slots.filter(d => d > today).map(d => ({ d })) : [])].sort((a, b) => cmp(a.d, b.d))
     const pastRows = [...pastEps.map(e => ({ d: e.date, e })), ...(st === 'all' && !q ? slots.filter(d => d <= today).map(d => ({ d })) : [])].sort((a, b) => dcmp(a.d, b.d) || dcmp(a.e?.created_at, b.e?.created_at))
     const row = r => (r.e ? html`<${EpRow} key=${r.e.id} e=${r.e} prog=${openP} ...${rowProps} />` : html`<${SlotRow} key=${r.d} d=${r.d} fut=${r.d > today} onAdd=${() => newEp(openP, r.d)} />`)
     body = html`
-      <div class="ep-head"><div><b>${openP.title}</b><small class="muted">${[openP.source, openP.data?.cadence, openP.subtitle].filter(Boolean).join('・')}</small></div>
-        <span style="flex:1"></span><button class="btn small soft" onClick=${() => newEp(openP)}>＋ 回を追加</button><button class="link" onClick=${() => setOpen('')}>すべての番組</button></div>
+      <div class="ep-head"><div><b>${openP.title}</b><small class="muted">${[openP.source, openP.data?.cadence, openP.subtitle].filter(Boolean).join('・')}</small><${FeedLine} p=${openP} n=${eps.filter(e => e.data?.feed).length} /></div>
+        <span style="flex:1"></span>
+        <button class="btn small ghost" onClick=${() => setFeedP(openP)}>🌐 回の取得元</button>
+        ${openP.data?.feed && html`<button class="btn small ghost" disabled=${!!busy} onClick=${() => pull(openP.id)}>${busy === openP.id ? '取っています…' : 'Web から更新'}</button>`}
+        <button class="btn small soft" onClick=${() => newEp(openP)}>＋ 回を追加</button><button class="link" onClick=${() => setOpen('')}>すべての番組</button></div>
+      ${openP.data?.feed_error && html`<p class="hint ep-err">⚠ ${openP.data.feed_error}</p>`}
+      ${sers.length > 1 && html`<div class="ep-series"><button class=${cls('ep-ser', !ser && 'on')} onClick=${() => setSer('')}>すべて <small>${eps.length}</small></button>${sers.map(x => html`<button class=${cls('ep-ser', ser === x.k && 'on', x.done === x.n && 'all')} onClick=${() => setSer(ser === x.k ? '' : x.k)} title=${`${x.k}：視聴済み ${x.done}/${x.n}`}>${x.k} <small>${x.done ? `${x.done}/` : ''}${x.n}</small></button>`)}</div>`}
+      ${shown.length > 0 && html`<div class="ep-bulk"><span class="muted small">まとめて：</span>
+        <select value=${bulk} onChange=${e => setBulk(e.target.value)} style="width:auto">${EP.map(([k, l]) => html`<option value=${k}>「${l}」にする</option>`)}</select>
+        <span class="muted small">対象</span><select value=${until ? 'until' : 'all'} onChange=${e => setUntil(e.target.value === 'until' ? today : '')} style="width:auto"><option value="all">表示中の ${shown.length}回</option><option value="until">この日までの回</option></select>
+        ${until && html`<input type="date" value=${until} onInput=${e => setUntil(e.target.value || today)} style="width:auto" />`}
+        <button class="btn small soft" onClick=${applyBulk}>適用</button></div>`}
       <h3 class="ep-h">これから（予定）</h3>
       ${futRows.length ? html`<div class="card ep-list">${futRows.map(row)}</div>` : html`<p class="hint">予定の回はありません。${openP.data?.cadence ? '' : '番組の「編集」で配信のペース（例：毎週水曜）を入れると、配信日が並びます。'}</p>`}
       <h3 class="ep-h">これまで</h3>
-      ${pastRows.length ? html`<div class="card ep-list">${pastRows.slice(0, 200).map(row)}</div>` : html`<p class="hint">まだ回のログはありません。</p>`}`
+      ${pastRows.length ? html`<div class="card ep-list">${pastRows.slice(0, show).map(row)}
+        ${pastRows.length > show && html`<div class="card-f"><button class="link" onClick=${() => setShow(n => n + 200)}>さらに表示（残り ${pastRows.length - show}）</button></div>`}</div>` : html`<p class="hint">${ser || q || st !== 'all' ? '合う回はありません。' : openP.data?.feed ? 'まだ回はありません。「Web から更新」で取ってきます。' : 'まだ回のログはありません。「🌐 回の取得元」を設定すると、Web からすべての回を取り込みます。'}</p>`}`
   } else {
     const must = episodes.filter(e => epStatus(e) === 'doing').sort((a, b) => cmp(a.date, b.date))
     const log = episodes.filter(hit).sort((a, b) => dcmp(a.date, b.date) || dcmp(a.created_at, b.created_at))
@@ -447,7 +528,8 @@ export function MediaTab({ s }) {
         <div><h3 class="ep-h">この1週間の配信予定</h3>${upcoming.length ? html`<div class="card ep-list">${upcoming.map(({ p, d }) => html`<div class="ep-row ep-slot fut"><div class="ep-main" onClick=${() => setOpen(p.id)}><span class="ep-date">${fmtDate(d, false)}<small>${WDS[keyToDate(d).getDay()]}曜</small></span><span class="ep-title"><b>${p.title}</b><small class="muted">${p.data?.cadence || ''}</small></span><button class="btn small ghost" onClick=${ev => { ev.stopPropagation(); newEp(p, d) }}>＋ 回を登録</button></div></div>`)}</div>` : html`<p class="hint">配信のペースが入っている番組はありません。</p>`}</div>
       </div>`}
       <h3 class="ep-h">すべての回</h3>
-      ${log.length ? html`<div class="card ep-list">${log.slice(0, 300).map(e => html`<${EpRow} key=${e.id} e=${e} prog=${prog(e.parent_id)} showProg ...${rowProps} />`)}</div>`
+      ${log.length ? html`<div class="card ep-list">${log.slice(0, show).map(e => html`<${EpRow} key=${e.id} e=${e} prog=${prog(e.parent_id)} showProg ...${rowProps} />`)}
+        ${log.length > show && html`<div class="card-f"><button class="link" onClick=${() => setShow(n => n + 200)}>さらに表示（残り ${log.length - show}）</button></div>`}</div>`
         : html`<p class="hint">${q || st !== 'all' ? '合う回はありません。' : 'まだ回のログはありません。番組の「＋ 回を記録」から、聴いた回のタイトル・内容・学びを残せます。'}</p>`}`
   }
   const cnt = k => (open ? episodes.filter(e => e.parent_id === open) : episodes).filter(e => k === 'all' || epStatus(e) === k).length
@@ -462,6 +544,7 @@ export function MediaTab({ s }) {
           <small class="muted">${[p.source, p.category, p.data?.cadence].filter(Boolean).join('・')}</small>
           <div class="ep-counts">${[['doing', '要チェック'], ['todo', '未視聴'], ['done', '視聴済み']].map(([k, l]) => html`<span style=${{ '--c': EP_COLOR[k] }}><i></i>${l} ${n(k)}</span>`)}</div>
           <small class="muted">${latest ? `最新 ${fmtDate(latest)}` : 'まだログなし'}${vs.length ? `・視聴履歴 ${vs.length}本${v30 ? `（30日 ${v30}）` : ''}` : ''}</small>
+          ${p.data?.feed && html`<${FeedLine} p=${p} n=${eps.filter(e => e.data?.feed).length} />`}
           ${p.links?.length > 0 && html`<div class="sh-links"><${Links} x=${p} /></div>`}
           <div class="sh-card-f"><button class="btn small ghost" onClick=${e => { e.stopPropagation(); setEdit({ kind: 'program', value: p }) }}>編集</button>
             <button class="btn small soft" onClick=${e => { e.stopPropagation(); newEp(p) }}>＋ 回を記録</button>
@@ -472,6 +555,7 @@ export function MediaTab({ s }) {
     <div class="toolbar sh-tools">
       <input class="sh-q" type="search" placeholder="回のタイトル・内容・メモ・添付で検索" value=${q} onInput=${e => setQ(e.target.value)} />
       <${Tabs} small tabs=${[['all', `すべて ${cnt('all')}`], ...EP.map(([k, l]) => [k, `${l} ${cnt(k)}`])]} value=${st} onChange=${setSt} />
+      ${hasFeed && !open && html`<button class="btn small ghost" disabled=${!!busy} onClick=${() => pull()} title="取得元のある番組すべてから、新しい回を取ってきます（毎朝 5:40 にも自動で動きます）">${busy === 'all' ? '取っています…' : '🌐 Web から回を更新'}</button>`}
     </div>
     ${body}
     <div class="section-h"><h2>視聴履歴から</h2><span class="muted small">YouTube の再生と、Chrome で開いた TVer・NewsPicks のページ（デジタル → 取り込み）から、番組のキーワードに合うもの</span></div>
@@ -484,5 +568,6 @@ export function MediaTab({ s }) {
           <td class="sh-p">${logged.has(v.key) ? html`<${Pill} color=${STATUS_COLOR.done}>ログ済み<//>` : html`<button class="btn small soft" onClick=${() => toLog(p, v)}>ログに残す</button>`}</td>
           <td class="sh-o"><a class="btn small ghost sh-open" href=${v.url} target="_blank" rel="noopener noreferrer">開く ↗</a></td></tr>`)}</tbody></table>
         ${hv.length > hShow && html`<div class="card-f"><button class="link" onClick=${() => setHShow(n => n + 40)}>さらに表示（残り ${hv.length - hShow}）</button></div>`}</div>`}
-    ${edit && html`<${ItemModal} value=${edit.value} kind=${edit.kind} cats=${edit.kind === 'program' ? pcats : ecats} sources=${sources} onClose=${() => setEdit(null)} />`}`
+    ${edit && html`<${ItemModal} value=${edit.value} kind=${edit.kind} cats=${edit.kind === 'program' ? pcats : ecats} sources=${sources} onClose=${() => setEdit(null)} />`}
+    ${feedP && html`<${FeedModal} p=${feedP} onClose=${() => setFeedP(null)} />`}`
 }
