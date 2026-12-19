@@ -18,7 +18,7 @@ const TABLE_PAGE = {
   ld_list_items: 'vision', ld_goals: 'vision', ld_wheel: 'vision', ld_quotes: 'words',
   ld_risks: 'risk', ld_insurance_policies: 'risk', ld_world_events: 'world',
   ld_accounts: 'money', ld_balances: 'money', ld_cf_plans: 'money', ld_fin_transactions: 'money', ld_asset_months: 'money',
-  ld_learn_subjects: 'learn', ld_learn_entries: 'learn', ld_learn_memos: 'learn', ld_learn_items: 'learn',
+  ld_learn_subjects: 'learn', ld_learn_entries: 'learn', ld_learn_memos: 'learn', ld_learn_items: 'learn', ld_learn_logs: 'learn',
   ld_screen_time_weeks: 'digital', ld_mobile_data_months: 'digital',
   ld_contacts: 'network', ld_contact_touches: 'network',
 }
@@ -171,7 +171,7 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
     }
     for (const [g, rows] of Object.entries(by)) { (fresh[g] ||= []).push([t, rows.length]); const m = maxBy(rows, f); if (m > (freshAt[g] || '')) freshAt[g] = m }
   }
-  const newText = { ld_world_events: '新しい予定', ld_balances: '残高の記録', ld_fin_transactions: '家計の明細', ld_learn_entries: '学びのマス', ld_events: '出来事', ld_trips: '旅の記録', ld_career_items: 'キャリアの記録', ld_quotes: '言葉・心得', ld_risks: 'リスク', ld_goals: '目標', ld_insurance_policies: '保険', ld_screen_time_weeks: 'スクリーンタイム', ld_mobile_data_months: '通信量', ld_contacts: '人脈', ld_contact_touches: '人とのやりとり', ld_list_items: 'やりたいこと', ld_wheel: 'ライフバランス', ld_learn_subjects: '学びのテーマ', ld_learn_memos: '学びのメモ', ld_learn_items: '講座・番組', ld_accounts: '口座', ld_cf_plans: 'CFの計画', ld_asset_months: '資産の記録', ld_career: '職歴', ld_skills: 'スキル' }
+  const newText = { ld_world_events: '新しい予定', ld_balances: '残高の記録', ld_fin_transactions: '家計の明細', ld_learn_entries: '学びのマス', ld_events: '出来事', ld_trips: '旅の記録', ld_career_items: 'キャリアの記録', ld_quotes: '言葉・心得', ld_risks: 'リスク', ld_goals: '目標', ld_insurance_policies: '保険', ld_screen_time_weeks: 'スクリーンタイム', ld_mobile_data_months: '通信量', ld_contacts: '人脈', ld_contact_touches: '人とのやりとり', ld_list_items: 'やりたいこと', ld_wheel: 'ライフバランス', ld_learn_subjects: '学びのテーマ', ld_learn_memos: '学びのメモ', ld_learn_items: '講座・番組', ld_learn_logs: '学びの手入力', ld_accounts: '口座', ld_cf_plans: 'CFの計画', ld_asset_months: '資産の記録', ld_career: '職歴', ld_skills: 'スキル' }
   for (const [g, list] of Object.entries(fresh)) {
     const G = GROUP[g], pg = G?.page || g
     const total = list.reduce((a, [, n]) => a + n, 0)

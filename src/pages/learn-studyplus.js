@@ -15,12 +15,14 @@ export function StudyplusTab({ s, subjects, map, sp, setImp }) {
   const [stackBy, setStackBy] = useLocal('learn.spStack', 'subject')
   const [q, setQ] = useState('')
   const [showAll, setShowAll] = useState(false)
+  const [dspan, setDspan] = useLocal('learn.spDays', 30)
+  const [msort, setMsort] = useLocal('learn.spMatSort', 'm30')
   const daily = sp.daily || []
   const today = todayKey(), y = today.slice(0, 4)
   const subjName = id => subjects.find(x => x.id === id)?.name
   const subjColor = id => subjects.find(x => x.id === id)?.color
   const agg = useMemo(() => {
-    const byYear = {}, byMonth = {}, mats = new Map(), days = new Set()
+    const byYear = {}, byMonth = {}, byDay = {}, mats = new Map(), days = new Set()
     let total = 0
     const d30 = dayKey(addDays(new Date(), -29)), d90 = dayKey(addDays(new Date(), -89))
     for (const r of daily) {
@@ -35,8 +37,9 @@ export function StudyplusTab({ s, subjects, map, sp, setImp }) {
       const mk = r.date.slice(0, 7); x.months[mk] = (x.months[mk] || 0) + m
       mats.set(k, x)
       ;(byMonth[mk] ||= []).push(r)
+      ;(byDay[r.date] ||= []).push(r)
     }
-    return { byYear, byMonth, mats: [...mats.values()].sort((a, b) => b.mins - a.mins), days, total, first: daily[0]?.date, last: daily[daily.length - 1]?.date }
+    return { byYear, byMonth, byDay, mats: [...mats.values()].sort((a, b) => b.mins - a.mins), days, total, first: daily[0]?.date, last: daily[daily.length - 1]?.date }
   }, [daily])
   const subjOfMat = useMemo(() => Object.fromEntries(agg.mats.map(x => [x.key, spSubject(x.row, subjects, map)])), [agg, subjects, map])
 
@@ -57,7 +60,10 @@ export function StudyplusTab({ s, subjects, map, sp, setImp }) {
       ? types.map((t, i) => ({ key: t, label: t, color: i < 7 ? `var(--s${[1, 3, 2, 7, 4, 5, 8][i]})` : 'var(--muted2)' }))
       : [...topMats.map((x, i) => ({ key: x.key, label: x.title, color: `var(--s${i + 1})` })), { key: '_none', label: 'その他', color: 'var(--muted2)' }]
   const bucket = r => { const k = spKey(r); return stackBy === 'subject' ? subjOfMat[k] || '_none' : stackBy === 'type' ? typeOf(r) : topMats.some(x => x.key === k) ? k : '_none' }
-  const stack = list => { const v = {}; for (const r of list) { const b = bucket(r); v[b] = (v[b] || 0) + r.duration_sec / 3600 } return v }
+  const stack = (list, div = 3600) => { const v = {}; for (const r of list) { const b = bucket(r); v[b] = (v[b] || 0) + r.duration_sec / div } return v }
+  // 日別（分）
+  const dayRows = []; for (let i = dspan - 1; i >= 0; i--) { const d = dayKey(addDays(new Date(), -i)); dayRows.push({ label: `${+d.slice(5, 7)}/${+d.slice(8)}`, dk: d, values: stack(agg.byDay[d] || [], 60) }) }
+  const dayTot = dayRows.reduce((t, r) => t + Object.values(r.values).reduce((a, b) => a + b, 0), 0), dayOn = dayRows.filter(r => Object.keys(r.values).length).length
   // 年別
   const byYearRows = {}; for (const r of daily) (byYearRows[r.date.slice(0, 4)] ||= []).push(r)
   const yearRows = Object.keys(byYearRows).sort().map(k => ({ label: `${k.slice(2)}年`, yk: k, values: stack(byYearRows[k]) }))
@@ -66,7 +72,9 @@ export function StudyplusTab({ s, subjects, map, sp, setImp }) {
   const rows = months.map(mk => ({ label: `${+mk.slice(5)}月`, mk, values: stack(agg.byMonth[mk] || []) }))
   const yearMins = agg.byYear[y] || 0
   const last30 = agg.mats.reduce((t, x) => t + x.m30, 0)
-  const mats = agg.mats.filter(x => !q || x.title.includes(q))
+  // 教材の並び：直近の時間が多い順（同じなら最後に学習した日が新しい順）
+  const MSORT = { m30: (a, b) => b.m30 - a.m30 || b.m90 - a.m90 || (b.last > a.last ? 1 : b.last < a.last ? -1 : 0) || b.mins - a.mins, m90: (a, b) => b.m90 - a.m90 || (b.last > a.last ? 1 : b.last < a.last ? -1 : 0) || b.mins - a.mins, last: (a, b) => (b.last > a.last ? 1 : b.last < a.last ? -1 : 0) || b.mins - a.mins, mins: (a, b) => b.mins - a.mins }
+  const mats = agg.mats.filter(x => !q || x.title.includes(q)).sort(MSORT[msort] || MSORT.m30)
   const setMap = (k, v) => api.setting('learnMap', { ...map, [k]: v || undefined })
   const sel = x => {
     const k = mapKey('s', x.key), cur = map[k] || '', g = guessSubject(x.title, subjects)
@@ -93,16 +101,19 @@ export function StudyplusTab({ s, subjects, map, sp, setImp }) {
         <${StackedColumns} keys=${keys} rows=${rows} height=${220} yFmt=${v => `${round(v, 1)}h`} tipTitle=${r => `${r.mk.slice(0, 4)}年${+r.mk.slice(5)}月`} />
       <//>
     </div>
+    <${Card} title="日ごとの勉強時間" sub=${`${dayOn}日・合計 ${fmtHM(dayTot * 60)}・1日あたり ${Math.round(dayTot / dspan)}分`} right=${html`<${Tabs} small tabs=${[[30, '30日'], [60, '60日'], [90, '90日']]} value=${dspan} onChange=${setDspan} />`}>
+      <${StackedColumns} keys=${keys} rows=${dayRows} height=${220} yFmt=${v => `${Math.round(v)}分`} tipTitle=${r => fmtDate(r.dk)} />
+    <//>
     <${Card} title="教材ごと" sub="テーマを選ぶと、その教材の時間がロードマップの月の実績（○日・h）に入ります。自動はテーマのキーワードが教材名に入っているかで決めています" pad=${false}
-      right=${html`<div class="search"><input placeholder="教材を探す" value=${q} onInput=${e => setQ(e.target.value)} /></div>`}>
+      right=${html`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select style="width:auto" value=${msort} onChange=${e => setMsort(e.target.value)} aria-label="教材の並び">${[['m30', '直近30日が多い順'], ['m90', '直近90日が多い順'], ['last', '最後に学習した順'], ['mins', '合計が多い順']].map(([k, l]) => html`<option value=${k} selected=${msort === k}>${l}</option>`)}</select><div class="search"><input placeholder="教材を探す" value=${q} onInput=${e => setQ(e.target.value)} /></div></div>`}>
       <div class="tbl-wrap sp-mats"><table class="tbl">
-        <thead><tr><th>教材</th><th>テーマ</th><th class="num">合計</th><th class="num">日数</th><th>期間</th><th class="num">直近90日</th><th>直近12か月</th></tr></thead>
+        <thead><tr><th>教材</th><th>テーマ</th><th class="num">合計</th><th class="num">日数</th><th>期間</th><th class="num">直近30日</th><th class="num">直近90日</th><th>直近12か月</th></tr></thead>
         <tbody>${(showAll || q ? mats : mats.slice(0, 30)).map(x => html`<tr>
           <td><b>${x.title}</b><small class="muted d-b">${SP_TYPES[x.type] || x.type || ''}${x.records ? `・${x.records.toLocaleString()}回` : ''}</small></td>
           <td>${sel(x)}</td>
           <td class="num b">${fmtH(x.mins)}</td><td class="num">${x.days.size}</td>
           <td class="small">${fmtDate(x.first)}〜${x.last === x.first ? '' : fmtDate(x.last)}</td>
-          <td class="num">${x.m90 ? fmtH(x.m90) : ''}</td>
+          <td class="num b">${x.m30 ? (x.m30 >= 60 ? `${round(x.m30 / 60, 1)}h` : `${Math.round(x.m30)}分`) : ''}</td><td class="num">${x.m90 ? fmtH(x.m90) : ''}</td>
           <td><${Spark} values=${monthKeys12.map(k => (x.months[k] || 0) / 60)} width=${110} height=${26} color=${subjColor(subjOfMat[x.key]) || 'var(--s3)'} /></td></tr>`)}</tbody>
       </table></div>
       ${!showAll && !q && mats.length > 30 && html`<div class="card-f"><button class="link" onClick=${() => setShowAll(true)}>残り ${mats.length - 30}件も表示</button></div>`}

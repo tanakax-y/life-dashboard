@@ -14,6 +14,7 @@ import { useStudyplus } from '../studyplus.js'
 import { llColumn } from '../links.js'
 import { Books } from './library.js'
 import { UdemyTab, CourseTab, MediaTab } from './learn-shelf.js'
+import { cellView, itemsAt, visibleItems, monthDays, dayCls, DayHead, MonthNav, PlaceModal, LogModal } from './daily-matrix.js'
 
 const TABS = [['map', 'ロードマップ'], ['books', '本棚'], ['udemy', 'Udemy'], ['courses', '講座・サロン'], ['media', '番組'], ['daily', '毎日の記録'], ['studyplus', 'Studyplus'], ['scores', 'スコア・資格'], ['subjects', 'テーマと連携']]
 const NOMAP = {}
@@ -27,7 +28,7 @@ export function Learn({ sub }) {
   const subjects = useMemo(() => s.ld_learn_subjects.filter(x => !x.archived), [s.ld_learn_subjects])
   const map = s.profile.settings?.learnMap || NOMAP
   const sp = useStudyplus()
-  const roll = useMemo(() => learnRollup(s.lifelog, sum, subjects, map, sp.daily), [s.lifelog, sum, subjects, map, sp.daily])
+  const roll = useMemo(() => learnRollup(s.lifelog, sum, subjects, map, sp.daily, s.ld_learn_logs), [s.lifelog, sum, subjects, map, sp.daily, s.ld_learn_logs])
   const [edit, setEdit] = useState(null) // { type: 'entry' | 'memo' | 'subject', value }
   const [imp, setImp] = useState(false)
   const ctx = { s, subjects, roll, sum, map, sp, setEdit, setImp }
@@ -175,78 +176,92 @@ const MemoBox = ({ x, c, onClick }) => html`<button type="button" class=${cls('l
 function Roll({ c, sb }) {
   const d = c?.days || 0, h = (c?.mins || 0) / 60, tg = sb.target_days, th = Number(sb.target_hours) || null
   const v = tg ? d / tg : th ? h / th : null
-  return html`<div class="lr-roll" title=${`LifeLog・Studyplus の記録：${d}日${h ? `・${round(h, 1)}時間` : ''}${c?.spMins ? `（うち Studyplus ${round(c.spMins / 60, 1)}時間）` : ''}${tg ? `（月の目標 ${tg}日）` : ''}${th ? `（月の目標 ${th}時間）` : ''}`}>
+  return html`<div class="lr-roll" title=${`LifeLog・Studyplus の記録：${d}日${h ? `・${round(h, 1)}時間` : ''}${c?.spMins ? `（うち Studyplus ${round(c.spMins / 60, 1)}時間）` : ''}${c?.manMins ? `（うち手入力 ${round(c.manMins / 60, 1)}時間）` : ''}${tg ? `（月の目標 ${tg}日）` : ''}${th ? `（月の目標 ${th}時間）` : ''}`}>
     <span>○${d}${tg ? `/${tg}` : ''}日${h || th ? `・${round(h, 1)}${th && !tg ? `/${th}` : ''}h` : ''}</span>
     ${v != null && html`<${Meter} value=${v} max=${1} thin color=${v >= 1 ? 'var(--good)' : sb.color} />`}
   </div>`
 }
 
-/* ================= 毎日の記録（LifeLog のデイリーを読むだけ） ================= */
+/* ================= 毎日の記録（LifeLog のデイリー＋Studyplus＋手入力） ================= */
+const NOPLACE = {}
 function Daily({ s, subjects, roll, sum, sp }) {
   const ll = s.lifelog
-  const cur = thisMonth()
-  const [m, setM] = useState(cur)
+  const [m, setM] = useState(thisMonth())
   const [all, setAll] = useLocal('learn.dailyAll', false)
-  if (!ll) return html`<div class="loading">LifeLog を読み込み中…</div>`
-  if (ll.error) return html`<div class="card errbox"><b>LifeLog のデータを読めませんでした</b><p>${ll.error}</p></div>`
-  const items = ll.dailyItems.filter(i => !i.hidden)
-  // Studyplus：この月の テーマ → 日 → 分
-  const spDay = {}
+  const [log, setLog] = useState(null) // 手入力：開く日
+  const [place, setPlace] = useState(false)
+  const places = s.profile.settings?.llPlace || NOPLACE
+  const llOk = ll && !ll.error
+  const items = llOk ? itemsAt(ll, places, 'learn') : []
+  const ym = m.slice(0, 7)
+  // Studyplus：この月の テーマ → 日 → 分、と 日 → 合計・教材
+  const spDay = {}, spAll = {}
   for (const r of sp?.daily || []) {
-    if (!r.date.startsWith(m.slice(0, 7))) continue
+    if (!r.date.startsWith(ym) || !(r.duration_sec > 0 || r.records > 0)) continue
+    const mins = r.duration_sec / 60
+    const a = (spAll[r.date] ||= { mins: 0, mats: {} }); a.mins += mins; const nm = r.material_title || '（教材なし）'; a.mats[nm] = (a.mats[nm] || 0) + mins
     const sid = roll?.spSub[spKey(r)]; if (!sid) continue
-    const x = (spDay[sid] ||= {}); x[r.date] = (x[r.date] || 0) + r.duration_sec / 60
+    const x = (spDay[sid] ||= {}); x[r.date] = (x[r.date] || 0) + mins
   }
+  // 手入力：日 → 記録
+  const man = {}
+  for (const r of s.ld_learn_logs || []) if (r.day.startsWith(ym)) (man[r.day] ||= []).push(r)
   const groups = []
   for (const sb of subjects) {
-    const its = items.filter(i => roll?.itemSub[i.id] === sb.id), acts = ll.actions.filter(a => roll?.actSub[a.id] === sb.id)
+    const its = items.filter(i => roll?.itemSub[i.id] === sb.id), acts = llOk ? ll.actions.filter(a => roll?.actSub[a.id] === sb.id) : []
     if (its.length || acts.length || spDay[sb.id]) groups.push({ key: sb.id, name: sb.name, color: sb.color, items: its, acts, sp: spDay[sb.id], sb })
   }
   const unmapped = items.filter(i => !roll?.itemSub[i.id])
   if ((all || !groups.length) && unmapped.length) groups.push({ key: 'none', name: subjects.length ? 'テーマなし' : 'デイリーの項目', color: 'var(--muted2)', items: unmapped, acts: [] })
-  const last = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate()
-  const days = Array.from({ length: last }, (_, i) => `${m.slice(0, 8)}${String(i + 1).padStart(2, '0')}`)
+  const days = monthDays(m)
   const today = todayKey()
   const vals = sum?.vals || {}
   const minsOf = (g, d) => g.acts.reduce((t, a) => t + (sum?.byDay[d]?.[a.id] || 0), 0)
   const ncol = g => g.items.length + (g.acts.length ? 1 : 0) + (g.sp ? 1 : 0)
   const spTot = g => Object.values(g.sp || {}).reduce((a, b) => a + b, 0)
+  const spMonth = Object.values(spAll).reduce((t, x) => t + x.mins, 0)
+  const manMins = d => (man[d] || []).reduce((t, r) => t + (Number(r.minutes) || 0), 0)
+  const manMonth = days.reduce((t, d) => t + manMins(d), 0)
+  const sbName = id => subjects.find(x => x.id === id)?.name || 'テーマなし'
   const mc = roll?.byMonth[m] || {}
-  const first = ll.dailyValues[0]?.day
+  const first = llOk ? ll.dailyValues[0]?.day : null
+  const hidden = llOk ? visibleItems(ll).length - items.length : 0
   return html`
     <div class="toolbar">
-      <div class="mnav"><button class="icon-btn" onClick=${() => setM(addMonths(m, -1))} aria-label="前の月"><${Icon} name="chevl" /></button><b>${ymText(m)}</b>
-        <button class="icon-btn" onClick=${() => setM(addMonths(m, 1))} disabled=${m >= cur} aria-label="次の月"><${Icon} name="chev" /></button>
-        ${m !== cur && html`<button class="link" onClick=${() => setM(cur)}>今月</button>`}</div>
+      <${MonthNav} m=${m} setM=${setM} />
       ${subjects.length > 0 && html`<label class="check"><input type="checkbox" checked=${all} onChange=${e => setAll(e.target.checked)} /> テーマにつながっていない項目も表示</label>`}
-      <span style="flex:1"></span><span class="muted small">LifeLog のデイリーを読むだけ（ここでは書き換えません）</span>
+      <span style="flex:1"></span>
+      ${llOk && html`<button class="btn ghost small" onClick=${() => setPlace(true)} title="食事は日記、ウォーキングは健康…のように、LifeLog の項目を出す場所を決める">項目の置き場所${hidden ? `（ほかへ ${hidden}）` : ''}</button>`}
+      <button class="btn small" onClick=${() => setLog(today)}>＋ 記録する</button>
     </div>
+    ${!ll ? html`<div class="loading">LifeLog を読み込み中…</div>` : ll.error ? html`<div class="card errbox"><b>LifeLog のデータを読めませんでした</b><p>${ll.error}</p></div>` : null}
     ${subjects.length > 0 && html`<div class="dm-sum">${subjects.filter(sb => roll?.mapped.has(sb.id)).map(sb => { const c = mc[sb.id]; return html`<div class="dm-s"><span><i class="dot" style=${{ background: sb.color }}></i>${sb.name}</span><${Roll} c=${c} sb=${sb} /></div>` })}
       ${!roll?.mapped.size && html`<p class="hint">まだ LifeLog の項目がどのテーマにもつながっていません。<button class="link" onClick=${() => go('learn', 'subjects')}>テーマと連携</button>でキーワードか対応づけを設定してください。</p>`}</div>`}
-    ${!items.length ? html`<${Empty} icon="📅" text="LifeLog にデイリーの項目がありません" />` : !groups.length ? html`<${Empty} icon="📅" text="表示する項目がありません" />` : html`
     <div class="tl-wrap card dm-wrap"><table class="tl dm">
-      <thead><tr><th class="sticky dm-d" rowspan="2">日付</th>${groups.map(g => html`<th class="dm-g" colspan=${ncol(g)} style=${{ '--c': g.color }}>${g.name}</th>`)}</tr>
+      <thead><tr><th class="sticky dm-d" rowspan="2">日付</th>${groups.map(g => html`<th class="dm-g" colspan=${ncol(g)} style=${{ '--c': g.color }}>${g.name}</th>`)}
+        <th class="dm-g" colspan="2" style=${{ '--c': 'var(--s3)' }}>📗 Studyplus</th><th class="dm-g" rowspan="2" style=${{ '--c': 'var(--accent)' }} title="ここで直接入れた記録（マスを押すと入力）">✍ 手入力</th></tr>
         <tr>${groups.map(g => [...g.items.map(i => html`<th class="dm-i" title=${i.name}>${i.icon} ${i.name}</th>`), g.acts.length ? html`<th class="dm-i" title=${'LifeLog の時間：' + g.acts.map(a => a.name).join('・')}>⏱ 時間</th>` : null,
-          g.sp ? html`<th class="dm-i" title="Studyplus に記録した時間（分）">📗 Studyplus</th>` : null])}</tr></thead>
-      <tbody>${days.map(d => { const wd = keyToDate(d).getDay(); return html`<tr class=${cls(wd === 6 && 'sat', wd === 0 && 'sun', d === today && 'today', d > today && 'fut')}>
-        <td class="sticky dm-d">${md(d)}<small>${WD[wd]}</small></td>
+          g.sp ? html`<th class="dm-i" title="この テーマにつないだ教材の Studyplus の時間（分）">📗 分</th>` : null])}
+          <th class="dm-i" title="Studyplus に記録した時間の合計（全教材）">合計</th><th class="dm-i dm-mat">教材</th></tr></thead>
+      <tbody>${days.map(d => { const a = spAll[d], mn = man[d]; return html`<tr class=${dayCls(d, today)}>
+        <${DayHead} d=${d} />
         ${groups.map(g => [...g.items.map(i => { const v = vals[i.id]?.[d]; const x = cellView(i, v); return html`<td class=${cls('dm-v', x.c)} title=${v != null && x.c === 'tx' ? v : null}>${x.t}</td>` }),
           g.acts.length ? (mm => html`<td class="dm-v num">${mm >= 1 ? round(mm / 60, 1) : ''}</td>`)(minsOf(g, d)) : null,
           g.sp ? html`<td class="dm-v num sp">${g.sp[d] ? `${Math.round(g.sp[d])}分` : ''}</td>` : null])}
+        <td class="dm-v num sp">${a ? `${Math.round(a.mins)}分` : ''}</td>
+        <td class="dm-v tx dm-mat" title=${a ? Object.entries(a.mats).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${Math.round(v)}分`).join('\n') : null}>${a ? Object.entries(a.mats).sort((x, y) => y[1] - x[1]).map(([k]) => k).join('・') : ''}</td>
+        <td class=${cls('dm-v dm-man', mn && 'has')} onClick=${() => d <= today && setLog(d)} title=${mn ? mn.map(r => `${sbName(r.subject_id)}${r.minutes ? ` ${r.minutes}分` : ''}${r.title ? `：${r.title}` : ''}`).join('\n') : d <= today ? 'この日の学びを入力' : null}>
+          ${mn ? html`${manMins(d) ? `${Math.round(manMins(d))}分 ` : ''}<small>${mn.map(r => r.title || sbName(r.subject_id)).join('・')}</small>` : d <= today ? html`<span class="dm-plus">＋</span>` : ''}</td>
       </tr>` })}</tbody>
       <tfoot><tr><td class="sticky dm-d">計</td>${groups.map(g => [...g.items.map(i => html`<td class="dm-v num">${days.filter(d => dailyDone(i, vals[i.id]?.[d])).length || ''}</td>`),
         g.acts.length ? html`<td class="dm-v num">${round(days.reduce((t, d) => t + minsOf(g, d), 0) / 60, 1) || ''}</td>` : null,
-        g.sp ? html`<td class="dm-v num">${round(spTot(g) / 60, 1)}h</td>` : null])}</tr></tfoot>
-    </table></div>`}
-    <p class="hint">○＝やった・－＝休み・数字や文字は LifeLog に入れた値。📗 は Studyplus に記録した時間（教材をテーマにつないだもの）。下の「計」はその月にやった日数（時間は合計）。${first ? `LifeLog のデイリーは ${fmtDate(first)} から読み込んでいます（約13か月分）。` : ''}</p>`
-}
-function cellView(i, v) {
-  if (v == null || v === '') return { t: '', c: '' }
-  const t = String(v).trim()
-  if (t === '-') return { t: '－', c: 'rest' }
-  if (i.kind === 'check' || i.kind === 'habit' || (i.is_habit && /^[01]$/.test(t))) return t === '0' ? { t: '', c: 'miss' } : { t: '○', c: 'ok' }
-  if (i.kind === 'text') return { t, c: 'tx' }
-  return { t, c: 'num' }
+        g.sp ? html`<td class="dm-v num">${round(spTot(g) / 60, 1)}h</td>` : null])}
+        <td class="dm-v num">${spMonth ? `${round(spMonth / 60, 1)}h` : ''}</td><td class="dm-v">${Object.keys(spAll).length ? `${Object.keys(spAll).length}日` : ''}</td>
+        <td class="dm-v num">${manMonth ? `${round(manMonth / 60, 1)}h` : Object.keys(man).length ? `${Object.keys(man).length}日` : ''}</td></tr></tfoot>
+    </table></div>
+    <p class="hint">○＝やった・－＝休み・数字や文字は LifeLog に入れた値。📗 は Studyplus の時間（テーマ別の列は教材をテーマにつないだもの、右の「合計」は全教材）。✍ はここで直接入れた記録で、マスを押すと入力・修正できます。食事は日記、ウォーキングや筋トレは健康に出しています（「項目の置き場所」で変えられます）。下の「計」はその月にやった日数（時間は合計）。${first ? `LifeLog のデイリーは ${fmtDate(first)} から読み込んでいます（約13か月分）。` : ''}</p>
+    ${log && html`<${LogModal} day=${log} s=${s} subjects=${subjects} onClose=${() => setLog(null)} />`}
+    ${place && html`<${PlaceModal} ll=${ll} places=${places} onClose=${() => setPlace(false)} />`}`
 }
 
 /* ================= スコア・資格 ================= */

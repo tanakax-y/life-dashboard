@@ -133,12 +133,17 @@ HAS_UPDATED.add('ld_learn_entries').add('ld_learn_memos')
 const learnCascade = (d, id) => {
   d.ld_learn_entries = (d.ld_learn_entries || []).filter(e => e.subject_id !== id)
   d.ld_learn_memos = (d.ld_learn_memos || []).map(m => (m.subject_id === id ? { ...m, subject_id: null } : m))
+  d.ld_learn_logs = (d.ld_learn_logs || []).map(m => (m.subject_id === id ? { ...m, subject_id: null } : m))
 }
 
 // 学びの棚（Udemy・オンライン講座・サロンのアーカイブ・番組とその回。learnitems.js）
 TABLES.push('ld_learn_items')
 ORDER.ld_learn_items = 'created_at'
 HAS_UPDATED.add('ld_learn_items')
+// 学びの手入力（毎日の記録。LifeLog には書かないので、ここに残す）
+TABLES.push('ld_learn_logs')
+ORDER.ld_learn_logs = 'day'
+HAS_UPDATED.add('ld_learn_logs')
 
 // 人脈（つながりの棚卸）。やりとりの記録は、人を消すと一緒に消える（DB の on delete cascade と同じ）
 TABLES.push('ld_contacts', 'ld_contact_touches')
@@ -171,6 +176,11 @@ HAS_UPDATED.add('ld_career_items')
 TABLES.push('ld_value_work')
 ORDER.ld_value_work = 'position'
 HAS_UPDATED.add('ld_value_work')
+
+// 週次レビュー（夢・目標 → 週次レビュー）。1行＝1週（week_start は月曜）
+TABLES.push('ld_weekly_reviews')
+ORDER.ld_weekly_reviews = 'week_start'
+HAS_UPDATED.add('ld_weekly_reviews')
 
 // スマホ（ログ分析）：スクリーンタイムの週の値と、モバイル通信量の月の値（どちらも手入力）。
 // アプリの開閉の記録（ld_phone_app_events）は行が多いので、スマホのタブを開いたときに日 × アプリの集計だけを読む
@@ -476,10 +486,10 @@ export const api = {
     if (t === 'ld_people') S.ld_events = S.ld_events.map(e => (e.person_id === id ? { ...e, person_id: null } : e))
     const touchPrev = t === 'ld_contacts' ? S.ld_contact_touches : null
     if (touchPrev) S.ld_contact_touches = touchPrev.filter(x => x.contact_id !== id)
-    const learnPrev = t === 'ld_learn_subjects' ? { e: S.ld_learn_entries, m: S.ld_learn_memos } : null
+    const learnPrev = t === 'ld_learn_subjects' ? { e: S.ld_learn_entries, m: S.ld_learn_memos, l: S.ld_learn_logs } : null
     if (learnPrev) learnCascade(S, id)
     emit()
-    try { await S.backend.remove(t, id) } catch (e) { fail(e); S[t] = prev; if (learnPrev) { S.ld_learn_entries = learnPrev.e; S.ld_learn_memos = learnPrev.m } if (touchPrev) S.ld_contact_touches = touchPrev; emit() }
+    try { await S.backend.remove(t, id) } catch (e) { fail(e); S[t] = prev; if (learnPrev) { S.ld_learn_entries = learnPrev.e; S.ld_learn_memos = learnPrev.m; S.ld_learn_logs = learnPrev.l } if (touchPrev) S.ld_contact_touches = touchPrev; emit() }
   },
   async saveProfile(patch) {
     const prev = S.profile

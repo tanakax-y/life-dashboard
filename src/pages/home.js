@@ -11,6 +11,7 @@ import { useSim, useLogSummary, tripEvents, useLearnTime, useExerciseTime } from
 import { PeopleIssues } from './common.js'
 import { crossInsights } from '../insights.js'
 import { countdownItems, WORLD_CATS, untilParts, useMinuteTick } from './world.js'
+import { reviewStats, currentRocks } from './review.js'
 
 export function Home() {
   const s = useStore()
@@ -43,6 +44,7 @@ export function Home() {
       <${MoneyCard} s=${s} sim=${sim} />
       <${FindingsCard} findings=${findings} />
       <${GoalsCard} s=${s} />
+      <${ReviewCard} s=${s} />
       <${DreamCard} s=${s} />
     </div>
   </div>`
@@ -217,6 +219,24 @@ function GoalsCard({ s }) {
     ${!gs.length ? html`<${Empty} icon="🎯" text="人生・10年・3年・今年の目標を立てると、ここに進捗が出ます。" />` : html`<ul class="goal-mini">
       ${gs.map(g => html`<li><div><${Pill}>${H[g.horizon]}<//><span>${g.title}</span></div><div class="gm-r"><${Meter} value=${g.progress} thin /><b>${g.progress}%</b></div></li>`)}
     </ul>`}
+  <//>`
+}
+
+// 週次レビュー：最後から何日・続いた週と、いまの大きな石（ここでも済みを付けられる）
+function ReviewCard({ s }) {
+  const rows = s.ld_weekly_reviews || []
+  const st = useMemo(() => reviewStats(rows), [rows])
+  const cur = currentRocks(rows)
+  const rocks = (cur?.rocks || []).map((x, i) => ({ ...x, i })).filter(x => (x.text || '').trim())
+  const toggle = (x, v) => api.update('ld_weekly_reviews', cur.id, { rocks: cur.rocks.map((y, j) => (j === x.i ? { ...y, done: v } : y)) })
+  const late = st.since == null || st.since > 7
+  return html`<${Card} title="週次レビュー" right=${html`<button class="link" onClick=${() => go('vision', 'review')}>${st.thisDone ? '開く' : '今週のレビューへ'}</button>`}>
+    <div class="wr-home">
+      <div class="kvs"><span>続いた週 <b>${st.streak}</b>週</span><span>最後 <b style=${late ? 'color:var(--critical)' : ''}>${st.since == null ? '—' : st.since === 0 ? '今日' : `${st.since}日前`}</b></span></div>
+      ${rocks.length ? html`<div><small class="muted">大きな石（${(cur.week_start || '').slice(5).replace('-', '/')}〜）${rocks.filter(x => x.done).length}/${rocks.length}</small>
+        <ul class="wr-list">${rocks.slice(0, 6).map(x => html`<li><label class="check"><input type="checkbox" checked=${!!x.done} onChange=${e => toggle(x, e.target.checked)} /> ${x.text}</label><small class="muted">${x.role}</small></li>`)}</ul></div>`
+      : html`<p class="muted small" style="margin:0">週に一度、TODO・予定・目標を見直して、役割ごとに次の1週間の「大きな石」を決めます。</p>`}
+    </div>
   <//>`
 }
 

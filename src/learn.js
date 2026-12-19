@@ -89,8 +89,8 @@ export const spKey = r => r.material_code || r.material_title || '（教材な�
 export const spSubject = (r, subjects, map) => subjectOf('s', { id: spKey(r), name: r.material_title }, subjects, map)
 
 // テーマごと・月ごとの実績：やった日数（デイリー項目・時間の記録・Studyplus のどれか）と時間（LifeLog の「時間」＋ Studyplus）
-export function learnRollup(ll, sum, subjects, map, sp) {
-  if (!subjects.length || ((!ll || ll.error) && !sp?.length)) return null
+export function learnRollup(ll, sum, subjects, map, sp, manual) {
+  if (!subjects.length || ((!ll || ll.error) && !sp?.length && !manual?.length)) return null
   if (!ll || ll.error) ll = { dailyItems: [], dailyValues: [], actions: [] }
   const items = ll.dailyItems.filter(i => !i.hidden)
   const itemById = Object.fromEntries(items.map(i => [i.id, i]))
@@ -114,9 +114,16 @@ export function learnRollup(ll, sum, subjects, map, sp) {
     if (!s || !(r.duration_sec > 0 || r.records > 0)) continue
     const c = cell(r.date, s); c.mins += r.duration_sec / 60; c.spMins = (c.spMins || 0) + r.duration_sec / 60; c.set.add(r.date)
   }
+  // 毎日の記録の手入力（ld_learn_logs）
+  const manualSubs = new Set()
+  for (const r of manual || []) {
+    if (!r.subject_id || !subjects.some(x => x.id === r.subject_id)) continue
+    const c = cell(r.day, r.subject_id); const m = Number(r.minutes) || 0
+    c.mins += m; c.manMins = (c.manMins || 0) + m; c.set.add(r.day); manualSubs.add(r.subject_id)
+  }
   for (const m of Object.values(byMonth)) for (const c of Object.values(m)) c.days = c.set.size
-  const firsts = [ll.dailyValues[0]?.day, sum?.firstDay, sp?.[0]?.date].filter(Boolean).sort()
-  return { byMonth, itemSub, actSub, spSub, from: firsts[0] ? monthOf(firsts[0]) : null, mapped: new Set([...Object.values(itemSub), ...Object.values(actSub), ...Object.values(spSub).filter(Boolean)]) }
+  const firsts = [ll.dailyValues[0]?.day, sum?.firstDay, sp?.[0]?.date, ...(manual || []).map(r => r.day)].filter(Boolean).sort()
+  return { byMonth, itemSub, actSub, spSub, from: firsts[0] ? monthOf(firsts[0]) : null, mapped: new Set([...Object.values(itemSub), ...Object.values(actSub), ...Object.values(spSub).filter(Boolean), ...manualSubs]) }
 }
 
 /* =================== 取り込み（Excel の月次シート / CSV / 貼り付け） =================== */
@@ -326,3 +333,11 @@ export function buildImport(grid, layout, conf, existing, today) {
   }
   return { subjects: [...newSubjects.values()], entries, memos: memoRows, dup }
 }
+
+/* =================== LifeLog のデイリーの項目の置き場所 =================== */
+// 学び（毎日の記録）・健康（健康の毎日の記録）・日記（日記の「食事など」）・出さない。設定（llPlace）で項目ごとに変えられる。決めていない項目は名前から推測
+export const PLACES = [['learn', '学び'], ['health', '健康'], ['diary', '日記'], ['hide', '出さない']]
+export const EX_RE = /ウォーキング|散歩|ジョギング|ランニング|筋トレ|スクワット|腹筋|腕立て|階段|ジム|ストレッチ|ヨガ|運動|🚶|💪|🏃/
+export const MEAL_RE = /朝食|昼食|夕食|夕飯|朝ご飯|昼ご飯|夜ご飯|ランチ|あすけん|食事|🍴|🍳|🍽/
+export const guessPlace = i => { const t = `${i.name} ${i.icon || ''}`; return MEAL_RE.test(t) ? 'diary' : EX_RE.test(t) ? 'health' : 'learn' }
+export const placeOf = (i, places) => places?.[i.id] || guessPlace(i)
