@@ -1,7 +1,8 @@
 // 学び → Udemy・講座・サロン・番組：講座やアーカイブを本棚のように並べ、ピン止めしたものに集中する
 //   ・どれも ld_learn_items（kind で種類を分ける）。学習メモは note、フォーカスは pinned
 //   ・Udemy は udemy.com でスクリプトを動かして取り込む。サロンは表をコピーして貼り付け
-import { html, useState, useMemo, useEffect, cls, fmtDate, todayKey } from '../lib.js'
+import { html, useState, useMemo, useEffect, cls, fmtDate, todayKey, dayKey, addDays, keyToDate } from '../lib.js'
+import { uploadFile, openFile, removeFile, sizeText } from '../files.js'
 import { api, toast } from '../store.js'
 import { Tabs, Empty, Pill, FormModal, Modal, Stat, Stars, useLocal } from '../ui.js'
 import { Icon } from '../icons.js'
@@ -136,7 +137,7 @@ function ItemModal({ value, kind, cats, sources, onClose }) {
     { key: 'category', label: kind === 'salon' ? '種類' : 'カテゴリ', list: cats },
     ...(kind === 'program' ? [] : [{ key: 'date', label: { udemy: '購入日', lecture: '開催日', salon: '投稿日', episode: '配信日' }[kind], type: 'date' }]),
     ...(kind === 'udemy' ? [{ key: 'progress', label: '進捗', type: 'number', unit: '%', min: 0, max: 100, hint: '取り込み直すと Udemy の値で上書きされます' }] : []),
-    { key: 'status', label: '状態', type: 'select', options: Object.entries(kind === 'udemy' ? { todo: '進捗から自動', skip: '見送り' } : STATUS) },
+    { key: 'status', label: '状態', type: 'select', options: kind === 'episode' ? EP : Object.entries(kind === 'udemy' ? { todo: '進捗から自動', skip: '見送り' } : STATUS) },
     { key: 'pinned', label: '📌 フォーカスにピン止め', type: 'check' },
     { key: 'url', label: kind === 'udemy' ? '講座の URL' : 'URL', full: true, placeholder: 'https://…' },
     ...(kind === 'program' ? [{ key: '_cadence', label: '配信・視聴のペース', placeholder: '例：毎週月曜・隔週', list: ['毎日', '毎週月曜', '毎週火曜', '毎週水曜', '毎週木曜', '毎週金曜', '毎週土曜', '毎週日曜', '隔週', '不定期'] }] : []),
@@ -302,19 +303,104 @@ export function matcherOf(p) {
   return v => (chs.length ? chs.includes(v.channel) : hosts.length ? hosts.some(h => v.host === h || v.host.endsWith('.' + h)) : true) && (re ? re.test(v.title) : true)
 }
 
+/* ---------- 回：見た・見ていない・見なきゃのチェック、メモ、添付 ---------- */
+const EP = [['todo', '未視聴'], ['doing', '要チェック'], ['done', '視聴済み'], ['skip', '見ない']]
+const EP_COLOR = { todo: 'var(--s7)', doing: 'var(--critical)', done: 'var(--s3)', skip: 'var(--muted)' }
+const epStatus = e => (EP.some(x => x[0] === e.status) ? e.status : 'todo')
+const WDS = '日月火水木金土'
+// 配信のペース（「毎週水曜」「隔週」など）から、前後4週の配信日を出す。曜日がわからないときは、ログの最新回の曜日を使う
+function slotsOf(p, eps, today) {
+  const c = p.data?.cadence || '', m = c.match(/([日月火水木金土])曜/)
+  const step = /隔週/.test(c) ? 14 : /毎週|週/.test(c) || m ? 7 : 0
+  if (!step) return []
+  const last = eps.map(e => e.date).filter(Boolean).sort().pop()
+  const wd = m ? WDS.indexOf(m[1]) : last ? keyToDate(last).getDay() : -1
+  if (wd < 0) return []
+  const t0 = keyToDate(today), out = []
+  const base = new Date(t0); base.setDate(base.getDate() - ((base.getDay() - wd + 7) % 7)) // 今日以前で一番近いその曜日
+  if (step === 14 && last) { const diff = Math.round((base - keyToDate(last)) / 864e5); if (((diff % 14) + 14) % 14 === 7) base.setDate(base.getDate() + 7) }
+  for (let k = -4; k <= 4; k++) { const d = new Date(base); d.setDate(d.getDate() + k * step); if (Math.abs((d - t0) / 864e5) <= 28) out.push(dayKey(d)) }
+  return [...new Set(out)]
+}
+const near = (a, b, n = 3) => Math.abs((keyToDate(a) - keyToDate(b)) / 864e5) <= n
+const isOneDrive = u => /1drv\.ms|onedrive|sharepoint\.com/i.test(u)
+
+function StatusChips({ e }) {
+  const cur = epStatus(e)
+  return html`<div class="ep-chips" onClick=${ev => ev.stopPropagation()}>${EP.map(([k, l]) => html`<button class=${cls('ep-chip', cur === k && 'on')} style=${{ '--c': EP_COLOR[k] }} onClick=${() => cur !== k && api.update(T, e.id, { status: k })}>${l}</button>`)}</div>`
+}
+function Attachments({ e }) {
+  const files = e.data?.files || [], links = e.links || []
+  const [url, setUrl] = useState(''), [label, setLabel] = useState(''), [busy, setBusy] = useState('')
+  const setData = d => api.update(T, e.id, { data: { ...(e.data || {}), ...d } })
+  const add = async list => {
+    const out = [...files]
+    for (const f of list) { setBusy(`${f.name} を送っています…`); try { out.push(await uploadFile(f, `learn/${e.id}`)) } catch (err) { toast(`${f.name}：${err.message || err}`, 'error') } }
+    setBusy(''); if (out.length !== files.length) setData({ files: out })
+  }
+  const delFile = async f => { if (!confirm(`「${f.name}」を消しますか？`)) return; try { await removeFile(f) } catch (err) { console.error(err) } setData({ files: files.filter(x => x.path !== f.path) }) }
+  const addLink = () => { const u = url.trim(); if (!/^https?:\/\//.test(u)) return toast('https:// から始まる URL を入れてください', 'error'); api.update(T, e.id, { links: [...links, { label: label.trim() || (isOneDrive(u) ? 'メモ（OneDrive）' : ''), url: u }] }); setUrl(''); setLabel('') }
+  const delLink = i => api.update(T, e.id, { links: links.filter((_, j) => j !== i) })
+  return html`<div class="ep-att">
+    <div class="ep-att-list">
+      ${files.map(f => html`<span class="pill ep-file"><button class="link" onClick=${() => openFile(f).catch(err => toast(err.message || String(err), 'error'))} title=${f.name}>📎 ${f.name}</button><small class="muted">${sizeText(f.size)}</small><button class="x" onClick=${() => delFile(f)} aria-label="消す">×</button></span>`)}
+      ${links.map((l, i) => html`<span class="pill ep-file"><a href=${l.url} target="_blank" rel="noopener noreferrer">🔗 ${linkLabel(l)}</a><button class="x" onClick=${() => delLink(i)} aria-label="消す">×</button></span>`)}
+      ${!files.length && !links.length && html`<span class="muted small">添付はまだありません</span>`}
+    </div>
+    <div class="ep-att-add">
+      <label class="btn small ghost">📎 ファイルを添付<input type="file" multiple hidden onChange=${ev => { add([...ev.target.files]); ev.target.value = '' }} /></label>
+      <input class="ep-url" placeholder="OneDrive などのリンク（https://…）" value=${url} onInput=${ev => setUrl(ev.target.value)} onKeyDown=${ev => ev.key === 'Enter' && !ev.isComposing && addLink()} />
+      <input class="ep-lab" placeholder="名前（任意）" value=${label} onInput=${ev => setLabel(ev.target.value)} onKeyDown=${ev => ev.key === 'Enter' && !ev.isComposing && addLink()} />
+      <button class="btn small soft" disabled=${!url.trim()} onClick=${addLink}>リンクを追加</button>
+      ${busy && html`<span class="muted small">${busy}</span>`}
+    </div>
+  </div>`
+}
+function EpRow({ e, prog, showProg, onEdit, openId, setOpenId }) {
+  const open = openId === e.id
+  const [note, setNote] = useState(e.note || '')
+  useEffect(() => setNote(e.note || ''), [e.id, e.note])
+  const saveNote = () => { if (note !== (e.note || '')) api.update(T, e.id, { note }) }
+  const nAtt = (e.data?.files?.length || 0) + (e.links?.length || 0)
+  const fut = e.date && e.date > todayKey()
+  return html`<div class=${cls('ep-row', open && 'open', 'st-' + epStatus(e))} style=${{ '--c': EP_COLOR[epStatus(e)] }}>
+    <div class="ep-main" onClick=${() => setOpenId(open ? '' : e.id)}>
+      <span class="ep-date">${e.date ? fmtDate(e.date, false) : '日付なし'}${fut ? html`<small>予定</small>` : ''}</span>
+      <span class="ep-title"><b>${e.title}</b>
+        <small class="muted">${[showProg && prog?.title, e.subtitle, e.data?.auto && '自動で見つけた回', e.data?.from === 'history' && `視聴履歴（${e.source}）`].filter(Boolean).join('・')}</small>
+        ${!open && e.note && html`<small class="sh-note">📝 ${e.note.split('\n')[0]}</small>`}</span>
+      <span class="ep-meta">${nAtt ? html`<span class="muted small" title="添付">📎${nAtt}</span>` : ''}${e.rating ? html`<${Stars} value=${e.rating} size="11px" />` : ''}</span>
+      <${StatusChips} e=${e} />
+    </div>
+    ${open && html`<div class="ep-body">
+      ${e.data?.summary && html`<p class="ep-sum"><span class="muted small">内容</span> ${e.data.summary}</p>`}
+      <label class="field"><span>メモ（内容・学んだこと・次にやること）</span><textarea rows="5" value=${note} onInput=${ev => setNote(ev.target.value)} onBlur=${saveNote} placeholder="この回の内容や気づき。入力欄から出ると保存されます"></textarea></label>
+      <${Attachments} e=${e} />
+      <div class="ep-foot"><button class="btn small ghost" onClick=${() => { saveNote(); onEdit(e) }}>詳しく編集（タイトル・日付・評価）</button><span style="flex:1"></span>${linkOf(e) && html`<${Open} x=${e} label="回のページを開く" />`}</div>
+    </div>`}
+  </div>`
+}
+function SlotRow({ d, fut, onAdd }) {
+  return html`<div class=${cls('ep-row ep-slot', fut && 'fut')}><div class="ep-main" onClick=${onAdd}>
+    <span class="ep-date">${fmtDate(d, false)}<small>${WDS[keyToDate(d).getDay()]}曜</small></span>
+    <span class="ep-title muted">${fut ? 'この日の回（予定）' : 'この日の回はまだ登録されていません'}</span>
+    <button class="btn small ghost" onClick=${ev => { ev.stopPropagation(); onAdd() }}>＋ 回を登録</button></div></div>`
+}
+
 export function MediaTab({ s }) {
-  const programs = items(s, 'program'), episodes = items(s, 'episode')
+  const programs = items(s, 'program').sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || cmp(a.created_at, b.created_at) || a.title.localeCompare(b.title, 'ja')), episodes = items(s, 'episode')
   const [edit, setEdit] = useState(null) // { kind, value }
   const [open, setOpen] = useLocal('learn.media.open', '')
   const [q, setQ] = useState('')
-  const [st, setSt] = useLocal('learn.media.st', 'all')
+  const [st, setSt] = useLocal('learn.media.st2', 'all')
+  const [openId, setOpenId] = useState('')
   const [hShow, setHShow] = useState(20)
   const h = useWebHistory()
+  const today = todayKey()
   const sources = [...new Set(programs.map(x => x.source).filter(Boolean))]
   const pcats = [...new Set(programs.map(x => x.category).filter(Boolean))]
   const ecats = [...new Set(episodes.map(x => x.category).filter(Boolean))]
   const prog = id => programs.find(p => p.id === id)
-  // 視聴履歴を番組ごとに
   const views = useMemo(() => (h.watches ? viewsOf(h) : null), [h.watches, h.media])
   const byProg = useMemo(() => {
     const out = {}; if (!views) return out
@@ -323,48 +409,71 @@ export function MediaTab({ s }) {
   }, [views, programs])
   const logged = new Set(episodes.map(e => e.ext_id).filter(Boolean))
   const toLog = (p, v) => api.add(T, { kind: 'episode', ext_id: v.key, parent_id: p.id, title: v.title, subtitle: v.channel, source: SRC_LABEL[v.src] || v.src, category: p.category || '', url: v.url, date: v.last, status: 'done', note: '', links: [], data: { from: 'history', first: v.first } })
-  const ql = q.toLowerCase()
-  const log = episodes.filter(e => (!open || e.parent_id === open) && (st === 'all' || statusOf(e) === st)
-    && (!q || `${e.title} ${e.subtitle} ${e.note} ${e.data?.summary || ''} ${prog(e.parent_id)?.title || ''}`.toLowerCase().includes(ql)))
-    .sort((a, b) => dcmp(a.date, b.date) || dcmp(a.created_at, b.created_at))
   const togglePin = x => api.update(T, x.id, { pinned: !x.pinned })
-  const setStatus = (e, status) => api.update(T, e.id, { status })
+  const newEp = (p, d) => setEdit({ kind: 'episode', value: { parent_id: p.id, category: p.category, source: p.source, date: d || today, status: d && d > today ? 'doing' : 'todo' } })
+  const editEp = e => setEdit({ kind: 'episode', value: e })
   if (!programs.length) return html`<${Empty} icon="🎧" title="毎週の番組" text="COTEN RADIO・NewsPicks など、毎週聴いたり見たりしている番組を登録すると、回ごとに内容と自分の学びをログに残せます。"
     action=${html`<div class="row-c"><button class="btn" onClick=${() => setEdit({ kind: 'program', value: {} })}>番組を登録</button></div>`} />
     ${edit && html`<${ItemModal} value=${edit.value} kind=${edit.kind} cats=${pcats} sources=${sources} onClose=${() => setEdit(null)} />`}`
   const d30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10)
+  const ql = q.toLowerCase()
+  const hit = e => (st === 'all' || epStatus(e) === st) && (!q || `${e.title} ${e.subtitle} ${e.note} ${e.data?.summary || ''} ${prog(e.parent_id)?.title || ''} ${(e.data?.files || []).map(f => f.name).join(' ')}`.toLowerCase().includes(ql))
+  const rowProps = { onEdit: editEp, openId, setOpenId }
+  const openP = open && prog(open)
+  // 選んだ番組：予定（これから）と過去。配信のペースから出した日で、回がまだない日は空きの行
+  let body
+  if (openP) {
+    const eps = episodes.filter(e => e.parent_id === open)
+    const slots = slotsOf(openP, eps, today).filter(d => !eps.some(e => e.date && near(e.date, d)))
+    const futEps = eps.filter(e => e.date && e.date > today).filter(hit)
+    const pastEps = eps.filter(e => !e.date || e.date <= today).filter(hit)
+    const futRows = [...futEps.map(e => ({ d: e.date, e })), ...(st === 'all' && !q ? slots.filter(d => d > today).map(d => ({ d })) : [])].sort((a, b) => cmp(a.d, b.d))
+    const pastRows = [...pastEps.map(e => ({ d: e.date, e })), ...(st === 'all' && !q ? slots.filter(d => d <= today).map(d => ({ d })) : [])].sort((a, b) => dcmp(a.d, b.d) || dcmp(a.e?.created_at, b.e?.created_at))
+    const row = r => (r.e ? html`<${EpRow} key=${r.e.id} e=${r.e} prog=${openP} ...${rowProps} />` : html`<${SlotRow} key=${r.d} d=${r.d} fut=${r.d > today} onAdd=${() => newEp(openP, r.d)} />`)
+    body = html`
+      <div class="ep-head"><div><b>${openP.title}</b><small class="muted">${[openP.source, openP.data?.cadence, openP.subtitle].filter(Boolean).join('・')}</small></div>
+        <span style="flex:1"></span><button class="btn small soft" onClick=${() => newEp(openP)}>＋ 回を追加</button><button class="link" onClick=${() => setOpen('')}>すべての番組</button></div>
+      <h3 class="ep-h">これから（予定）</h3>
+      ${futRows.length ? html`<div class="card ep-list">${futRows.map(row)}</div>` : html`<p class="hint">予定の回はありません。${openP.data?.cadence ? '' : '番組の「編集」で配信のペース（例：毎週水曜）を入れると、配信日が並びます。'}</p>`}
+      <h3 class="ep-h">これまで</h3>
+      ${pastRows.length ? html`<div class="card ep-list">${pastRows.slice(0, 200).map(row)}</div>` : html`<p class="hint">まだ回のログはありません。</p>`}`
+  } else {
+    const must = episodes.filter(e => epStatus(e) === 'doing').sort((a, b) => cmp(a.date, b.date))
+    const log = episodes.filter(hit).sort((a, b) => dcmp(a.date, b.date) || dcmp(a.created_at, b.created_at))
+    const upcoming = programs.flatMap(p => { const eps = episodes.filter(e => e.parent_id === p.id); return slotsOf(p, eps, today).filter(d => d > today && d <= dayKey(addDays(new Date(), 7)) && !eps.some(e => e.date && near(e.date, d))).map(d => ({ p, d })) }).sort((a, b) => cmp(a.d, b.d))
+    body = html`
+      ${(must.length > 0 || upcoming.length > 0) && html`<div class="grid g-2 ep-top">
+        <div><h3 class="ep-h">見なきゃ（要チェック）</h3>${must.length ? html`<div class="card ep-list">${must.map(e => html`<${EpRow} key=${e.id} e=${e} prog=${prog(e.parent_id)} showProg ...${rowProps} />`)}</div>` : html`<p class="hint">要チェックの回はありません。</p>`}</div>
+        <div><h3 class="ep-h">この1週間の配信予定</h3>${upcoming.length ? html`<div class="card ep-list">${upcoming.map(({ p, d }) => html`<div class="ep-row ep-slot fut"><div class="ep-main" onClick=${() => setOpen(p.id)}><span class="ep-date">${fmtDate(d, false)}<small>${WDS[keyToDate(d).getDay()]}曜</small></span><span class="ep-title"><b>${p.title}</b><small class="muted">${p.data?.cadence || ''}</small></span><button class="btn small ghost" onClick=${ev => { ev.stopPropagation(); newEp(p, d) }}>＋ 回を登録</button></div></div>`)}</div>` : html`<p class="hint">配信のペースが入っている番組はありません。</p>`}</div>
+      </div>`}
+      <h3 class="ep-h">すべての回</h3>
+      ${log.length ? html`<div class="card ep-list">${log.slice(0, 300).map(e => html`<${EpRow} key=${e.id} e=${e} prog=${prog(e.parent_id)} showProg ...${rowProps} />`)}</div>`
+        : html`<p class="hint">${q || st !== 'all' ? '合う回はありません。' : 'まだ回のログはありません。番組の「＋ 回を記録」から、聴いた回のタイトル・内容・学びを残せます。'}</p>`}`
+  }
+  const cnt = k => (open ? episodes.filter(e => e.parent_id === open) : episodes).filter(e => k === 'all' || epStatus(e) === k).length
   const hv = (open ? (byProg[open] || []).map(v => ({ v, p: prog(open) })) : programs.flatMap(p => (byProg[p.id] || []).map(v => ({ v, p })))).sort((a, b) => dcmp(a.v.last, b.v.last))
-  const openP = open && prog(open), openHasRule = openP && matcherOf(openP)
+  const openHasRule = openP && matcherOf(openP)
   return html`
     <div class="sh-progs">
-      ${programs.map(p => { const eps = episodes.filter(e => e.parent_id === p.id); const latest = eps.map(e => e.date).filter(Boolean).sort().pop()
-        const vs = byProg[p.id] || [], v30 = vs.filter(v => v.last >= d30).length, todo = eps.filter(e => statusOf(e) !== 'done' && statusOf(e) !== 'skip').length
-        return html`<article class=${cls('sh-prog', open === p.id && 'on')} onClick=${() => setOpen(open === p.id ? '' : p.id)}>
+      ${programs.map(p => { const eps = episodes.filter(e => e.parent_id === p.id); const latest = eps.map(e => e.date).filter(Boolean).filter(d => d <= today).sort().pop()
+        const vs = byProg[p.id] || [], v30 = vs.filter(v => v.last >= d30).length, n = k => eps.filter(e => epStatus(e) === k).length
+        return html`<article class=${cls('sh-prog', open === p.id && 'on')} onClick=${() => { setOpen(open === p.id ? '' : p.id); setOpenId('') }}>
           <div class="sh-card-h"><b>${p.title}</b><${Pin} x=${p} onPin=${() => togglePin(p)} /></div>
           <small class="muted">${[p.source, p.category, p.data?.cadence].filter(Boolean).join('・')}</small>
-          <small>${eps.length}回のログ${todo ? `（未視聴 ${todo}）` : ''}${latest ? `・最新 ${fmtDate(latest)}` : ''}${vs.length ? `・視聴履歴 ${vs.length}本${v30 ? `（30日 ${v30}）` : ''}` : ''}</small>
-          ${p.links?.length > 0 && html`<div class="sh-links">${html`<${Links} x=${p} />`}</div>`}
+          <div class="ep-counts">${[['doing', '要チェック'], ['todo', '未視聴'], ['done', '視聴済み']].map(([k, l]) => html`<span style=${{ '--c': EP_COLOR[k] }}><i></i>${l} ${n(k)}</span>`)}</div>
+          <small class="muted">${latest ? `最新 ${fmtDate(latest)}` : 'まだログなし'}${vs.length ? `・視聴履歴 ${vs.length}本${v30 ? `（30日 ${v30}）` : ''}` : ''}</small>
+          ${p.links?.length > 0 && html`<div class="sh-links"><${Links} x=${p} /></div>`}
           <div class="sh-card-f"><button class="btn small ghost" onClick=${e => { e.stopPropagation(); setEdit({ kind: 'program', value: p }) }}>編集</button>
-            <button class="btn small soft" onClick=${e => { e.stopPropagation(); setEdit({ kind: 'episode', value: { parent_id: p.id, category: p.category, date: todayKey(), status: 'done' } }) }}>＋ 回を記録</button>
+            <button class="btn small soft" onClick=${e => { e.stopPropagation(); newEp(p) }}>＋ 回を記録</button>
             <span style="flex:1"></span><${Open} x=${p} /></div>
         </article>` })}
       <button class="sh-prog sh-prog-add" onClick=${() => setEdit({ kind: 'program', value: {} })}><${Icon} name="plus" size="16" /> 番組を登録</button>
     </div>
     <div class="toolbar sh-tools">
-      <b>${open ? `${prog(open)?.title || ''} のログ` : 'すべての回のログ'}</b>${open && html`<button class="link" onClick=${() => setOpen('')}>すべてを見る</button>`}
-      <input class="sh-q" type="search" placeholder="回のタイトル・内容・メモで検索" value=${q} onInput=${e => setQ(e.target.value)} />
-      <${Tabs} small tabs=${[['all', 'すべて'], ['todo', '未視聴'], ['done', '視聴済み']]} value=${st} onChange=${setSt} />
+      <input class="sh-q" type="search" placeholder="回のタイトル・内容・メモ・添付で検索" value=${q} onInput=${e => setQ(e.target.value)} />
+      <${Tabs} small tabs=${[['all', `すべて ${cnt('all')}`], ...EP.map(([k, l]) => [k, `${l} ${cnt(k)}`])]} value=${st} onChange=${setSt} />
     </div>
-    ${log.length ? html`<div class="card tbl-wrap sh-wrap"><table class="tbl sh-tbl"><tbody>${log.slice(0, 300).map(e => html`<tr class=${cls('click', e.pinned && 'sel')} key=${e.id} onClick=${() => setEdit({ kind: 'episode', value: e })}>
-        <td class="sh-pc"><${Pin} x=${e} onPin=${() => togglePin(e)} /></td>
-        <td class="sh-t"><b>${e.title}</b><small class="muted">${[!open && prog(e.parent_id)?.title, e.subtitle, e.category, e.data?.auto && '自動で見つけた回', e.data?.from === 'history' && `視聴履歴（${e.source}）`].filter(Boolean).join('・')}</small>
-          ${e.data?.summary && html`<small class="sh-sum">${e.data.summary}</small>`}
-          ${e.note && html`<small class="sh-note">📝 ${e.note.split('\n')[0]}</small>`}</td>
-        <td class="sh-d muted small">${fmtDate(e.date)}</td>
-        <td class="sh-p">${statusOf(e) === 'done' ? html`<${Pill} color=${STATUS_COLOR.done}>視聴済み<//>` : html`<button class="btn small ghost" onClick=${ev => { ev.stopPropagation(); setStatus(e, 'done') }}>聴いた・見た</button>`}</td>
-        <td class="sh-l">${e.rating ? html`<${Stars} value=${e.rating} size="11px" />` : ''}</td>
-        <td class="sh-o"><${Open} x=${e} /></td></tr>`)}</tbody></table></div>`
-      : html`<p class="hint">まだ回のログはありません。番組の「＋ 回を記録」から、聴いた回のタイトル・内容・学びを残せます。</p>`}
+    ${body}
     <div class="section-h"><h2>視聴履歴から</h2><span class="muted small">YouTube の再生と、Chrome で開いた TVer・NewsPicks のページ（デジタル → 取り込み）から、番組のキーワードに合うもの</span></div>
     ${!views ? html`<div class="loading">視聴履歴を読み込み中…</div>`
       : open && !openHasRule ? html`<p class="hint">この番組には、視聴履歴で探すキーワード・サイト・チャンネルがまだありません。<button class="link" onClick=${() => setEdit({ kind: 'program', value: openP })}>編集</button>で設定すると出てきます。</p>`
