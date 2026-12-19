@@ -6,6 +6,7 @@ import { Icon } from '../icons.js'
 import { StackedColumns, LineChart, Columns, CellGrid, Meter, Donut, compact } from '../charts.js'
 import { DIMS, dimOf, weekList, dimHoursPerWeek, healthOk } from '../analysis.js'
 import { useLogSummary } from '../derived.js'
+import { Q2Card } from './q2.js'
 import { useStudyplusWindow } from '../studyplus.js'
 import { subjectOf, spSubject } from '../learn.js'
 
@@ -94,6 +95,7 @@ export function LogPage({ sub }) {
     ${ll?.error && html`<div class="card errbox"><b>LifeLog のデータを読めませんでした</b><p>${ll.error}</p></div>`}
     ${!ll && html`<div class="loading">LifeLog を読み込み中…</div>`}
     ${sum && t === 'time' && html`<${Time} s=${s} sum=${sum} range=${range} />`}
+    ${sum && t === 'time' && html`<${Q2Card} s=${s} weeks=${Math.max(4, range)} />`}
     ${sum && t === 'habit' && html`<${Habits} s=${s} sum=${sum} range=${range} />`}
     ${sum && t === 'task' && html`<${Tasks} s=${s} sum=${sum} range=${range} />`}
   </div>`
