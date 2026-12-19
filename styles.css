@@ -1650,3 +1650,16 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
   .ep-meta { display: none; } .ep-chips { grid-column: 1 / -1; justify-self: start; }
   .ep-body { padding-left: 16px; }
 }
+/* 複合評価：評価のひとこと・シナリオの表 */
+.cross-v { margin: 6px 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--accent-weak); font-weight: 600; line-height: 1.6; }
+.cross-v span { display: inline-block; margin-right: 8px; font-size: 11px; font-weight: 700; color: var(--accent-ink); }
+.cross-c { white-space: pre-line; }
+.tbl-wrap { overflow-x: auto; margin: 10px 0 2px; }
+.cross-tbl { font-size: 12.5px; min-width: 520px; }
+.cross-tbl td.num { white-space: nowrap; }
+.cross-tbl tr.has-ev td { border-bottom: 0; padding-bottom: 2px; }
+.cross-tbl tr.ev-row td { padding-top: 0; font-size: 12px; color: var(--text2); }
+.cross-tbl th { font-size: 11px; color: var(--muted); font-weight: 600; text-align: right; white-space: nowrap; }
+.cross-tbl th:first-child, .cross-tbl td:first-child { text-align: left; white-space: nowrap; }
+.cross-tbl tr.now td { font-weight: 700; }
+.pill-x { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 6px; font-size: 10.5px; font-weight: 700; background: var(--accent-weak); color: var(--accent-ink); vertical-align: 1px; }

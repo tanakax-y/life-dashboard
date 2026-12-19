@@ -5,7 +5,7 @@
 import { dayKey, addDays, keyToDate, avg, sum, clamp, round, ageAt, todayKey, daysBetween } from './lib.js'
 import { dimHoursPerWeek, dimOf, avgSleep, healthAvg, weekList, insuranceYearly, monthlyLiving } from './analysis.js'
 import { financialAssets, bucketBalances } from './sim.js'
-import { salaryYear, incomeYear, YEN } from './income.js'
+import { salaryYear, incomeYear, sweep, YEN } from './income.js'
 import { bookByCategory, defaultDest } from './living.js'
 
 const man = v => (v == null || isNaN(v) ? '—' : `${round(v, Math.abs(v) >= 100 ? 0 : 1).toLocaleString()}万円`)
@@ -22,7 +22,11 @@ const MANAGER = /長|マネージャ|マネジャ|Manager|Head|部長|課長|次
 const SCHOOL = /学校|大学|高校|中学|小学|浪人|大学院|専門学校/
 const BANK = /銀行|信託|証券|bank/i
 
-/* ---------- 時間の下ごしらえ ---------- */
+// 年収帯ごとの週の労働時間の目安（正社員・残業込み）。公的統計の「年収が高いほど長く働く」傾向をもとに置いた概算
+const WORK_BAND = [[400, 42, '〜400万円'], [700, 44, '400〜700万円'], [1000, 46, '700〜1,000万円'], [1500, 48, '1,000〜1,500万円'], [2000, 50, '1,500〜2,000万円'], [Infinity, 52, '2,000万円〜']]
+const bandOf = man => WORK_BAND.find(b => man < b[0])
+// 給与所得者の中での位置（国税庁「民間給与実態統計調査」の分布からの目安）
+const rankOf = man => (man >= 2000 ? '上位 約1%' : man >= 1500 ? '上位 約2%' : man >= 1000 ? '上位 約5%' : man >= 700 ? '上位 約15%' : man >= 500 ? '上位 約30%' : '中央値前後')
 /* ================= 本体 ================= */
 export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, finReady }) {
   const I = []
@@ -45,6 +49,12 @@ export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, fi
   const fa = financialAssets(S.ld_accounts, S.ld_balances)
   const living = monthlyLiving(S, sim) // 万円/月
   const sl = avgSleep(s, health)
+  // 1年の支出（家計簿の12か月・税と寄付を除く。なければキャッシュフロー計画の生活費）と、自分の積立。円
+  const spendY = book ? sum(book.rows.filter(r => r.total > 0 && defaultDest(r.cat) !== 'skip' && !/ふるさと/.test(r.name)).map(r => r.total)) : living ? living * 12 * YEN : null
+  const B0 = plan?.buckets || {}
+  const saveY = ((Number(B0.invest?.monthly) || 0) * 12 + (Number(B0.invest?.bonus) || 0) + (Number(B0.espp?.monthly) || 0) * 12 + (Number(B0.espp?.bonus) || 0) + (Number(B0.dc?.monthly) || 0) * 12) * YEN
+  // 額面 G 円のときの手取り（いまの給与の形・税の前提のまま）
+  const netOf = G => { if (gross && G === gross) return net; try { if (plan?.salary && ctx) return sweep(plan, ctx, Y, [G])[0].net } catch (e) { /* 前提不足 */ } return net && gross ? G * net / gross : null }
 
   // ---- 記録の補正（refine.js）：sum はすでに補正後。ここでは補正の中身と、補正後のアプリ制作の時間を見る ----
   const RF = s?.refine || null
@@ -53,18 +63,55 @@ export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, fi
   const devAct = s ? Object.values(s.actions).filter(a => !a.virtual && DEV_ACTION.test(a.name)) : []
   const devSrc = devAct.length ? `LifeLog「${devAct.map(a => a.name).join('・')}」${RF ? '＋記録の補正' : ''}` : RF ? `記録の補正（たばこ・準備のうち、ブラウザの履歴で制作していた時間帯${RF.devLast ? `・${RF.devLast.slice(5).replace('-', '/')}まで` : ''}）` : ''
 
-  /* ---- 1. 労働時間 × 年収（実質の時給） ---- */
+  /* ---- 1. 労働時間 × 年収：年収帯の中での位置と、働き方のシナリオ ---- */
   if (hasTime && pw.work && gross) {
     const job = currentJob(S)
     const mgr = job && MANAGER.test(job.role || '')
     const w = pw.work, mv = pw.move || 0
-    const hourly = gross / (w * 52), hourlyNet = net / (w * 52), hourlyAll = net / ((w + mv) * 52)
-    const lost = 1 - 40 / w
-    add({ key: 'work-pay', area: '時間 × お金', title: '労働時間と年収：実質の時給',
-      sev: w > 55 ? 'high' : w > 48 ? 'mid' : 'good',
-      metrics: [['仕事', `${h1(w)}/週`], ['通勤・移動', `${h1(mv)}/週`], ['年収（額面）', man(gross / YEN)], ['手取り', man(net / YEN)], ['時給（額面）', yen(hourly)], ['時給（手取り）', yen(hourlyNet)], ['時給（手取り・移動込み）', yen(hourlyAll)]],
-      comment: `週${round(w)}時間は、週40時間で同じ年収を得る場合に比べて時給が約${pc(lost > 0 ? lost : 0)}低い計算です。${mgr ? `いまの役割（${job.role}）は管理職で残業代がつかないため、働く時間が1時間増えるごとに時給が下がります。` : '残業代がつくなら、長く働くほど年収は増えますが、そのぶん健康・家族・自己投資の時間が減ります。'}`,
-      question: `週${round(w)}時間のうち「自分でなくてもいい仕事」は何時間ありますか？ 週5時間減らせたら、その時間を何に使いますか？`, go: ['log'] })
+    const gM = gross / YEN, band = bandOf(gM)
+    const sleepW = sl ? sl.h * 7 : (pw.sleep || 49)
+    const fixed = (pw.life || 0) + (pw.chores || 0) + (pw.smoke || 0) // 生活の固定時間（食事・家事・たばこ）
+    const famLearn = (pw.family || 0) + (learn?.h || 0)
+    const fin = fa.fin || 0
+    // シナリオ：[名前, 週の労働時間, 額面(円), 通勤の倍率, ひとこと]
+    const sc = [
+      ['いま', w, gross, 1],
+      ['同じ年収で週45h', 45, gross, 1],
+      ['同じ年収で週40h', 40, gross, 1],
+      [`週100h・${man(Math.round(gM * 1.3 / 100) * 100)}`, 100, Math.round(gM * 1.3 / 100) * 100 * YEN, 1],
+      ['週30h・500万円', 30, 500 * YEN, 0.75],
+    ].filter((x, i) => i === 0 || Math.abs(x[1] - w) >= 3 || x[2] !== gross)
+    const now0 = 168 - sleepW - w - mv - fixed
+    const rows = sc.map(([k, h, G, mvk]) => {
+      const n = netOf(G)
+      const free = 168 - sleepW - h - mv * mvk - fixed
+      const sleepNeed = free < 3 ? sleepW + free - 3 : sleepW // 足りないぶんは睡眠を削る
+      const bal = spendY != null && n != null ? n - spendY : null
+      const bal2 = bal != null ? bal - saveY : null
+      let ev
+      if (k === 'いま') ev = ['—', '基準']
+      else if (sleepNeed < 35 || free < 10) ev = ['×', `睡眠を1日${round(Math.max(0, sleepNeed) / 7, 1)}hまで削っても、家族・学びの時間がほぼゼロ。続けられない`]
+      else if (bal != null && bal < 0) ev = ['×', `支出に年${man(-bal / YEN)}足りない。金融資産を${round(fin * YEN / -bal, 1)}年で取り崩す`]
+      else if (bal2 != null && bal2 < 0) ev = ['△', `暮らせるが、いまの積立（年${man(saveY / YEN)}）は続けられない`]
+      else if (free < famLearn * 0.8) ev = ['△', `家族・学びに使える時間が、いま（${h1(famLearn)}）より少ない`]
+      else if (G === gross && h < w) ev = ['◎', `時給が${pc(w / h - 1)}上がり、週${round(w - h)}h が家族・学び・睡眠に戻る`]
+      else ev = ['○', `暮らしと積立は保てる。自由な時間 ${free >= now0 ? '+' : '−'}${h1(Math.abs(free - now0))}・手取り ${n >= net ? '+' : '−'}${man(Math.abs(n - net) / YEN)}`]
+      return { k, h, G, n, free: Math.max(0, free), hourly: n != null ? n / (h * 52) : null, bal, ev }
+    })
+    const now = rows[0], r40 = rows.find(r => r.h === 40), hi = rows.find(r => r.h === 100), lo = rows.find(r => r.h === 30)
+    const pos = w - band[1]
+    const verdict = `週${round(w)}h は年収帯（${band[2]}）の目安 約${band[1]}h ${Math.abs(pos) < 2.5 ? 'とほぼ同じで、年収に見合った範囲' : pos > 0 ? `より${round(pos)}h 長め` : `より${round(-pos)}h 短く、効率がいい`}。${hi && hi.ev[0] === '×' ? '時間を増やして年収を上げる方向は成り立たず、' : ''}${lo && lo.ev[0] === '×' ? '年収を大きく下げる方向もいまの暮らしを支えられません。' : ''}いちばん効くのは「同じ年収のまま時間を減らす」方向です。`
+    add({ key: 'work-pay', area: '時間 × お金', title: '労働時間と年収：年収帯の中での位置と、働き方のシナリオ',
+      sev: pos > 6 ? 'high' : pos > 2.5 ? 'mid' : 'info', verdict,
+      supersedes: /長時間労働|仕事の時間が長め/,
+      metrics: [['仕事（補正後）', `${h1(w)}/週`], ['年収（額面）', `${man(gM)}（給与所得者の${rankOf(gM)}）`], [`年収帯の労働時間の目安`, `約${band[1]}h/週（${band[2]}）`], ['手取り', man(net / YEN)], ['時給（手取り）', yen(now.hourly)], ['1年の支出', spendY != null ? man(spendY / YEN) : '—'], ['自分の積立', `${man(saveY / YEN)}/年`], ['家族＋学び（いま）', `${h1(famLearn)}/週`]],
+      table: { head: ['働き方', '週の労働', '額面', '手取り', '時給（手取り）', '支出をまかなうと', '自由な時間', '評価'],
+        rows: rows.map(r => [r.k, h1(r.h), man(r.G / YEN), r.n != null ? man(r.n / YEN) : '—', r.hourly != null ? yen(r.hourly) : '—', r.bal != null ? `${r.bal >= 0 ? '+' : '−'}${man(Math.abs(r.bal) / YEN)}/年` : '—', h1(r.free), `${r.ev[0]} ${r.ev[1]}`]),
+        note: `自由な時間＝168h −睡眠（いまの${h1(sleepW)}）−仕事−通勤（${h1(mv)}）−食事・家事・たばこ（${h1(fixed)}）。家族・学び・運動・余暇はここから出ます。手取りはいまの給与の形と税の前提で計算。労働時間の目安は年収帯ごとの概算です。` },
+      comment: `【位置】年収${man(gM)}は給与所得者の${rankOf(gM)}。年収と労働時間には正の相関があり、この年収帯の目安は週${band[1]}h 前後です。週${round(w)}h は${Math.abs(pos) < 2.5 ? 'その真ん中あたりで、「年収のわりに働きすぎ」とまでは言えません' : pos > 0 ? `それより${round(pos)}h 長く、年収帯の中でも長く働いている側です` : 'それより短く、時間あたりの稼ぎは同じ年収帯の中で高い側です'}。
+【同じ年収で時間を減らす】${r40 ? `週40h にできれば時給は${pc(w / 40 - 1)}上がり、週${round(w - 40)}h が戻ります。` : ''}${mgr ? `いまの役割（${job.role}）は管理職で、年収は時間ではなく役割と評価で決まるため、理屈の上では可能です。現実の壁は「いること」を評価する文化と、任せられる部下・仕組みがあるか。まずは週45h（−${round(Math.max(0, w - 45))}h）を、会議を減らす・任せる・やめる で狙うのが現実的です。` : '残業代がつく働き方だと、時間を減らすと年収も減ります。'}
+${hi ? `【時間を増やして年収を上げる】週100h で${man(hi.G / YEN)}になっても、手取りの増え方は累進課税で鈍く（+${man((hi.n - net) / YEN)}）、${hi.ev[1] || '家族・学び・睡眠の時間がなくなります'}。
+` : ''}${lo ? `【年収を下げて時間をとる】週30h・500万円だと手取りは${man(lo.n / YEN)}。${lo.bal != null ? (lo.bal < 0 ? `いまの支出（${man(spendY / YEN)}）に年${man(-lo.bal / YEN)}足りず、金融資産${man(fin)}を${round(fin * YEN / -lo.bal, 1)}年で使い切ります。住宅・食費・教育の中身を変えない限り、この暮らしは続けられません。` : '支出はまかなえます。') : '支出のデータがないため、暮らせるかは判定できません。'}` : ''}` })
   }
 
   /* ---- 2. 労働時間 × 習慣の数 ---- */
@@ -77,7 +124,13 @@ export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, fi
     const rates = hs.map(h => ({ h, r: rateOf(h) })).filter(x => x.r != null).sort((a, b) => a.r - b.r)
     const total = rates.length ? avg(rates.map(x => x.r)) : null
     const low = rates.filter(x => x.r < 0.3)
-    add({ key: 'habits', area: '時間 × 習慣', title: `習慣の数（${hs.length}個）と使える時間`,
+    const per = (n, sl2) => Math.round(free * 60 / Math.max(1, sl2))
+    const keep = rates.filter(x => x.r >= 0.3), top7 = [...rates].reverse().slice(0, 7)
+    const slotsOf = xs => sum(xs.map(x => x.h.target || 7))
+    const hrows = [['いま', rates], ['3割未満をやめる', keep], ['よく続く7つに絞る', top7]].filter(([, xs], i) => i === 0 || (xs.length && xs.length < rates.length))
+    const hv = hs.length >= 12 && total != null && total < 0.6 ? `習慣${hs.length}個・週${slots}回は、自由な時間（週${round(free)}h）に対して多すぎます。${keep.length < hs.length ? `3割未満の${low.length}個を外すと、1回に使える時間が${per(0, slotsOf(keep))}分に増えます。` : ''}` : total != null && total >= 0.75 ? '習慣の数と使える時間のバランスはとれています。' : `習慣は回っていますが、達成率${total != null ? pc(total) : '—'}。数を絞ると残りの質が上がります。`
+    add({ key: 'habits', verdict: hv, supersedes: /習慣の達成率が下がっている/,
+      table: { head: ['習慣の組み方', '習慣の数', '週の約束', '1回に使える時間', '見込みの達成率'], rows: hrows.map(([k, xs]) => [k, `${xs.length}個`, `${slotsOf(xs)}回`, `${per(0, slotsOf(xs))}分`, xs.length ? pc(avg(xs.map(x => x.r))) : '—']), note: '1回に使える時間＝自由な時間 ÷ 週の約束の回数。見込みの達成率は、残す習慣の直近4週の達成率の平均です。' }, area: '時間 × 習慣', title: `習慣の数（${hs.length}個）と使える時間`,
       sev: hs.length >= 12 && total != null && total < 0.6 ? 'mid' : total != null && total >= 0.75 ? 'good' : 'low',
       metrics: [['習慣', `${hs.length}個・週${slots}回の約束`], ['1日あたり', `${round(slots / 7, 1)}回`], ['自由に使える時間の目安', `${h1(free)}/週`], ['達成率（4週）', total != null ? pc(total) : '—'], ['3割未満の習慣', `${low.length}個`]],
       comment: `睡眠・仕事・移動・生活・家事を除くと、自由に使える時間は週${round(free)}時間ほど。そこに週${slots}回の習慣を入れているので、1回あたり使えるのは平均${Math.round(free * 60 / Math.max(1, slots))}分です。${low.length ? `達成率が3割未満の習慣（${low.slice(0, 4).map(x => x.h.name).join('・')}${low.length > 4 ? ' ほか' : ''}）は、いまの生活に入りきっていないサインかもしれません。` : ''}${rates.length >= 3 ? `よく続いているのは「${rates.slice(-3).reverse().map(x => x.h.name).join('」「')}」。` : ''}`,
@@ -117,7 +170,13 @@ export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, fi
     const bb = bucketBalances(S.ld_accounts, S.ld_balances)
     const keep = Number(B.cash?.keep) || 0
     const idle = keep && bb.cash > keep * 1.5 ? bb.cash - keep : 0
+    const yrs = Math.max(1, (S.profile.retire_age || 65) - (age || 45))
+    const fv = c => c * ((1.04 ** yrs - 1) / 0.04) // 年c万円を年4%で積み立てたときの退職時の額
+    const irows = [['いま', own], ['手取りの15%', net * 0.15 / YEN], ['手取りの20%', net * 0.2 / YEN]].filter(([, c], i) => i === 0 || c > own * 1.05)
+    const left = spendY != null ? net - spendY - own * YEN : null
     add({ key: 'invest', area: 'お金', title: '年収に対して、投資・積立は足りているか',
+      verdict: rate >= 0.2 ? `手取りの${pc(rate)}を積み立てていて、年収に見合った水準です。` : `積立は手取りの${pc(rate)}。${left != null ? (left > 0 ? `支出と積立のあとに年${man(left / YEN)}残っているので、それを回せば${pc((own * YEN + left) / net)}まで上げられます。` : `支出と積立で手取りを${man(-left / YEN)}超えていて、増やすには支出を削る必要があります。`) : ''}`,
+      table: { head: ['積立の水準', '年の積立', 'いまより毎月', `${S.profile.retire_age || 65}歳までの積立分（年4%）`, '支出をまかなったあと'], rows: irows.map(([k, c]) => [k, man(c), c > own ? `+${man((c - own) / 12)}` : '—', man(fv(c)), left != null ? `${man((left - (c - own) * YEN) / YEN)}/年` : '—']), note: `${yrs}年、年4%で増えると置いた概算（いまの残高の増え方は含めない）。「支出をまかなったあと」がマイナスなら、そのぶん支出を減らす必要があります。` },
       sev: rate < 0.1 ? 'mid' : rate >= 0.2 ? 'good' : 'low',
       metrics: [['手取り（年）', man(net / YEN)], ['投信の積立', `${man(inv)}/年`], ['持株会', `${man(espp)}/年`], ['DC（自分／会社）', `${man(dcOwn)}／${man(dcCo)}`], ['手取りに対する積立', pc(rate)], ['現預金', man(bb.cash)], ...(keep ? [['手元に置く額（前提）', man(keep)]] : [])],
       comment: `手取りの${pc(rate)}を積み立てています（会社の DC 掛金は別）。一般に手取りの15〜20％が目安と言われます。${idle ? `現預金が「手元に置く額」より${man(idle)}多く、インフレに負けやすいお金が眠っています。` : ''}${espp > inv ? '積立の中心が持株会で、勤め先への集中が大きくなっています（資産ポートフォリオの項目）。' : ''}`,
@@ -215,7 +274,12 @@ export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, fi
       let g55 = null, has = false
       if (plan?.salary) { try { g55 = salaryYear(plan, S.profile, yY).gross; const g54 = salaryYear(plan, S.profile, yY - 1).gross; has = g55 < g54 * 0.9 } catch { /* 前提が足りない */ } }
       const loss = g55 ? g55 * cut / YEN : null
+      const n55 = g55 ? netOf(g55) : null, n55c = g55 ? netOf(g55 * (1 - cut)) : null
+      const yrows = g55 && spendY != null ? [['役職定年の前', g55, n55], ['役職定年の後', g55 * (1 - cut), n55c]].map(([k, G, n]) => [k, man(G / YEN), n != null ? man(n / YEN) : '—', man(spendY / YEN), n != null ? `${n >= spendY ? '+' : '−'}${man(Math.abs(n - spendY) / YEN)}/年` : '—']) : null
+      const gapY = n55c != null && spendY != null ? n55c - spendY : null
       if (age != null && age < yAge + 3) add({ key: 'yakushoku', area: 'キャリア', title: `役職定年（${yAge}歳・${yY}年）に何が重なるか`,
+        verdict: gapY != null ? (gapY < 0 ? `役職定年の後は、いまの支出のままだと年${man(-gapY / YEN)}の赤字。${ra - yAge}年で約${man(-gapY / YEN * (ra - yAge))}を資産から取り崩す計算です。` : `役職定年の後も、いまの支出はまかなえます（年${man(gapY / YEN)}の余り）。`) : `${yY - Y}年後の収入減に、学費・ローンが重なるかを確かめておきたい時期です。`,
+        ...(yrows ? { table: { head: ['', '額面', '手取り', '支出（いまのまま）', '差'], rows: yrows, note: `${yY}年の給与の前提に、役職定年の減額（${Math.round(cut * 100)}%）を当てた概算。支出は家計簿の直近12か月で、物価・学費の変化は含めません。` } } : {}),
         sev: !has && (loanAt > 0 || (uniFrom && uniFrom <= birthY + ra)) ? 'mid' : 'low',
         metrics: [['あと', `${yY - Y}年`], ['その年の子ども', kids.map(k => `${k.name} ${yY - Number(k.birthday.slice(0, 4))}歳`).join('・') || '—'], ...(uniFrom ? [['大学の学費の時期', `${uniFrom}〜${uniTo}年（${uniFrom - birthY}〜${uniTo - birthY}歳）`]] : []),
           ...(loanAt != null ? [['その年の住宅ローン残高', man(loanAt)]] : []), ...(loss ? [[`年収が${Math.round(cut * 100)}%下がると`, `年に約${man(loss)}減（${ra}歳まで${ra - yAge}年で約${man(loss * (ra - yAge))}）`]] : []), ['見通しの前提', has ? '減額を入れている' : '減額を入れていない']],
@@ -304,4 +368,16 @@ function summarize(I) {
     ? `いちばんの論点は「${top[0].title}」。${top.length > 1 ? `ほかに${top.slice(1, 3).map(x => `「${x.title}」`).join('')}が重なっています。` : ''}`
     : '大きな論点は見当たりません。'
   return { headline, strengths: good.map(x => x.title), top: top.slice(0, 3) }
+}
+
+// ライフDD に複合評価の視点を足す：かけ合わせの項目を所見として加え、単線の所見のうち複合評価で読み替えたものは置き換える
+const DD_AREA = { '時間 × お金': '仕事', '時間 × 習慣': '習慣', '時間 × 成長': '成長', '時間': '時間の使い方', 'お金': 'お金', 'キャリア': '仕事', '保険': '保険・保障', '自己投資': '成長', '7つの習慣': '心' }
+export function mergeDD(F, R) {
+  const xs = (R?.items || []).filter(x => x.key !== 'refine')
+  const sup = xs.map(x => x.supersedes).filter(Boolean)
+  const base = F.filter(f => !sup.some(re => re.test(f.title)))
+  const cross = xs.map(x => ({ sev: x.sev === 'info' ? 'low' : x.sev, area: DD_AREA[x.area] || x.area, title: x.title, cross: true,
+    evidence: x.metrics.slice(0, 3).map(([k, v]) => `${k} ${v}`).join('・'), hint: x.verdict || (x.comment || '').replace(/^【[^】]*】/, '').split('。')[0] + '。' }))
+  const ord = { high: 0, mid: 1, low: 2, good: 3 }
+  return [...base, ...cross].sort((a, b) => ord[a.sev] - ord[b.sev])
 }

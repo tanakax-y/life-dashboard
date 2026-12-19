@@ -7,7 +7,7 @@ import { LineChart, manTick } from '../charts.js'
 import { SCENARIOS, runScenario } from '../sim.js'
 import { ddFindings, SEV, overallRating, insuranceYearly, learnPerWeek } from '../analysis.js'
 import { useSim, useLogSummary, useLearnWeek, useExerciseTime } from '../derived.js'
-import { crossInsights } from '../insights.js'
+import { crossInsights, mergeDD } from '../insights.js'
 import { useWebHistory } from '../webhist.js'
 import { quotesByCat } from '../quotes.js'
 
@@ -53,7 +53,12 @@ function DD({ s }) {
   const sum = useLogSummary(s)
   const sim = useSim(s)
   const learn = useLearnWeek(s)
-  const F = useMemo(() => ddFindings({ S: s, sum, health, sim, learn }), [s, sum, health, sim, learn])
+  const E = useExerciseTime(s)
+  const exercise = useMemo(() => (E ? learnPerWeek(E, 28) : null), [E])
+  const web = useWebHistory()
+  const finReady = useFin()
+  // 単線の所見に、複合評価（かけ合わせ）の視点を足して評価する
+  const F = useMemo(() => mergeDD(ddFindings({ S: s, sum, health, sim, learn }), crossInsights({ S: s, sum, health, sim, learn, exercise, web, finReady })), [s, sum, health, sim, learn, exercise, web.days, finReady])
   const r = overallRating(F)
   const areas = [...new Set(F.map(f => f.area))]
 
@@ -62,12 +67,12 @@ function DD({ s }) {
       <${Card} title="総合評価" class="dd-sum">
         <div class="rating big"><span class=${'grade g-' + r.grade.replace('+', 'p').replace('-', 'm')}>${r.grade}</span><div><b>${r.label}</b><small class="muted">${new Date().toLocaleDateString('ja-JP')} 時点・${F.length}件の所見</small></div></div>
         <ul class="sev-sum">${Object.entries(SEV).map(([k, v]) => html`<li class=${'sev-' + k}><span class="sev">${v.icon} ${v.label}</span><b>${F.filter(f => f.sev === k).length}</b></li>`)}</ul>
-        <p class="hint">LifeLog（時間・習慣・タスク）、Studyplus（学びの時間）、ヘルスケア、バランスシート、キャッシュフロー、ライフバランスの自己評価、リスク台帳から、ルールに沿って自動で見つけた所見です。データが増えるほど精度が上がります。</p>
+        <p class="hint">LifeLog（時間・習慣・タスク）、Studyplus（学びの時間）、ヘルスケア、バランスシート、キャッシュフロー、ライフバランスの自己評価、リスク台帳から、ルールに沿って自動で見つけた所見です。<b>「複合」</b>の所見は、複合評価（時間・お金・キャリア・保険のかけ合わせ）から加えたもので、総合評価にも入っています。1つの数字だけの所見のうち、かけ合わせで読み替えたもの（例：労働時間の長さ → 年収帯の中での位置）は置き換えています。</p>
         <${DDQuote} s=${s} />
       <//>
       <${Card} title="所見（Findings）" sub="重要度の高い順">
         ${!F.length ? html`<${Empty} icon="🔍" text="まだ所見がありません。LifeLog の記録・バランスシート・キャッシュフローの前提を入れると、点検できるようになります。" />` : areas.map(a => html`<div class="dd-area"><h4>${a}</h4><ul class="findings">
-          ${F.filter(f => f.area === a).map(f => html`<li class=${'sev-' + f.sev}><span class="sev">${SEV[f.sev].icon} ${SEV[f.sev].label}</span><div><b>${f.title}</b><small>${f.evidence}</small>${f.hint && html`<p class="small muted">→ ${f.hint}</p>`}</div></li>`)}
+          ${F.filter(f => f.area === a).map(f => html`<li class=${'sev-' + f.sev}><span class="sev">${SEV[f.sev].icon} ${SEV[f.sev].label}</span><div><b>${f.cross && html`<span class="pill-x">複合</span>`}${f.title}</b><small>${f.evidence}</small>${f.hint && html`<p class="small muted">→ ${f.hint}</p>`}</div></li>`)}
         </ul></div>`)}
       <//>
     </div>`
@@ -108,7 +113,11 @@ function Cross({ s }) {
           <h4 class="cross-t">${x.title}</h4>
           ${x.portfolio && html`<${TimeBar} rows=${x.portfolio} />`}
           ${x.saw && html`<div class="saw">${x.saw.map(([k, v]) => html`<div><span>${k}</span><i><b style=${{ width: Math.round(v * 100) + '%', background: v < 0.35 ? 'var(--serious)' : v < 0.65 ? 'var(--s1)' : 'var(--good)' }}></b></i><small>${Math.round(v * 100)}</small></div>`)}</div>`}
+          ${x.verdict && html`<p class="cross-v"><span>評価</span>${x.verdict}</p>`}
           <div class="ins-grid">${x.metrics.map(([k, v]) => html`<div><span>${k}</span>${v}</div>`)}</div>
+          ${x.table && (() => { const ev = x.table.head[x.table.head.length - 1] === '評価', hd = ev ? x.table.head.slice(0, -1) : x.table.head
+            return html`<div class="tbl-wrap"><table class="tbl cross-tbl"><thead><tr>${hd.map(h => html`<th>${h}</th>`)}</tr></thead><tbody>${x.table.rows.map((r, i) => html`<tr class=${cls(i === 0 && 'now', ev && 'has-ev')}>${(ev ? r.slice(0, -1) : r).map((c, j) => html`<td class=${j ? 'num' : ''}>${c}</td>`)}</tr>${ev && html`<tr class="ev-row"><td colspan=${hd.length}>${r[r.length - 1]}</td></tr>`}`)}</tbody></table></div>
+            ${x.table.note && html`<p class="hint">${x.table.note}</p>`}` })()}
           <p class="cross-c">${x.comment}</p>
           ${x.question && html`<div class="cross-q"><span>問い</span><p>${x.question}</p></div>
           <div class="row-end"><span style="flex:1"></span><button class="link small" onClick=${() => setOpen({ ...open, [x.key]: !open[x.key] })}>${open[x.key] ? '答えを閉じる' : '答えを書く'}</button></div>`}
