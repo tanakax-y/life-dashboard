@@ -25,7 +25,7 @@ export function currentPlan(s = S) {
   const ins = (s.ld_insurance_policies || []).filter(x => !x.archived)
   if (ins.length) {
     const partner = (s.ld_people || []).find(p => p.relation === 'partner')
-    plan = { ...plan, policies: linkPolicies(ins, plan.policyExtra || {}, { partnerName: partner?.name, retireAge: s.profile?.retire_age || 65 }), _linkedPolicies: true }
+    plan = { ...plan, policies: linkPolicies(ins, plan.policyExtra || {}, { partnerName: partner?.name, retireAge: s.profile?.retire_age || 65, birthYear: s.profile?.birthday ? Number(s.profile.birthday.slice(0, 4)) : null }), _linkedPolicies: true }
   }
   return { row, plan }
 }

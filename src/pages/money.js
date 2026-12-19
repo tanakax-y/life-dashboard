@@ -34,7 +34,7 @@ const manAxis = manTick
 const FIN_TABS = ['kakei', 'tx', 'daily', 'subs', 'assets', 'espp', 'dc', 'import']
 // 2段のタブ：いまの記録／これからの見通し。前の「キャッシュフロー」「シミュレーション」は「将来の見通し」に
 const TAB_NOW = [['bs', 'バランスシート'], ['kakei', '家計'], ['tx', '明細'], ['daily', '毎日の支出'], ['subs', 'サブスク'], ['assets', '資産の区分'], ['espp', '持株会'], ['dc', 'DC'], ['import', '取り込み']]
-const TAB_FUT = [['future', '将来の見通し'], ['income', '収入と税'], ['payout', '老後の受け取り'], ['benefits', '給付と保険'], ['loan', '住宅ローン'], ['plan', '前提']]
+const TAB_FUT = [['future', '将来の見通し'], ['income', '収入と税'], ['payout', '老後の受け取り'], ['benefits', '子育ての給付'], ['loan', '住宅ローン'], ['plan', '前提']]
 const TAB_ALIAS = { cf: 'future', mc: 'future' }
 export function Money({ sub }) {
   const s = useStore()
@@ -51,6 +51,7 @@ export function Money({ sub }) {
       <div class="tab-group"><span class="tg-label">いまの記録</span><${Tabs} tabs=${TAB_NOW} value=${t} onChange=${pick} /></div>
       <div class="tab-group"><span class="tg-label">これからの見通し</span><${Tabs} tabs=${TAB_FUT} value=${t} onChange=${pick} /></div>
     </div>
+    ${t !== 'plan' && planDraft.p && html`<div class="card setup warn"><div><b>前提に保存していない変更があります</b><p class="sub">ほかのタブの計算は保存済みの前提を使うため、まだ反映されていません。</p></div><button class="btn" onClick=${() => pick('plan')}>前提に戻って保存</button></div>`}
     ${sim.plan.sample && t === 'future' && html`<div class="card setup"><div><b>前提はまだサンプル値です</b><p class="sub">収入・生活費・年金などをご自身の数字に変えると、ツインがあなたの未来に近づきます。</p></div><button class="btn" onClick=${() => pick('plan')}>前提を編集</button></div>`}
     ${t === 'bs' && html`<${BalanceSheet} s=${s} sim=${sim} />`}
     ${t === 'future' && html`<${Future} s=${s} sim=${sim} />`}
@@ -264,11 +265,16 @@ function EduUnits({ p, upd }) {
   </details>`
 }
 
+// 前提の下書き：タブを移っても捨てない（ほかのタブは保存済みの前提で計算するので、未保存のときは知らせる）
+const planDraft = { p: null }
 function PlanEditor({ s, sim }) {
-  const [p, setP] = useState(() => JSON.parse(JSON.stringify(sim.plan)))
-  const [dirty, setDirty] = useState(false)
+  const [p, setP0] = useState(() => planDraft.p || JSON.parse(JSON.stringify(sim.plan)))
+  const [dirty, setDirty0] = useState(!!planDraft.p)
+  const setP = f => setP0(o => { const n = typeof f === 'function' ? f(o) : f; planDraft.p = n; return n })
+  const setDirty = d => { setDirty0(d); if (!d) planDraft.p = null }
   const upd = f => { setP(o => { const n = JSON.parse(JSON.stringify(o)); f(n); return n }); setDirty(true) }
   const save = () => { const params = stripLinked(JSON.parse(JSON.stringify({ ...p, sample: false }))); if (sim.row) api.update('ld_cf_plans', sim.row.id, { params }); else api.add('ld_cf_plans', { name: '基本プラン', params, is_default: true }); setDirty(false) }
+  const discard = () => { if (confirm('保存していない変更を捨てて、保存済みの前提に戻しますか？')) { planDraft.p = null; setP0(JSON.parse(JSON.stringify(sim.plan))); setDirty0(false) } }
   const reset = () => { if (confirm('前提をサンプルの初期値に戻しますか？（保存するまで反映されません）')) { setP(defaultPlan(s.profile, s.ld_people)); setDirty(true) } }
   const kids = s.ld_people.filter(x => x.relation === 'child')
   const age = ageAt(s.profile.birthday) ?? 40
@@ -277,7 +283,7 @@ function PlanEditor({ s, sim }) {
   const N = (o, k, opt = {}) => html`<input class="cell-in num" type="number" step=${opt.step || 1} value=${o[k]} onInput=${e => upd(n => { opt.get(n)[k] = e.target.value === '' ? 0 : Number(e.target.value) })} />`
   const T = (o, k, get) => html`<input class="cell-in" value=${o[k]} onInput=${e => upd(n => { get(n)[k] = e.target.value })} />`
   return html`
-    <div class="savebar ${dirty ? 'on' : ''}"><span>${dirty ? '未保存の変更があります' : sim.plan.sample ? 'いまはサンプル値です。下の数字を自分の値に直して「保存」' : '保存済み'}</span><span class="muted small">試算：${preview.det.dep ? `${preview.det.dep}歳で資産が尽きる` : `${preview.det.endAge}歳時点の資産 ${man(preview.det.endAssets)}`}・リタイア時 ${man(preview.det.atRetire)}</span><span style="flex:1"></span><button class="btn ghost small" onClick=${reset}>初期値に戻す</button><button class="btn small" disabled=${!dirty} onClick=${save}>保存</button></div>
+    <div class="savebar ${dirty ? 'on' : ''}"><span>${dirty ? '未保存の変更があります' : sim.plan.sample ? 'いまはサンプル値です。下の数字を自分の値に直して「保存」' : '保存済み'}</span><span class="muted small">試算：${preview.det.dep ? `${preview.det.dep}歳で資産が尽きる` : `${preview.det.endAge}歳時点の資産 ${man(preview.det.endAssets)}`}・リタイア時 ${man(preview.det.atRetire)}</span><span style="flex:1"></span>${dirty && html`<button class="btn ghost small" onClick=${discard}>変更を捨てる</button>`}<button class="btn ghost small" onClick=${reset}>初期値に戻す</button><button class="btn small" disabled=${!dirty} onClick=${save}>保存</button></div>
     <div class="grid g-3">
       <${Card} title="基本">
         <div class="form">

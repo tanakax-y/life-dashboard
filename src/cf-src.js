@@ -43,7 +43,7 @@ export function srcOf(it, plan, { year, monthly } = {}) {
   if (it.src === 'policy') return { src: '「リスク・保険」の契約の年金・満期金' }
   if (it.policy) {
     const p = it.policy, known = Number(p.payMonth) || Number((p.startYm || '').slice(5, 7))
-    return { src: `「リスク・保険」の契約（${p.mode === 'year' ? '年払い' : '月払い'}）`, kari: monthly && p.mode === 'year' && !known ? '払う月が分からないので1月に。「給付と保険」の年払いの月で直せます' : null }
+    return { src: `「リスク・保険」の契約（${p.mode === 'year' ? '年払い' : '月払い'}）`, kari: monthly && p.mode === 'year' && !known ? '払う月が分からないので1月に。「老後の受け取り」の保険の表（年払いの月）で直せます' : null }
   }
   if (it.benefit || it.c === 'benefit') return { src: '制度の額（子どもの誕生日から）' }
   if (it.c === 'edu' && it.v < 0) return { src: '無償化・助成の制度' }
@@ -89,7 +89,7 @@ export function assumptionsOf(plan, ctx = {}) {
   const keep = plan.buckets?.cash?.keep
   if (keep != null && keep !== '') out.push({ l: `手元に残す現預金 ${keep}万`, where: '区分ごとの前提', d: '超えた分は毎年投信に移す（「余りを投信へ」の列）' })
   const pols = (plan.policies || []).filter(p => p.mode === 'year' && !Number(p.payMonth) && !Number((p.startYm || '').slice(5, 7)))
-  if (pols.length) out.push({ l: `年払いの保険で払う月が分からないもの ${pols.length}件は1月に`, where: '給付と保険', d: pols.map(p => p.name).join('・') })
+  if (pols.length) out.push({ l: `年払いの保険で払う月が分からないもの ${pols.length}件は1月に`, where: '老後の受け取り（保険の表）', d: pols.map(p => p.name).join('・') })
   if (plan.education?.enabled) out.push({ l: '教育費は学費の統計の平均', where: '教育', d: '進路（私立・公立・塾など）は設定どおり、額は文部科学省の調査の平均' })
   return out
 }
