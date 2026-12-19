@@ -1590,3 +1590,4 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 .wr-home { display: grid; gap: 8px; }
 .wr-home .kvs { display: flex; gap: 14px; font-size: 13px; }
 .wr-home .kvs b { font-size: 18px; }
+.q2-dims { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
