@@ -94,7 +94,7 @@ function Cross({ s }) {
       <${Card} title="全体のまとめ" class="dd-sum">
         <p class="cross-head">${R.headline}</p>
         ${R.strengths.length > 0 && html`<p class="small"><b>強み：</b>${R.strengths.join('・')}</p>`}
-        ${R.top.length > 0 && html`<div class="cross-q"><span>いちばんの問い</span><p>${R.top[0].question}</p></div>`}
+        ${R.top[0]?.question && html`<div class="cross-q"><span>いちばんの問い</span><p>${R.top[0].question}</p></div>`}
         ${loading && html`<p class="hint">${!sum ? 'LifeLog' : !finReady ? '家計簿' : web.days == null ? 'ブラウザの履歴' : 'Studyplus'} を読み込み中…（読み終わると項目が増えます）</p>`}
         <p class="hint">ライフDD の所見（1つずつの点検）と、ツインのスコアはそのまま。ここでは LifeLog・家計簿・給与の前提・資産・キャリア・保険・ブラウザの履歴をかけ合わせて、ひとつの数字では見えないことを点検します。業界の傾向・目安は一般論で、前提は下で変えられます。</p>
         <div class="form" style="margin-top:8px">
@@ -110,9 +110,9 @@ function Cross({ s }) {
           ${x.saw && html`<div class="saw">${x.saw.map(([k, v]) => html`<div><span>${k}</span><i><b style=${{ width: Math.round(v * 100) + '%', background: v < 0.35 ? 'var(--serious)' : v < 0.65 ? 'var(--s1)' : 'var(--good)' }}></b></i><small>${Math.round(v * 100)}</small></div>`)}</div>`}
           <div class="ins-grid">${x.metrics.map(([k, v]) => html`<div><span>${k}</span>${v}</div>`)}</div>
           <p class="cross-c">${x.comment}</p>
-          <div class="cross-q"><span>問い</span><p>${x.question}</p></div>
-          <div class="row-end"><span style="flex:1"></span><button class="link small" onClick=${() => setOpen({ ...open, [x.key]: !open[x.key] })}>${open[x.key] ? '答えを閉じる' : '答えを書く'}</button></div>
-          ${open[x.key] && html`<textarea class="cross-a" rows="3" placeholder="思ったこと・決めたこと（自動で保存）" value=${set.crossNotes?.[x.key] || ''} onChange=${e => api.setting('crossNotes', { ...(set.crossNotes || {}), [x.key]: e.target.value })}></textarea>`}
+          ${x.question && html`<div class="cross-q"><span>問い</span><p>${x.question}</p></div>
+          <div class="row-end"><span style="flex:1"></span><button class="link small" onClick=${() => setOpen({ ...open, [x.key]: !open[x.key] })}>${open[x.key] ? '答えを閉じる' : '答えを書く'}</button></div>`}
+          ${x.question && open[x.key] && html`<textarea class="cross-a" rows="3" placeholder="思ったこと・決めたこと（自動で保存）" value=${set.crossNotes?.[x.key] || ''} onChange=${e => api.setting('crossNotes', { ...(set.crossNotes || {}), [x.key]: e.target.value })}></textarea>`}
         </div>`)}
       </div>
     </div>`

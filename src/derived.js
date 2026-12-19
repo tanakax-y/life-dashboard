@@ -7,6 +7,7 @@ import { linkPolicies } from './policies.js'
 import { summarizeLifelog, learnTime, exerciseTime, learnPerWeek, q2Time, Q2_DIMS_DEFAULT } from './analysis.js'
 import { useStudyplusWindow } from './studyplus.js'
 import { S } from './store.js'
+import { refineLifelog, refineCfg, useDevWindows } from './refine.js'
 
 // 旅の名前（未入力なら行き先から）
 export const tripTitle = t => t.title || (t.places || []).map(p => p.name).filter(Boolean).join('・') || '旅'
@@ -72,9 +73,24 @@ export function useSim(s) {
   return useMemo(() => { const { plan, row } = currentPlan(s); return { ...computeSim(s, plan), row } },
     [s.profile, s.ld_people, s.ld_events, s.ld_trips, s.ld_cf_plans, s.ld_accounts, s.ld_balances, s.ld_loans])
 }
+// LifeLog の集計。粒度の荒い記録を補正（refine.js：たばこ・準備に混ざったアプリ制作、寝かしつけのまま眠った時間、夜の記録なし）してから集計する。
+// どの画面も同じ補正後の時間を使う。sum.refine に補正の中身、sum.raw に補正前の集計
 export function useLogSummary(s) {
-  return useMemo(() => summarizeLifelog(s.lifelog, s.profile.settings?.actionMap || {}), [s.lifelog, s.profile.settings?.actionMap])
+  const dev = useDevWindows()
+  const map = s.profile.settings?.actionMap, rc = s.profile.settings?.refine
+  return useMemo(() => {
+    // 同じ入力なら画面どうしで1回の計算を使い回す（学び・運動・第2領域の集計からも呼ばれるため）
+    const key = [s.lifelog, map, rc, dev]
+    if (sumCache.key && sumCache.key.every((x, i) => x === key[i])) return sumCache.val
+    const m = map || {}, cfg = refineCfg(s.profile.settings)
+    const raw = summarizeLifelog(s.lifelog, m)
+    let val = raw
+    if (raw && cfg.on) { const r = refineLifelog(s.lifelog, m, cfg, dev); const out = summarizeLifelog(r.ll, m); val = out && { ...out, raw, refine: { ...r.report, cfg } } }
+    sumCache = { key, val }
+    return val
+  }, [s.lifelog, map, rc, dev])
 }
+let sumCache = { key: null, val: null }
 // 学び（自己投資）の時間：LifeLog ＋ Studyplus（直近の記録）。ホーム・リスク・学びで同じものを使う。Studyplus を読み込み中は null
 export function useLearnTime(s) {
   const sum = useLogSummary(s)

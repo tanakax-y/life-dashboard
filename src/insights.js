@@ -17,51 +17,12 @@ const ymOf = d => d.slice(0, 7)
 
 // 「アプリ制作」に当たる LifeLog の項目・ブラウザのサイト
 const DEV_ACTION = /アプリ|制作|開発|コーディング|プログラミ|Claude|個人開発|💻|🛠/i
-const DEV_HOST = /(^|\.)(claude\.ai|code\.claude\.com|platform\.claude\.com|github\.com|supabase\.com|supabase\.co|vercel\.com|stackblitz\.com|codepen\.io)$/i
 // 役職（管理職）・銀行・学校
 const MANAGER = /長|マネージャ|マネジャ|Manager|Head|部長|課長|次長|リーダー/i
 const SCHOOL = /学校|大学|高校|中学|小学|浪人|大学院|専門学校/
 const BANK = /銀行|信託|証券|bank/i
 
 /* ---------- 時間の下ごしらえ ---------- */
-// 区間 [s, e) のうち、夜（21時〜翌6時）の分数
-function nightMin(s, e) {
-  let t = 0
-  for (let x = s; x < e; x += 5 * 6e4) { const h = new Date(x).getHours(); if (h >= 21 || h < 6) t += Math.min(5, (e - x) / 6e4) }
-  return t
-}
-// 日 × 次元の分数（直近 nDays、end の日まで）
-function dimByDay(s, map, end, nDays) {
-  const out = {}
-  for (let i = 0; i < nDays; i++) {
-    const k = dayKey(addDays(end, -i)), d = s.byDay[k]; if (!d) continue
-    const o = (out[k] = {})
-    for (const [id, m] of Object.entries(d)) { const a = s.actions[id]; const dim = DEV_ACTION.test(a?.name || '') ? 'dev' : dimOf(a, map); o[dim] = (o[dim] || 0) + m }
-  }
-  return out
-}
-// ブラウザの履歴から、日ごとのアプリ制作の目安（分）と時間帯。日（日本時間）× サイトの訪問回数と最初・最後の時刻しかないので、推定
-function devDays(webDays) {
-  if (!webDays?.length) return null
-  const by = {}
-  for (const r of webDays) {
-    if (!DEV_HOST.test(r.host || '')) continue
-    const o = (by[r.day] ||= { visits: 0, spans: [] })
-    o.visits += r.visits
-    if (r.first_at && r.last_at) o.spans.push([Date.parse(r.first_at), Date.parse(r.last_at)])
-  }
-  const last = webDays.reduce((m, r) => (r.day > m ? r.day : m), '')
-  for (const o of Object.values(by)) {
-    // 最初〜最後の時刻のまとまり（重なりは1回）を、訪問回数×6分を上限にする
-    const xs = o.spans.sort((a, b) => a[0] - b[0]); let span = 0, cs = 0, ce = -Infinity
-    for (const [a, b] of xs) { if (a > ce) { if (ce > cs) span += ce - cs; cs = a; ce = b } else if (b > ce) ce = b }
-    if (ce > cs) span += ce - cs
-    o.min = Math.min(span / 6e4, o.visits * 6, 8 * 60)
-    o.window = xs.length ? [xs[0][0], Math.max(...xs.map(x => x[1]))] : null
-  }
-  return { by, last }
-}
-
 /* ================= 本体 ================= */
 export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, finReady }) {
   const I = []
@@ -85,29 +46,12 @@ export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, fi
   const living = monthlyLiving(S, sim) // 万円/月
   const sl = avgSleep(s, health)
 
-  // ---- 実質の時間（記録の補正）：ログの整合から、睡眠・家族・アプリ制作を推定し直す ----
-  const T = { ...pw }
-  let familyNight = 0, sleepGap = null, devH = null, devSrc = '', smokeDev = null
-  if (hasTime) {
-    // 家族の時間のうち夜（21〜6時）の分。寝かしつけの延長で眠っている可能性がある
-    const end = Date.now(), from = addDays(new Date(), -28).getTime()
-    let fam = 0
-    for (const x of s.spans) { if (x.e < from || x.s > end) continue; if (dimOf(s.actions[x.aid], map) !== 'family') continue; const a = Math.max(x.s, from), b = Math.min(x.e, end); fam += (b - a) / 6e4; familyNight += nightMin(a, b) }
-    familyNight = familyNight / 60 / covered * 7 // h/週
-    const hs = healthAvg(health, 'sleep_hours', 28)
-    if (hs && hs.n >= 7) sleepGap = hs.v * 7 - (pw.sleep || 0) // ヘルスケアの睡眠 − LifeLog の睡眠（h/週）
-  }
-  // アプリ制作：LifeLog に項目があればそれ、なければブラウザの履歴から推定
-  const devAct = s ? Object.values(s.actions).filter(a => DEV_ACTION.test(a.name)) : []
-  const dd = devDays(web?.days)
-  if (devAct.length && hasTime) {
-    const ids = new Set(devAct.map(a => a.id)); let m = 0
-    for (let i = 0; i < 28; i++) { const d = s.byDay[dayKey(addDays(new Date(), -i))]; if (d) for (const [id, v] of Object.entries(d)) if (ids.has(id)) m += v }
-    devH = m / 60 / covered * 7; devSrc = `LifeLog「${devAct.map(a => a.name).join('・')}」`
-  } else if (dd) {
-    const endD = keyToDate(dd.last), days = Array.from({ length: 28 }, (_, i) => dayKey(addDays(endD, -i)))
-    devH = sum(days.map(k => dd.by[k]?.min || 0)) / 60 / 4; devSrc = `ブラウザの履歴から推定（${dd.last.slice(5).replace('-', '/')}までの4週）`
-  }
+  // ---- 記録の補正（refine.js）：sum はすでに補正後。ここでは補正の中身と、補正後のアプリ制作の時間を見る ----
+  const RF = s?.refine || null
+  const rawPw = s?.raw ? dimHoursPerWeek(s.raw, map, 28).perWeek : null
+  const devH = hasTime ? (pw.dev || 0) : null
+  const devAct = s ? Object.values(s.actions).filter(a => !a.virtual && DEV_ACTION.test(a.name)) : []
+  const devSrc = devAct.length ? `LifeLog「${devAct.map(a => a.name).join('・')}」${RF ? '＋記録の補正' : ''}` : RF ? `記録の補正（たばこ・準備のうち、ブラウザの履歴で制作していた時間帯${RF.devLast ? `・${RF.devLast.slice(5).replace('-', '/')}まで` : ''}）` : ''
 
   /* ---- 1. 労働時間 × 年収（実質の時給） ---- */
   if (hasTime && pw.work && gross) {
@@ -140,65 +84,26 @@ export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, fi
       question: `${hs.length}個のうち、本当に効いている3つはどれですか？ 3割未満の習慣は「やめる」「回数を減らす」「別の習慣とまとめる」のどれにしますか？`, go: ['log'] })
   }
 
-  /* ---- 3. アプリ制作は成長・生きがいになっているか ---- */
+  /* ---- 3. 記録の補正（自動）：LifeLog の粒度の荒さを、ほかのデータとの整合から分け直した結果 ---- */
+  if (hasTime && RF && rawPw) {
+    const wk = m => m / 60 / covered * 7 // 4週の分 → h/週
+    const mv = Object.entries(RF.moves || {}).filter(([, m]) => wk(m) >= 0.1)
+    const ba = (label, k) => [label, `${h1(rawPw[k] || 0)} → ${h1(pw[k] || 0)}/週`]
+    add({ key: 'refine', area: '記録の補正', title: 'LifeLog の記録を補正して集計しています（自動）', sev: 'info',
+      metrics: [...mv.map(([k, m]) => [k, `${h1(wk(m))}/週`]), ba('たばこ', 'smoke'), ba('準備・家事', 'chores'), ba('家族', 'family'), ba('睡眠', 'sleep'), ba('アプリ制作', 'dev')],
+      comment: `たばこは1回${RF.cfg.smokeMax}分まで、準備・家事は${RF.cfg.choresMax}分までをそのまま数え、超えた分のうちアプリ制作をしていた時間帯（ブラウザの履歴）と重なるところはアプリ制作に、重ならないたばこの延長は「内容不明」にしています。家族の記録の${RF.cfg.bedtime}時〜${RF.cfg.wake}時は寝かしつけのまま眠っている時間として睡眠に、夜の記録のないすき間も睡眠にしています。ツイン・ライフDD・時間と習慣・第2領域・この複合評価は、どれも補正後の時間です。${RF.devLast ? `ブラウザの履歴は${RF.devLast.slice(5).replace('-', '/')}までなので、それより後のたばこの延長は「内容不明」になります（履歴を取り込み直すと分け直します）。` : ''}`,
+      go: ['log', 'time'] })
+  }
+  /* ---- 4. アプリ制作：成長（自己投資）として数える ---- */
   if (devH != null && devH > 0.2) {
-    const wl = (S.ld_wheel || []).slice(-1)[0]?.scores || {}
     const lh = learn?.h
-    add({ key: 'dev', area: '時間 × 成長', title: 'アプリ制作の時間は、成長・生きがいとして数えられているか',
-      sev: devAct.length ? 'good' : 'mid',
-      metrics: [['アプリ制作', `${h1(devH)}/週`], ['出どころ', devSrc], ['学び（自己投資）として数えている時間', lh != null ? `${h1(lh)}/週` : '—'], ['生きがいの自己評価', wl.purpose ? `${wl.purpose}/10` : '—']],
-      comment: devAct.length ? `アプリ制作は LifeLog で記録できています。成長（学び）と心・生きがいのどちらとして扱うかを「学び → テーマと連携」で決めると、ツインのスコアにも反映されます。`
-        : `アプリ制作に週${round(devH, 1)}時間ほど使っていそうですが、LifeLog には制作の項目がないため、ツインの「成長」「時間の使い方」にも、ライフDD の自己投資にも入っていません。AI と開発のスキルを磨く時間として、いまのキャリア（市場 × IT）にもつながる可能性があります。`,
-      question: 'アプリ制作は、あなたにとって「学び（刃を研ぐ）」「遊び・生きがい」「仕事の延長」のどれに近いですか？ 終わったあと、疲れていますか、満たされていますか？', go: ['log'] })
-  }
-
-  /* ---- 4. ログの整合：たばこ・準備の時間に、制作が混ざっていないか ---- */
-  if (hasTime && (pw.smoke || 0) > 3) {
-    const durs = s.spans.filter(x => x.s > addDays(new Date(), -28).getTime() && dimOf(s.actions[x.aid], map) === 'smoke').map(x => (x.e - x.s) / 6e4).sort((a, b) => a - b)
-    const n = durs.length
-    const per = n ? durs[Math.floor(n / 2)] : null // 1回の長さは真ん中の値（止め忘れの長い記録に引っぱられないように）
-    const long = durs.filter(m => m > 30), longH = sum(long) / 60
-    let dayDiff = null, overlap = null
-    if (dd) {
-      const endD = keyToDate(dd.last), D = dimByDay(s, map, endD, 42)
-      const on = [], off = []; let ov = 0, sm = 0
-      for (const [k, o] of Object.entries(D)) { const x = (o.smoke || 0) + (o.chores || 0); (dd.by[k]?.visits >= 5 ? on : off).push(x) }
-      if (on.length >= 3 && off.length >= 3) dayDiff = { on: avg(on), off: avg(off), n: on.length }
-      // 制作していた時間帯（ブラウザの最初〜最後）と、たばこの記録が重なっている割合
-      for (const x of s.spans) {
-        if (dimOf(s.actions[x.aid], map) !== 'smoke') continue
-        const w = dd.by[dayKey(new Date(x.s))]?.window; sm += (x.e - x.s) / 6e4
-        if (w) ov += Math.max(0, Math.min(x.e, w[1]) - Math.max(x.s, w[0])) / 6e4
-      }
-      if (sm > 60) overlap = ov / sm
-    }
-    smokeDev = dayDiff
-    const book = bookBy(/タバコ|たばこ|煙草/)
-    const hourly = gross && pw.work ? gross / (pw.work * 52) : null
-    const susp = (per != null && per > 12) || long.length >= 3 || (dayDiff && dayDiff.on - dayDiff.off > 30)
-    add({ key: 'smoke', area: 'ログの整合', title: 'たばこ・準備の時間に、ほかのこと（制作など）が混ざっていないか',
-      sev: susp ? 'mid' : 'low',
-      metrics: [['たばこ（記録）', `${h1(pw.smoke)}/週・${n}回（4週）`], ['1回の長さ（真ん中の値）', per != null ? `${Math.round(per)}分` : '—'], ['30分を超える記録', `${long.length}回・合計${h1(longH)}（4週）${long.length ? `・最長${h1(durs[n - 1] / 60)}` : ''}`], ['準備・家事', `${h1(pw.chores || 0)}/週`],
-        ...(dayDiff ? [['制作した日／しない日のたばこ＋準備', `${Math.round(dayDiff.on)}分／${Math.round(dayDiff.off)}分（1日）`]] : []),
-        ...(overlap != null ? [['制作の時間帯と重なるたばこ', pc(overlap)]] : []),
-        ...(book ? [['たばこ代（12か月）', man(book / YEN)]] : []),
-        ...(hourly ? [['時間の価値（時給換算・年）', man(pw.smoke * 52 * hourly / YEN)]] : [])],
-      comment: `${per != null && per > 12 ? `1回のたばこは真ん中の値で${Math.round(per)}分と、一般的な1本（5〜7分ほど）より長めです。たばこの記録をつけたまま、考えごと・スマホ・アプリ制作をしている時間が含まれていそうです。` : ''}${long.length >= 3 ? `30分を超えるたばこの記録が${long.length}回・合計${round(longH, 1)}時間あり、止め忘れや、別のことをしていた時間がまとめて入っている可能性が高いです。` : ''}${dayDiff && dayDiff.on - dayDiff.off > 30 ? `制作した日は、たばこ＋準備が1日あたり${Math.round(dayDiff.on - dayDiff.off)}分多く、制作の時間が「たばこ」「準備」として記録されている可能性があります。` : ''}${!susp ? 'たばこの記録は1回の長さから見て、おおむねたばこそのものの時間のようです。' : ''}記録が混ざると、自己投資や生きがいの時間が少なく、たばこが多く見えてしまいます。`,
-      question: 'たばこの時間のうち、本当にたばこを吸っている時間はどのくらいですか？ 吸いながら何をしていますか（考えごと・制作・スマホ）？', go: ['log'] })
-  }
-
-  /* ---- 5. ログの整合：家族（子ども）の時間と睡眠 ---- */
-  if (hasTime && (pw.family || 0) > 2) {
-    const kids = (S.ld_people || []).filter(p => p.relation === 'child')
-    const famAct = Object.values(s.actions).filter(a => dimOf(a, map) === 'family').map(a => a.name)
-    const realFam = Math.max(0, pw.family - familyNight)
-    const lifelogSleepDay = (pw.sleep || 0) / 7
-    add({ key: 'family-sleep', area: 'ログの整合', title: `「${famAct.slice(0, 2).join('・') || '家族'}」の時間と睡眠：寝かしつけのまま眠っていないか`,
-      sev: familyNight > 5 || (sleepGap != null && sleepGap > 7) ? 'mid' : 'info',
-      metrics: [['家族の時間（記録）', `${h1(pw.family)}/週`], ['そのうち夜（21〜6時）', `${h1(familyNight)}/週`], ['起きている家族時間の目安', `${h1(realFam)}/週`], ['LifeLog の睡眠', `${h1(pw.sleep || 0)}/週（1日${round(lifelogSleepDay, 1)}h）`],
-        ...(sleepGap != null && sleepGap > 0.5 ? [['ヘルスケアの睡眠より少ない', `${h1(sleepGap)}/週`]] : []), ...(kids.length ? [['子ども', kids.map(k => `${k.name}（${ageAt(k.birthday)}歳）`).join('・')]] : [])],
-      comment: `${familyNight > 2 ? `家族の時間のうち週${round(familyNight, 1)}時間が夜の時間帯です。寝かしつけの延長でそのまま眠っていると、その時間は「家族」ではなく実際は「睡眠」です。` : ''}${lifelogSleepDay < 5 ? `LifeLog の睡眠は1日${round(lifelogSleepDay, 1)}時間しかなく、睡眠の記録が抜けている夜がありそうです。` : ''}${sleepGap != null && sleepGap > 3 ? `ヘルスケアの睡眠より週${round(sleepGap, 1)}時間少なく記録されています。` : ''}起きて向き合っている家族時間は、週${round(realFam, 1)}時間ほどと見るのが実態に近そうです。`,
-      question: `起きて子どもと向き合っている時間は、1日に何分ありますか？ 寝かしつけ以外で「一緒に何かをした」と言える時間はどこにありますか？`, go: ['log'] })
+    const asLearn = RF?.cfg?.devAsLearn !== false
+    add({ key: 'dev', area: '時間 × 成長', title: `アプリ制作 週${round(devH, 1)}時間を${asLearn ? '自己投資（学び）として数えています' : '分けて数えています'}`,
+      sev: asLearn ? 'good' : 'info',
+      metrics: [['アプリ制作', `${h1(devH)}/週`], ['出どころ', devSrc], ['自己投資（学び）の合計', lh != null ? `${h1(lh)}/週` : '—']],
+      comment: asLearn ? 'AI と開発のスキルを磨く時間として、学び（自己投資）・ツインの「成長」「時間の使い方」・第2領域に入れています。いまのキャリア（市場 × IT）とも重なる投資です。学びに入れたくない場合は、時間と習慣の「記録の補正」で外せます。'
+        : 'アプリ制作は学び（自己投資）に入れず、分けて数えています。',
+      go: ['log', 'time'] })
   }
 
   /* ---- 6. 年収 × 投資・貯蓄 ---- */
@@ -264,17 +169,20 @@ export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, fi
 
   /* ---- 9. 時間の使い方ポートフォリオ（記録の補正込み） ---- */
   if (hasTime) {
-    const sleepReal = sl ? sl.h * 7 : (pw.sleep || 0) + familyNight
-    const fam = Math.max(0, (pw.family || 0) - familyNight)
+    // 睡眠はヘルスケアがあればそれ（なければ補正後の LifeLog）。学びはアプリ制作を含めて数えているので、行では制作を分けて出す
+    const sleepReal = sl ? sl.h * 7 : (pw.sleep || 0)
+    const fam = pw.family || 0
+    const asLearn = RF?.cfg?.devAsLearn !== false
+    const learnOnly = Math.max(0, (learn?.h ?? pw.growth ?? 0) - (asLearn ? devH || 0 : 0))
     const rows = [
-      ['仕事', pw.work || 0], ['通勤・移動', pw.move || 0], ['睡眠（実質）', sleepReal], ['家族（起きている時間）', fam], ['自己投資（学び）', learn?.h ?? pw.growth ?? 0],
-      ['運動', exercise?.h ?? pw.health ?? 0], ['アプリ制作', devH || 0], ['たばこ', pw.smoke || 0], ['生活・家事', (pw.life || 0) + (pw.chores || 0)], ['余暇', pw.leisure || 0],
+      ['仕事', pw.work || 0], ['通勤・移動', pw.move || 0], ['睡眠', sleepReal], ['家族', fam], ['学び（制作以外）', learnOnly],
+      ['運動', exercise?.h ?? pw.health ?? 0], ['アプリ制作', devH || 0], ['たばこ', pw.smoke || 0], ['生活・家事', (pw.life || 0) + (pw.chores || 0)], ['余暇', pw.leisure || 0], ['内容不明（記録の延長）', pw.other || 0],
     ]
     const known = sum(rows.map(r => r[1])), rest = Math.max(0, 168 - known)
-    const q2 = (learn?.h || 0) + (exercise?.h || 0) + fam + (devH || 0)
+    const q2 = learnOnly + (devH || 0) + (exercise?.h || 0) + fam
     add({ key: 'time-portfolio', area: '時間', title: '時間の使い方ポートフォリオ（1週間168時間）',
       sev: (pw.work || 0) + (pw.move || 0) > 60 && sleepReal < 45 ? 'mid' : 'info', portfolio: [...rows, ['記録なし・その他', rest]],
-      metrics: [['仕事＋移動', `${h1((pw.work || 0) + (pw.move || 0))}（${pc(((pw.work || 0) + (pw.move || 0)) / 168)}）`], ['睡眠（実質）', `${h1(sleepReal)}（1日${round(sleepReal / 7, 1)}h）`], ['未来への投資（学び＋運動＋家族＋制作）', `${h1(q2)}/週`], ['記録なし', h1(rest)]],
+      metrics: [['仕事＋移動', `${h1((pw.work || 0) + (pw.move || 0))}（${pc(((pw.work || 0) + (pw.move || 0)) / 168)}）`], ['睡眠', `${h1(sleepReal)}（1日${round(sleepReal / 7, 1)}h${sl ? `・${sl.src}` : '・補正後'}）`], ['未来への投資（学び＋運動＋家族＋制作）', `${h1(q2)}/週`], ['記録なし', h1(rest)]],
       comment: `1週間のうち仕事と移動で${pc(((pw.work || 0) + (pw.move || 0)) / 168)}。睡眠・家族の時間は記録の補正後の値です。${(exercise?.h || 0) < 1.5 ? '運動の時間が少なく、学び・制作に比べて「体」への投資が薄めです。' : ''}`,
       question: '来週の168時間を「理想の配分」で描くとしたら、いまからどこを何時間動かしますか？', go: ['log'] })
   }
@@ -346,7 +254,8 @@ export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, fi
     const studyMoney = bookBy(/本・雑誌|書籍|Kindle|自己投資|講座|セミナー|Udemy|資格|スクール/)
     const healthMoney = bookBy(/ジム|フィットネス|スポーツ|ヨガ|ランニング|サプリ|整体|マッサージ/) + (book ? sum(book.rows.filter(r => r.grp === '医療・健康').map(r => r.total)) : 0)
     const st = healthAvg(health, 'steps', 28)
-    const lh = learn?.h || 0, eh = exercise?.h || 0
+    const eh = exercise?.h || 0
+    const devIn = RF?.cfg?.devAsLearn !== false ? devH || 0 : 0, lh = Math.max(0, (learn?.h || 0) - devIn) // 学び（制作以外）
     add({ key: 'self-invest', area: '自己投資', title: '自己投資のバランス：頭（スキル）と体（健康）',
       sev: lh >= 5 && eh < 1.5 ? 'mid' : lh >= 5 && eh >= 2 ? 'good' : 'low',
       metrics: [['学び', `${h1(lh)}/週`], ['アプリ制作', devH ? `${h1(devH)}/週` : '—'], ['運動', `${h1(eh)}/週`], ...(st ? [['歩数', `${Math.round(st.v).toLocaleString()}歩/日`]] : []), ...(sl ? [['睡眠', `${round(sl.h, 1)}h/日`]] : []),
@@ -357,7 +266,7 @@ export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, fi
 
   /* ---- 14. 7つの習慣で見ると ---- */
   if (hasTime || S.profile.mission) {
-    const fam = Math.max(0, (pw.family || 0) - familyNight)
+    const fam = pw.family || 0
     const contacts = (S.ld_contact_touches || []).filter(t => (t.date || t.at || '').slice(0, 10) >= dayKey(addDays(new Date(), -30))).length
     const diary = s ? s.habitItems.filter(h => /日記|レトロ|振り返り|瞑想|内省/.test(h.name)) : []
     const ws = weekList(4)
@@ -377,7 +286,7 @@ export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, fi
       question: `「${weak[0]}」の刃を研ぐために、今週ひとつだけ予定に入れるとしたら何をしますか？`, go: ['values'] })
   }
 
-  return { items: I, ...summarize(I), adjusted: { familyNight, sleepGap, devH, devSrc, smokeDev } }
+  return { items: I, ...summarize(I) }
 }
 
 // いまの勤め先・役割（終わりの日がなく、いちばん新しい役割）

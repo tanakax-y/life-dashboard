@@ -8,6 +8,7 @@ export const DIMS = {
   sleep: { label: '睡眠', color: 'var(--s7)' },
   work: { label: '仕事', color: 'var(--s1)' },
   growth: { label: '自己投資', color: 'var(--s3)' },
+  dev: { label: 'アプリ制作', color: 'var(--s4)' },
   family: { label: '家族', color: 'var(--s5)' },
   health: { label: '運動・健康', color: 'var(--s6)' },
   chores: { label: '家事・準備', color: 'var(--s4)' },
@@ -21,6 +22,7 @@ const GUESS = [
   ['smoke', /タバコ|たばこ|煙草|喫煙|🚬/i],
   ['sleep',/睡眠|寝|仮眠|sleep|😴|🛌/i],
   ['family', /家族|子ども|子供|育児|娘|息子|妻|夫|family|👶|👪|👨‍👩|❤/i],
+  ['dev', /アプリ制作|アプリ開発|個人開発|コーディング|プログラミング|💻/i],
   ['growth', /勉強|学習|読書|レトロ|振り返り|英語|資格|study|自己投資|日記|📚|📖|🌀/i],
   ['health', /運動|筋トレ|ウォーキング|ジム|ラン|散歩|ヨガ|健康|🏃|💪|🚶/i],
   ['work', /仕事|業務|会議|残業|work|💼/i],
@@ -30,7 +32,8 @@ const GUESS = [
   ['life', /食事|シャワー|風呂|トイレ|身支度|着替え|🍴|🛁|🚽/i],
 ]
 export function guessDim(a) { const s = `${a.name} ${a.icon || ''}`; for (const [k, re] of GUESS) if (re.test(s)) return k; return 'other' }
-export const dimOf = (a, map = {}) => map[a.id] || guessDim(a)
+// a.dim は補正（refine.js）でできた仮のアクションの分類
+export const dimOf = (a, map = {}) => map[a.id] || a.dim || guessDim(a)
 
 /* ================= LifeLog の集計 ================= */
 // ログを日ごとに分割して分数を数える（日をまたぐ記録は0時で分ける）
@@ -128,7 +131,7 @@ const unionMin = xs => {
 }
 export function isLearnAction(a, actionMap = {}, learnMap = {}, subjects = []) {
   if (!a || learnMap[mapKey('a', a.id)] === 'none') return false
-  return dimOf(a, actionMap) === 'growth' || !!subjectOf('a', a, subjects, learnMap)
+  return dimOf(a, actionMap) === 'growth' || !!a.learn || !!subjectOf('a', a, subjects, learnMap)
 }
 // Studyplus の教材のうち運動の記録（Goals などのフィットネスアプリ）。健康への投資として学びにも入り、運動・健康にも入る
 export const EXERCISE_MAT = /ジョギング|ランニング|ウォーキング|フィットネス|筋トレ|ヨガ|ストレッチ|ワークアウト|workout|fitness|jogging|running|walking/i
