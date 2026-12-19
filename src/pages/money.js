@@ -23,6 +23,8 @@ import { IncomeTax } from './money-income.js'
 import { Payout } from './money-payout.js'
 import { Benefits } from './money-benefits.js'
 import { Subs } from './money-subs.js'
+import { RecordModal, AccountModal, detailLines, unitText } from './money-record.js'
+import { man1 } from '../fin.js'
 
 const KIND_COLOR = { cash: 'var(--s1)', fx: 'var(--s2)', invest: 'var(--s3)', pension: 'var(--s7)', realestate: 'var(--s4)', insurance: 'var(--s5)', other: 'var(--s6)', loan: 'var(--s8)', debt: 'var(--s2)' }
 const KLABEL = { ...KIND_LABEL, cash: '現預金（円）', fx: '外貨預金' }
@@ -74,6 +76,7 @@ export function Money({ sub }) {
 function BalanceSheet({ s, sim }) {
   const [rec, setRec] = useState(false)
   const [acc, setAcc] = useState(null)
+  const [open, setOpen] = useState({})
   const accounts = s.ld_accounts.filter(a => !a.archived)
   const lb = latestBalances(s.ld_accounts, s.ld_balances)
   const fa = sim.fa
@@ -131,12 +134,13 @@ function BalanceSheet({ s, sim }) {
   function BsTableFn() { return html`<${Card} id="bs-table" title="科目" sub=${at ? `${snapLabel(at)}時点の残高（その日までの最新の記録）` : '最新の残高'} pad=${false} right=${html`<select class="small" value=${at} onChange=${e => setAt(e.target.value)} title="いつの断面を見るか"><option value="">いま（最新）</option>${snaps.map(d => html`<option value=${d} selected=${at === d}>${snapLabel(d)}</option>`)}</select><button class="btn small ghost" onClick=${() => setAcc({ kind: 'cash' })}><${Icon} name="plus" size="14" /> 科目</button><button class="btn small" onClick=${() => setRec(true)}>残高を記録</button>`}>
       <div class="tbl-wrap"><table class="tbl">
         <thead><tr><th>科目</th><th>種類</th><th class="num">${at ? '残高' : '最新残高'}</th><th class="num" title=${prevKey ? `${snapLabel(prevKey)}との差` : ''}>前の月との差</th><th>記録日</th><th>推移</th></tr></thead>
-        <tbody>${accounts.map(a => { const hist = s.ld_balances.filter(b => b.account_id === a.id && (!at || b.as_of <= at)).map(b => Number(b.amount)); const neg = a.kind === 'loan' || a.kind === 'debt'; const v = lbAt[a.id], pv = lbPrev[a.id]; const dv = v && pv ? Number(v.amount) - Number(pv.amount) : null; return html`<tr class="click" onClick=${() => setAcc(a)}>
-          <td><i class="sw" style=${{ background: KIND_COLOR[a.kind] }}></i>${a.name}</td><td class="muted">${KIND_LABEL[a.kind]}</td>
+        <tbody>${accounts.map(a => { const hist = s.ld_balances.filter(b => b.account_id === a.id && (!at || b.as_of <= at)).map(b => Number(b.amount)); const neg = a.kind === 'loan' || a.kind === 'debt'; const v = lbAt[a.id], pv = lbPrev[a.id]; const dl = (a.meta?.lines?.length || v?.detail?.lines) ? detailLines(a, v) : null; const lines = dl && dl.length && v?.detail?.lines ? dl : null; const dv = v && pv ? Number(v.amount) - Number(pv.amount) : null; return html`<tr class="click" onClick=${() => setAcc(a)}>
+          <td>${lines ? html`<button class="link small tgl" onClick=${e => { e.stopPropagation(); setOpen({ ...open, [a.id]: !open[a.id] }) }} aria-label="内訳">${open[a.id] ? '▾' : '▸'}</button>` : ''}<i class="sw" style=${{ background: KIND_COLOR[a.kind] }}></i>${a.name}${!lines && v?.detail ? html` <small class="muted">${unitText(detailLines(a, v)[0], detailLines(a, v)[0])}</small>` : ''}</td><td class="muted">${KIND_LABEL[a.kind]}</td>
           <td class=${cls('num', neg && 'neg')}>${v ? (neg ? '−' : '') + man(v.amount) : '—'}</td>
           <td class=${cls('num small', dv != null && dv !== 0 && ((dv > 0) !== neg ? 'pos' : 'neg'))}>${dv == null || Math.abs(dv) < 0.005 ? '' : (neg ? (dv > 0 ? '−' : '＋') + man(Math.abs(dv)) : man(dv, { sign: true }))}</td>
           <td class=${cls('muted', v && at && v.as_of.slice(0, 7) !== at.slice(0, 7) && 'warn')} title=${v && at && v.as_of.slice(0, 7) !== at.slice(0, 7) ? 'この月の記録がないので、それより前の最新の記録' : ''}>${v ? fmtDate(v.as_of) : ''}</td>
-          <td><${Spark} values=${hist.slice(-12)} color=${KIND_COLOR[a.kind]} width=${90} height=${24} /></td></tr>` })}</tbody>
+          <td><${Spark} values=${hist.slice(-12)} color=${KIND_COLOR[a.kind]} width=${90} height=${24} /></td></tr>
+          ${lines && open[a.id] && lines.map(l => html`<tr class="sub-line"><td><span class="ind">${l.name}</span> <small class="muted">${unitText(l, l)}</small></td><td class="muted small">${l.ccy !== 'JPY' ? `${l.ccy}建て` : ''}</td><td class="num small">${l.yen != null ? man1(l.yen) : '—'}</td><td></td><td class="muted small">${v.detail.fx?.[l.ccy] ? `1${l.ccy}＝${v.detail.fx[l.ccy]}円` : ''}</td><td></td></tr>`)}` })}</tbody>
       </table></div>
     <//>` }
 }
@@ -193,25 +197,6 @@ function NetWorthChart({ s, onRecord, onPick }) {
       ${check(showTotal, setShowTotal, 'var(--s7)', '合計（資産）', 'ln')}
     </div>
     <${BalanceBars} keys=${on} rows=${view} lines=${lines} height=${320} yFmt=${manAxis} onPick=${onPick} />
-  <//>`
-}
-
-function AccountModal({ value, onClose }) {
-  return html`<${FormModal} title=${value.id ? '科目を編集' : '科目を追加'} value=${value} onClose=${onClose}
-    fields=${[{ key: 'name', label: '名前', placeholder: '例：〇〇銀行 普通預金' }, { key: 'kind', label: '種類', type: 'select', options: Object.entries(KIND_LABEL) }, { key: 'archived', label: '', type: 'check', text: '使わなくなった（非表示）' }]}
-    onSave=${row => (value.id ? api.update('ld_accounts', value.id, row) : api.add('ld_accounts', row))}
-    onDelete=${value.id ? () => api.remove('ld_accounts', value.id) : null} />`
-}
-function RecordModal({ s, onClose }) {
-  const accounts = s.ld_accounts.filter(a => !a.archived)
-  const lb = latestBalances(s.ld_accounts, s.ld_balances)
-  const [day, setDay] = useState(todayKey())
-  const [v, setV] = useState(() => Object.fromEntries(accounts.map(a => [a.id, lb[a.id]?.amount ?? ''])))
-  const save = () => { const rows = accounts.filter(a => v[a.id] !== '' && v[a.id] != null).map(a => ({ account_id: a.id, as_of: day, amount: Number(v[a.id]) })); if (rows.length) api.upsertBalances(rows); onClose() }
-  return html`<${Modal} title="残高を記録（万円）" onClose=${onClose} footer=${html`<span style="flex:1"></span><button class="btn ghost" onClick=${onClose}>キャンセル</button><button class="btn" onClick=${save}>記録する</button>`}>
-    <div class="field"><label>記録日</label><input type="date" value=${day} onInput=${e => setDay(e.target.value)} /></div>
-    <p class="hint">前回の値を入れてあります。変わったところだけ直せばOK。ローンは残高をプラスの数字で。</p>
-    <div class="rec-grid">${accounts.map(a => html`<label><span><i class="sw" style=${{ background: KIND_COLOR[a.kind] }}></i>${a.name}</span><div class="inp-u"><input type="number" inputmode="decimal" value=${v[a.id]} onInput=${e => setV({ ...v, [a.id]: e.target.value })} /><span>万円</span></div></label>`)}</div>
   <//>`
 }
 
