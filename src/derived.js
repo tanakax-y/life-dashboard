@@ -4,7 +4,7 @@ import { defaultPlan, financialAssets, buildFlows, runMonteCarlo, summarize, wha
 import { loansForSim } from './loan.js'
 import { payoutMode } from './flows-plus.js'
 import { linkPolicies } from './policies.js'
-import { summarizeLifelog, learnTime, exerciseTime, learnPerWeek } from './analysis.js'
+import { summarizeLifelog, learnTime, exerciseTime, learnPerWeek, q2Time, Q2_DIMS_DEFAULT } from './analysis.js'
 import { useStudyplusWindow } from './studyplus.js'
 import { S } from './store.js'
 
@@ -99,4 +99,15 @@ export function useExerciseTime(s) {
     if (w.recs == null || (!sum && !s.lifelog?.error)) return null
     return exerciseTime({ sum, spRecs: w.recs, actionMap: actionMap || {}, learnMap: learnMap || {} })
   }, [sum, w.recs, actionMap, learnMap, s.lifelog])
+}
+// 第2領域の時間：学び＋運動＋えらんだ LifeLog の分類（設定 q2.dims、既定は家族）。重なりは1回。Studyplus を読み込み中は null
+export function useQ2Time(s) {
+  const sum = useLogSummary(s)
+  const w = useStudyplusWindow()
+  const subjects = s.ld_learn_subjects
+  const actionMap = s.profile.settings?.actionMap, learnMap = s.profile.settings?.learnMap, dims = s.profile.settings?.q2?.dims
+  return useMemo(() => {
+    if (w.recs == null || (!sum && !s.lifelog?.error)) return null
+    return q2Time({ sum, spRecs: w.recs, actionMap: actionMap || {}, learnMap: learnMap || {}, subjects: subjects.filter(x => !x.archived), dims: dims || Q2_DIMS_DEFAULT })
+  }, [sum, w.recs, subjects, actionMap, learnMap, dims, s.lifelog])
 }
