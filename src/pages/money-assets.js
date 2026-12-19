@@ -11,7 +11,7 @@ const tsYm = v => { const d = new Date(v); return `${d.getFullYear()}-${String(d
 const n = v => (v == null || v === '' ? 0 : Number(v))
 
 // 月ごとの行：計画（ld_asset_months）と実績（ld_balances）を合わせる
-const SHORT = { invest: '運用', dc: 'DC', espp: '持株会' }
+const SHORT = { invest: '証券', dc: 'DC', espp: '持株会' }
 export function useAssetRows(s, line) {
   return useMemo(() => {
     const set = finSettings(), map = set.bucket_map || {}
@@ -77,7 +77,12 @@ export function Assets({ s }) {
   const [mapOpen, setMapOpen] = useState(false)
   const [planOpen, setPlanOpen] = useState(false)
   const [future, setFuture] = useState(false)
-  const { rows, buckets } = useAssetRows(s, line)
+  // NISA・特定は証券（運用）の線の中の内訳。計画・拠出は線全体でしか記録がないので、残高だけを見せる
+  const sub = line === 'nisa' || line === 'general'
+  const base = useAssetRows(s, sub ? 'invest' : line in LINES || line === 'all' ? line : 'all')
+  const buckets = sub ? [line] : base.buckets
+  const rows = sub ? base.rows.map(r => ({ ...r, value: r.by[line], plan: null, diff: null, contrib: null, planContrib: null, cumAct: null, cumPlan: null, gain: null, gainPlan: null, dist: null, distNet: null, planDist: null })) : base.rows
+  const lineKey = sub ? 'invest' : line
   const cur = thisYm()
   const mapped = s.ld_accounts.filter(a => !a.archived && bucketOf(a, finSettings().bucket_map || {}))
   if (!rows.length) return html`<${Empty} icon="📈" title="資産の計画と実績" text="NISA・一般・現金・確定拠出年金・持株会の月末残高（バランスシートの記録）と、計画・毎月の積立・分配金を並べて見ます。Excel の取り込みか「計画を作る」から始められます。"
@@ -98,18 +103,20 @@ export function Assets({ s }) {
   const bday = s.profile.birthday
   const showCols = { espp: line === 'all' || line === 'espp' }
   return html`
-    <div class="toolbar"><${Tabs} small tabs=${[['all', '全体'], ['invest', '運用'], ['dc', 'DC'], ['espp', '持株会']]} value=${line} onChange=${setLine} />
+    <h3 class="sec-h">計画と実績</h3>
+    <p class="muted small" style="margin:-4px 0 8px">上は「これまでの成績」、ここは「計画（運用.xlsx・計画を作る）に対して今どこにいるか」。実績の残高はどちらもバランスシートの記録です。</p>
+    <div class="toolbar"><${Tabs} small tabs=${[['all', '全体'], ['invest', '証券（NISA＋特定）'], ['nisa', 'NISA'], ['general', '特定'], ['dc', 'DC'], ['espp', '持株会']]} value=${line} onChange=${setLine} />
       <${Tabs} small tabs=${[['1y', '1年'], ['3y', '3年'], ['5y', '5年'], ['all', 'すべて']]} value=${range} onChange=${setRange} /><span style="flex:1"></span>
       <button class="btn small ghost" onClick=${() => setMapOpen(true)}>科目の対応</button><button class="btn small ghost" onClick=${() => setPlanOpen(true)}>計画を作る</button></div>
     <div class="stats">
-      <${Stat} label=${`資産（${lastAct ? ymLabel(lastAct.ym) + '末' : '—'}）`} value=${man1(lastAct?.value)} sub=${line === 'all' ? '運用＋DC＋持株会' : LINES[line].label} />
+      <${Stat} label=${`資産（${lastAct ? ymLabel(lastAct.ym) + '末' : '—'}）`} value=${man1(lastAct?.value)} sub=${line === 'all' ? '証券＋DC＋持株会' : sub ? `${BUCKETS[line]}だけ（計画・拠出は証券全体で記録）` : LINES[line].label} />
       <${Stat} label="計画との差" value=${lastAct?.diff != null ? man1(lastAct.diff, { sign: true }) : '—'} good=${lastAct?.diff != null ? lastAct.diff >= 0 : null} delta=${lastAct?.diff != null ? (lastAct.diff >= 0 ? '計画以上' : '計画未満') : null} sub=${lastAct?.plan != null ? `計画 ${man1(lastAct.plan)}${lastAct.planScope ? `（${lastAct.planScope}だけで比較）` : ''}` : '計画が未登録'} />
       <${Stat} label="累計の拠出" value=${man1(lastAct?.cumAct)} sub="毎月＋賞与＋奨励金" />
       <${Stat} label="含み益" value=${man1(lastAct?.gain, { sign: true })} sub=${lastAct?.gainNote || '残高 − 累計拠出'} />
       <${Stat} label=${`${cur.slice(0, 4)}年の分配金・配当`} value=${man1(ytdDist)} sub="税引後（なければ税引前）" />
     </div>
     <${Card} title="計画の条件" sub="線ごとの計画の作り方。「計画を作る」で変えて書き込むと、ここも変わります" right=${html`<button class="btn small ghost" onClick=${() => setPlanOpen(true)}>計画を作る・変える</button>`}>
-      <ul class="plan-conds">${(line === 'all' ? Object.keys(LINES) : [line]).map(l => { const q = finSettings().asset_plan?.[l]; const has = s.ld_asset_months.some(r => r.bucket === l && r.plan_value != null); return html`<li><b>${LINES[l].label}</b><span>${q ? planSummary(q) : has ? 'Excel などから取り込んだ計画（作り方の条件は記録されていません）' : '計画なし'}</span></li>` })}</ul>
+      <ul class="plan-conds">${(line === 'all' ? Object.keys(LINES) : [lineKey]).map(l => { const q = finSettings().asset_plan?.[l]; const has = s.ld_asset_months.some(r => r.bucket === l && r.plan_value != null); return html`<li><b>${LINES[l].label}</b><span>${q ? planSummary(q) : has ? 'Excel などから取り込んだ計画（作り方の条件は記録されていません）' : '計画なし'}</span></li>` })}</ul>
     <//>
     <div class="grid g-2-1">
       <${Card} title="資産の推移（実績の内訳と計画）" sub=${`積み上げ＝月末の残高（${buckets.map(b => BUCKETS[b]).join('・')}）、点線＝計画`}>
@@ -204,8 +211,7 @@ function MonthModal({ s, row, onClose }) {
   }
   const show = (l, k) => !(l !== 'espp' && (k === 'shares' || k === 'incentive')) && !(l === 'dc' && /dist/.test(k))
   return html`<${Modal} wide title=${`${ymLabel(row.ym)}の計画と実績（万円）`} onClose=${onClose} footer=${html`<span style="flex:1"></span><button class="btn ghost" onClick=${onClose}>キャンセル</button><button class="btn" onClick=${save}>保存</button>`}>
-    <h4 class="sub-h">月末の残高（バランスシートに記録）</h4>
-    ${!accs.length ? html`<p class="muted small">対応づいた科目がありません（「科目の対応」から）</p>` : html`<div class="rec-grid">${accs.map(a => html`<label><span><i class="sw" style=${{ background: BUCKET_COLOR[bucketOf(a, map)] }}></i>${a.name}<small class="muted">　${BUCKETS[bucketOf(a, map)]}</small></span><div class="inp-u"><input type="number" step="any" value=${bal[a.id]} onInput=${e => setBal({ ...bal, [a.id]: e.target.value })} /><span>万円</span></div></label>`)}</div>`}
+    <p class="hint">月末の残高（実績）はバランスシートの「残高を記録」で入れます（ここでは入れません）。この月の残高：${accs.map(a => `${a.name} ${lb[a.id] ? man1(lb[a.id].amount) : '—'}`).join('・')}</p>
     ${lines.map(l => html`<h4 class="sub-h">${LINES[l].label}</h4><div class="form f3">${F.filter(k => show(l, k)).map(k => html`<div class="field"><label>${LBL[k]}</label><input type="number" step="any" value=${v[l][k]} onInput=${e => setV({ ...v, [l]: { ...v[l], [k]: e.target.value } })} /></div>`)}</div>`)}
   <//>`
 }
