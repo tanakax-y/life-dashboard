@@ -1518,6 +1518,26 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
   .sh-tbl .sh-p { width: 90px; }
 }
 
+/* 複合評価（かけ合わせ） */
+.card.cross { display: flex; flex-direction: column; gap: 6px; padding: 14px 18px 12px; }
+.cross-t { font-size: 15px; margin: 0; }
+.cross-head { font-size: 14.5px; font-weight: 600; line-height: 1.6; }
+.cross-c { font-size: 13px; line-height: 1.7; white-space: pre-line; margin: 2px 0; }
+.cross-q { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; padding: 8px 10px; border-radius: 8px; background: color-mix(in oklab, var(--s1) 9%, var(--surface)); font-size: 13px; }
+.cross-q span { font-size: 11px; font-weight: 700; color: var(--s1); white-space: nowrap; padding-top: 1px; }
+.cross-q p { margin: 0; line-height: 1.6; }
+.cross-a { width: 100%; font: inherit; font-size: 13px; }
+.sev-info .sev { color: var(--s1); }
+.timebar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--surface2); margin: 4px 0; }
+.timebar b { display: block; height: 100%; }
+.timebar-l { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--text2); margin: 0; padding: 0; }
+.timebar-l i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+.saw { display: grid; gap: 4px; margin: 4px 0; }
+.saw > div { display: grid; grid-template-columns: 150px minmax(0, 1fr) 30px; gap: 8px; align-items: center; font-size: 12.5px; }
+.saw i { display: block; height: 8px; border-radius: 4px; background: var(--surface2); overflow: hidden; }
+.saw i b { display: block; height: 100%; }
+.twin-cross { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.twin-cross li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; }
 /* 毎日の記録：Studyplus の教材・手入力（学び）、手入力の一覧 */
 .dm td.dm-mat, .dm th.dm-mat { max-width: 14em; min-width: 8em; white-space: nowrap; }
 .dm td.dm-man { cursor: pointer; text-align: left; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1580,3 +1600,4 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 .ls-tldr { color: var(--text2); font-size: 12.5px; line-height: 1.5; }
 .ls-topics { display: flex; flex-wrap: wrap; gap: 6px; }
 .ls-topics .pill b { margin-left: 6px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.q2-dims { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }

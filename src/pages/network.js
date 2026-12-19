@@ -5,12 +5,13 @@ import { useStore, api, toast } from '../store.js'
 import { Card, Tabs, PageHead, Modal, Stat, FormModal, useLocal, go, Empty, InlineText } from '../ui.js'
 import { Columns, CellGrid, Meter } from '../charts.js'
 import { Icon } from '../icons.js'
+import { FamilyTab } from './network-family.js'
 import {
   LAYERS, layerOf, DOMAINS, DOMAIN, domainOf, SPHERES, AGES, AREAS, ENERGY, INTENTS, ROLES, ROLE, TOUCH_KINDS, TOUCH, CADENCES,
   STATUS, STATUS_ORDER, BUCKETS, bucketOf, assessAll, findings, summary, toReach, draftCandidates, nextBirthday, agoText, cadText, normName,
 } from '../network.js'
 
-const TABS = [['map', 'まとめ'], ['list', '一覧'], ['distance', '疎遠度'], ['balance', '偏り'], ['log', 'やりとり'], ['reflect', '棚卸の問い']]
+const TABS = [['map', 'まとめ'], ['list', '一覧'], ['distance', '疎遠度'], ['balance', '偏り'], ['log', 'やりとり'], ['family', '家系図'], ['reflect', '棚卸の問い']]
 const pctText = x => (x == null ? '—' : `${Math.round(x * 100)}%`)
 
 export function Network({ sub }) {
@@ -33,6 +34,7 @@ export function Network({ sub }) {
     ${t === 'distance' && html`<${DistanceTab} ...${ctx} />`}
     ${t === 'balance' && html`<${BalanceTab} ...${ctx} />`}
     ${t === 'log' && html`<${LogTab} ...${ctx} />`}
+    ${t === 'family' && html`<${FamilyTab} s=${s} onEditContact=${c => setEdit(c)} />`}
     ${t === 'reflect' && html`<${ReflectTab} s=${s} />`}
     ${edit && html`<${ContactModal} value=${edit} s=${s} list=${list} onClose=${() => setEdit(null)} />`}
     ${touch && html`<${TouchModal} ids=${touch.ids} s=${s} list=${list} onClose=${() => setTouch(null)} />`}

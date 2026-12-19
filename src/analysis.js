@@ -171,6 +171,13 @@ export function learnTime({ sum: s, spRecs, actionMap = {}, learnMap = {}, subje
 export function exerciseTime({ sum: s, spRecs, actionMap = {}, learnMap = {} }) {
   return mergeTime(s, a => !!a && dimOf(a, actionMap) === 'health', spRecs, isExerciseMat, learnMap)
 }
+// 第2領域（緊急ではないが重要。『7つの習慣』第3の習慣）：学び（自己投資・Studyplus の全教材）＋運動 ＋ dims にえらんだ LifeLog の分類（既定は家族）。
+// 同じ時間帯に重なったところは1回だけ数える
+export const Q2_DIMS_DEFAULT = ['family']
+export function q2Time({ sum: s, spRecs, actionMap = {}, learnMap = {}, subjects = [], dims = Q2_DIMS_DEFAULT }) {
+  const ok = a => !!a && (isLearnAction(a, actionMap, learnMap, subjects) || ['growth', 'health', ...dims].includes(dimOf(a, actionMap)))
+  return mergeTime(s, ok, spRecs, () => true, learnMap)
+}
 // 直近 nDays 日（今日を含む）の1週間あたり時間（h）。Studyplus の記録がある期間は毎日を数え（記録のない日は 0）、LifeLog だけのときは記録のある日だけで平均する
 export function learnPerWeek(L, nDays = 28, end = new Date()) {
   if (!L) return null

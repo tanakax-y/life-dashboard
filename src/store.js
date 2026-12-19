@@ -149,6 +149,10 @@ HAS_UPDATED.add('ld_learn_logs')
 TABLES.push('ld_contacts', 'ld_contact_touches')
 Object.assign(ORDER, { ld_contacts: 'position', ld_contact_touches: 'date' })
 HAS_UPDATED.add('ld_contacts')
+// 家系図（人脈 → 家系図）。1行＝1人。gen＝世代（自分が0）、parent_ids・partner_id で行どうしをつなぐ
+TABLES.push('ld_family_tree')
+ORDER.ld_family_tree = 'position'
+HAS_UPDATED.add('ld_family_tree')
 
 // 保険・保障（リスク・DD）。リスク台帳とは risk_ids でつなぐ
 TABLES.push('ld_insurance_policies')

@@ -9,6 +9,7 @@ import { autoMilestones, EVENT_CATS } from '../sim.js'
 import { twinScores, ddFindings, SEV, dimHoursPerWeek, avgSleep, weekList, DIMS, dimOf, overallRating, learnPerWeek, learnWeekHours } from '../analysis.js'
 import { useSim, useLogSummary, tripEvents, useLearnTime, useExerciseTime } from '../derived.js'
 import { PeopleIssues } from './common.js'
+import { crossInsights } from '../insights.js'
 import { countdownItems, WORLD_CATS, untilParts, useMinuteTick } from './world.js'
 import { reviewStats, currentRocks } from './review.js'
 
@@ -27,6 +28,8 @@ export function Home() {
   const exercise = useMemo(() => (E ? learnPerWeek(E, 28) : null), [E])
   const twin = useMemo(() => twinScores({ S: s, sum, health, sim, learn, exercise }), [s, sum, health, sim, learn, exercise])
   const findings = useMemo(() => ddFindings({ S: s, sum, health, sim, learn }), [s, sum, health, sim, learn])
+  // かけ合わせの気づき（ホームでは家計簿・ブラウザの履歴は読まない。お金の画面などで読み込み済みなら使う）
+  const cross = useMemo(() => crossInsights({ S: s, sum, health, sim, learn, exercise, web: null, finReady: s.finReady }), [s, sum, health, sim, learn, exercise])
 
   return html`<div class="page">
     <${Hero} s=${s} age=${age} />
@@ -35,7 +38,7 @@ export function Home() {
     <div class="grid g-home">
       <${QuoteCard} s=${s} />
       <${PrincipleCard} s=${s} />
-      <${TwinCard} twin=${twin} findings=${findings} />
+      <${TwinCard} twin=${twin} findings=${findings} cross=${cross} />
       <${Countdown} s=${s} />
       <${WeekCard} s=${s} sum=${sum} health=${health} L=${L} learn=${learn} E=${E} exercise=${exercise} />
       <${MoneyCard} s=${s} sim=${sim} />
@@ -106,7 +109,7 @@ function PrincipleCard({ s }) {
   <//>`
 }
 
-function TwinCard({ twin, findings }) {
+function TwinCard({ twin, findings, cross }) {
   const has = twin.filter(t => t.score != null)
   const rating = overallRating(findings)
   const best = [...has].sort((a, b) => b.score - a.score)[0], worst = [...has].sort((a, b) => a.score - b.score)[0]
@@ -122,6 +125,8 @@ function TwinCard({ twin, findings }) {
           <small class="muted">${t.parts.join('・')}</small>
         </div>`)}
         ${best && worst && best !== worst && html`<p class="twin-say">いちばん伸びているのは「${best.label}」、手当てしたいのは「${worst.label}」です。</p>`}
+        ${cross?.top?.length > 0 && html`<div class="twin-cross-w"><div class="row-end"><b class="small">かけ合わせの気づき</b><span style="flex:1"></span><button class="link small" onClick=${() => go('risk', 'cross')}>複合評価を見る</button></div>
+          <ul class="twin-cross">${cross.top.map(x => html`<li class=${'sev-' + x.sev}><span class="sev">${x.sev === 'high' ? '▲' : '●'}</span><span><b>${x.title}</b><br /><small class="muted">${x.question}</small></span></li>`)}</ul></div>`}
       </div>
     </div>`}
   <//>`
