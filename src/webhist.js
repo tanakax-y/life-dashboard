@@ -3,6 +3,7 @@
 //   ・読み取り … watch-history.json・検索履歴.json・Chrome/履歴.json（zip のままでも可）をブラウザの中で読む。ファイルはどこにも送らない
 //   ・取り込み … ログイン中のユーザーで upsert（取り込み直しても重複しない）
 // Chrome の履歴は URL・タイトルを残さず、日（日本時間）× ドメインの回数にまとめる。Google 検索だけは検索語を取り出す
+// 例外：番組を見るサイト（TVer の回・NewsPicks の番組や記事）だけは、学び → 番組 のために日 × ページのタイトルを残す（ld_media_views）
 import { useState, useEffect, pad } from './lib.js'
 import { sb, S, useStore } from './store.js'
 
@@ -14,7 +15,7 @@ export const jstWd = ms => new Date(ms + H9).getUTCDay()
 
 /* ---------- 読み込み（画面全体で1回。取り込みのあとは読み直す） ---------- */
 const listeners = new Set()
-let cache = { backend: null, watches: null, searches: null, days: null, error: null, loading: false }
+let cache = { backend: null, watches: null, searches: null, days: null, media: null, error: null, loading: false }
 const ping = () => listeners.forEach(f => f({}))
 
 async function fetchAll(make) {
@@ -31,24 +32,26 @@ const demoDb = () => JSON.parse(localStorage.getItem(DEMO_KEY) || '{}')
 async function demoData() {
   const d = demoDb()
   if (!d.ld_yt_watches) { Object.assign(d, buildDigitalDemo()); localStorage.setItem(DEMO_KEY, JSON.stringify(d)) }
-  return { watches: d.ld_yt_watches, searches: d.ld_web_searches, days: d.ld_web_days }
+  return { watches: d.ld_yt_watches, searches: d.ld_web_searches, days: d.ld_web_days, media: d.ld_media_views || [] }
 }
 // 時刻はミリ秒の数にしておく（集計で何度も使うため）
 const withMs = (rows, k) => rows.map(r => ({ ...r, ms: Date.parse(r[k]) })).sort((a, b) => a.ms - b.ms)
 
 async function load() {
   const b = S.backend
-  cache = { backend: b, watches: null, searches: null, days: null, error: null, loading: true }; ping()
+  cache = { backend: b, watches: null, searches: null, days: null, media: null, error: null, loading: true }; ping()
   try {
     const x = b.demo ? await demoData() : Object.fromEntries(await Promise.all([
       fetchAll(() => sb.from('ld_yt_watches').select('watched_at,video_id,title,channel_id,channel_name,is_ad,product').order('watched_at').order('video_id')).then(v => ['watches', v]),
       fetchAll(() => sb.from('ld_web_searches').select('searched_at,engine,query,source,hits').order('searched_at').order('engine').order('query')).then(v => ['searches', v]),
       fetchAll(() => sb.from('ld_web_days').select('day,host,visits,first_at,last_at').order('day').order('host')).then(v => ['days', v]),
+      fetchAll(() => sb.from('ld_media_views').select('day,url,host,title,visits,first_at,last_at').order('day').order('url')).then(v => ['media', v]),
     ]))
     cache.watches = withMs(x.watches, 'watched_at')
     cache.searches = withMs(x.searches, 'searched_at')
     cache.days = x.days.map(r => ({ ...r, visits: Number(r.visits) || 0 }))
-  } catch (e) { console.error(e); cache.error = e.message || String(e); cache.watches = []; cache.searches = []; cache.days = [] }
+    cache.media = (x.media || []).map(r => ({ ...r, visits: Number(r.visits) || 0 }))
+  } catch (e) { console.error(e); cache.error = e.message || String(e); cache.watches = []; cache.searches = []; cache.days = []; cache.media = [] }
   cache.loading = false; ping()
 }
 // { watches, searches, days, error, loading }。watches は null のあいだ読み込み中
@@ -57,7 +60,7 @@ export function useWebHistory() {
   const [, set] = useState(0)
   useEffect(() => { const f = () => set(x => x + 1); listeners.add(f); return () => listeners.delete(f) }, [])
   useEffect(() => { if (s.ready && s.backend && cache.backend !== s.backend && !cache.loading) load() }, [s.ready, s.backend])
-  return cache.backend === s.backend ? cache : { watches: null, searches: null, days: null, error: null, loading: true }
+  return cache.backend === s.backend ? cache : { watches: null, searches: null, days: null, media: null, error: null, loading: true }
 }
 export const reloadWebHistory = () => { if (S.backend) load() }
 
@@ -132,15 +135,23 @@ export function parseYtSearches(json) {
   return [...m.values()]
 }
 const GAP = 30 * 60e3
+// タイトルを残すページ：TVer の回、NewsPicks の番組・ライブ・記事
+export const MEDIA_PAGE = (host, path) => (host === 'tver.jp' && /^\/(episodes|lp\/episodes)\//.test(path)) || (host === 'newspicks.com' && /^\/(movie-series|live-movie|news|topics)\//.test(path))
+const cleanPageTitle = t => String(t || '').replace(/\s*[|｜]\s*(TVer|NewsPicks).*$/i, '').replace(/^\(\d+\)\s*/, '').trim().slice(0, 300)
 // Chrome の閲覧履歴 → 日 × ドメインの回数と、Google 検索の検索語（30分以内に続いた同じ言葉は1回にまとめる）
 export function parseChrome(json) {
-  const items = (json['Browser History'] || []).map(r => ({ ms: Number(r.time_usec) / 1000, url: r.url })).filter(r => r.ms > 0 && /^https?:/i.test(r.url || '')).sort((a, b) => a.ms - b.ms)
-  const days = new Map(), searches = [], lastQ = new Map()
+  const items = (json['Browser History'] || []).map(r => ({ ms: Number(r.time_usec) / 1000, url: r.url, title: r.title })).filter(r => r.ms > 0 && /^https?:/i.test(r.url || '')).sort((a, b) => a.ms - b.ms)
+  const days = new Map(), searches = [], lastQ = new Map(), media = new Map()
   for (const r of items) {
     let u; try { u = new URL(r.url) } catch { continue }
     const host = normHost(u.hostname), day = jstDay(r.ms), k = `${day}|${host}`
     const x = days.get(k) || { day, host, visits: 0, first: r.ms, last: r.ms }
     x.visits++; x.last = r.ms; days.set(k, x)
+    if (MEDIA_PAGE(host, u.pathname)) {
+      const url = `${u.origin}${u.pathname.replace(/\/(body|comments?)\/?$/, '/')}`, mk = `${day}|${url}`
+      const v = media.get(mk) || { day, url, host, title: '', visits: 0, first: r.ms, last: r.ms }
+      v.visits++; v.last = r.ms; const tt = cleanPageTitle(r.title); if (tt && !/^https?:/.test(tt)) v.title = tt; media.set(mk, v)
+    }
     if (/^google\.[a-z.]+$/.test(host) && u.pathname === '/search') {
       const q = (u.searchParams.get('q') || '').trim().replace(/\s+/g, ' ').slice(0, 500)
       if (!q) continue
@@ -151,7 +162,8 @@ export function parseChrome(json) {
     }
   }
   const dayRows = [...days.values()].map(x => ({ day: x.day, host: x.host, visits: x.visits, first_at: new Date(x.first).toISOString(), last_at: new Date(x.last).toISOString() }))
-  return { days: dayRows, searches, from: items[0]?.ms ?? null, to: items[items.length - 1]?.ms ?? null, raw: items.length }
+  const mediaRows = [...media.values()].map(x => ({ day: x.day, url: x.url, host: x.host, title: x.title, visits: x.visits, first_at: new Date(x.first).toISOString(), last_at: new Date(x.last).toISOString() }))
+  return { days: dayRows, searches, media: mediaRows, from: items[0]?.ms ?? null, to: items[items.length - 1]?.ms ?? null, raw: items.length }
 }
 
 // 選んだファイル（.json か .zip。いくつでも）を読んで、種類ごとにまとめる
@@ -174,7 +186,7 @@ export async function readFiles(files) {
 }
 
 /* ---------- 取り込み ---------- */
-const KEYS = { ld_yt_watches: 'user_id,watched_at,video_id', ld_web_searches: 'user_id,engine,searched_at,query', ld_web_days: 'user_id,day,host' }
+const KEYS = { ld_yt_watches: 'user_id,watched_at,video_id', ld_web_searches: 'user_id,engine,searched_at,query', ld_web_days: 'user_id,day,host', ld_media_views: 'user_id,day,url' }
 const same = (t, a, b) => KEYS[t].split(',').filter(k => k !== 'user_id').every(k => String(a[k]) === String(b[k]))
 async function put(t, rows, onProgress) {
   const b = S.backend
@@ -207,8 +219,10 @@ export async function saveParsed(res, onProgress) {
   await put('ld_yt_watches', res.watches, n => onProgress?.('YouTube の再生', n, res.watches.length))
   await put('ld_web_searches', searches, n => onProgress?.('検索', n, searches.length))
   await put('ld_web_days', days, n => onProgress?.('サイト（日 × ドメイン）', n, days.length))
+  const media = res.chrome?.media || []
+  await put('ld_media_views', media, n => onProgress?.('番組のページ（TVer・NewsPicks）', n, media.length))
   await load()
-  return { watches: res.watches.length, searches: searches.length, days: days.length }
+  return { watches: res.watches.length, searches: searches.length, days: days.length, media: media.length }
 }
 
 /* ---------- デモ（架空のサンプル） ---------- */

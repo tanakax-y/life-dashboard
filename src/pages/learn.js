@@ -14,9 +14,10 @@ import { useStudyplus } from '../studyplus.js'
 import { llColumn } from '../links.js'
 import { Books } from './library.js'
 import { UdemyTab, CourseTab, MediaTab } from './learn-shelf.js'
+import { LearnStockTab } from './learn-stock.js'
 import { cellView, itemsAt, visibleItems, monthDays, dayCls, DayHead, MonthNav, PlaceModal, LogModal } from './daily-matrix.js'
 
-const TABS = [['map', 'ロードマップ'], ['books', '本棚'], ['udemy', 'Udemy'], ['courses', '講座・サロン'], ['media', '番組'], ['daily', '毎日の記録'], ['studyplus', 'Studyplus'], ['scores', 'スコア・資格'], ['subjects', 'テーマと連携']]
+const TABS = [['map', 'ロードマップ'], ['books', '本棚'], ['udemy', 'Udemy'], ['courses', '講座・サロン'], ['media', '番組'], ['daily', '毎日の記録'], ['studyplus', 'Studyplus'], ['stock', 'LearnStock'], ['scores', 'スコア・資格'], ['subjects', 'テーマと連携']]
 const NOMAP = {}
 
 export function Learn({ sub }) {
@@ -43,6 +44,7 @@ export function Learn({ sub }) {
     ${t === 'media' && html`<${MediaTab} s=${s} />`}
     ${t === 'daily' && html`<${Daily} ...${ctx} />`}
     ${t === 'studyplus' && html`<${StudyplusTab} ...${ctx} />`}
+    ${t === 'stock' && html`<${LearnStockTab} />`}
     ${t === 'scores' && html`<${Scores} ...${ctx} />`}
     ${t === 'subjects' && html`<${Subjects} ...${ctx} />`}
     ${edit?.type === 'entry' && html`<${EntryModal} value=${edit.value} s=${s} subjects=${subjects} onClose=${() => setEdit(null)} />`}

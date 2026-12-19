@@ -330,7 +330,7 @@ function Sites({ r, days, over }) {
   const hourIn = (ms, day) => (ms - Date.parse(`${day}T00:00:00+09:00`)) / 3600e3
   const flDays = Object.keys(fl).filter(k => isFinite(fl[k].a)).sort().slice(-120)
   return html`
-    <p class="hint">Chrome で開いたページの数を、日 × サイトにまとめたもの（URL・タイトルは残していません）。同じ Google アカウントで同期している端末の分も入ります。滞在時間はわかりません。</p>
+    <p class="hint">Chrome で開いたページの数を、日 × サイトにまとめたもの（URL・タイトルは残していません。TVer の回と NewsPicks の番組・記事だけは、学び → 番組 のためにページのタイトルを残します）。同じ Google アカウントで同期している端末の分も入ります。滞在時間はわかりません。</p>
     <div class="stats">
       <${Stat} label="1日の閲覧" value=${`${num(tot / Math.max(1, nDays))}回`} sub=${`${rangeText(days)}・記録のある${nDays}日の平均`} />
       <${Stat} label="サイトの数" value=${num(Object.keys(hosts).length)} sub=${`上位10で ${Math.round(top.slice(0, 10).reduce((t, h) => t + h.v, 0) / tot * 100)}%`} />
@@ -391,7 +391,7 @@ function Import({ h }) {
         </ul>
         ${res.found.length ? html`<button class="btn" disabled=${!!busy} onClick=${save}>保存する</button> <button class="btn ghost" onClick=${() => setRes(null)}>やめる</button>` : ''}
       </div>`}
-      ${done && html`<p class="ok-msg" style="margin-top:10px">保存しました：YouTube の再生 ${num(done.watches)}・検索 ${num(done.searches)}・サイト ${num(done.days)}行。<button class="link" onClick=${() => go('digital', 'sum')}>まとめを見る</button></p>`}
+      ${done && html`<p class="ok-msg" style="margin-top:10px">保存しました：YouTube の再生 ${num(done.watches)}・検索 ${num(done.searches)}・サイト ${num(done.days)}行${done.media ? `・番組のページ ${num(done.media)}行` : ''}。<button class="link" onClick=${() => go('digital', 'sum')}>まとめを見る</button></p>`}
     <//>
     <${Card} title="書き出しのしかた（Google データエクスポート）">
       <ol class="small dg-steps">

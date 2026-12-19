@@ -536,8 +536,8 @@ function demoLearnItems(now) {
   const lec = [['AIエージェント ハンズオン Day1', 3], ['AIエージェント ハンズオン Day2', 4], ['業務自動化ワークショップ', 30], ['データ可視化セミナー', 60]]
   lec.forEach(([t, d], i) => I('lecture', t, { source: i < 3 ? 'サンプル講座' : 'セミナー会社', category: 'AI', date: ago(d), status: i === 0 ? 'done' : i === 1 ? 'doing' : 'todo', pinned: i === 1, links: [{ label: 'アーカイブ動画', url: 'https://example.com/video' }, { label: '資料', url: 'https://example.com/slides' }], note: i === 0 ? '複数の AI に役割を分けて渡すと速い' : '' }))
   ;[['講義', 'K', 12], ['対談', 'T', 18]].forEach(([c, k, n]) => { for (let i = 1; i <= n; i++) I('salon', `${c}サンプル ${i}：これからのビジネスモデル`, { ext_id: `${k}-${i}`, source: '尾原サロン', category: c, date: ago(900 - i * 40 - (k === 'T' ? 10 : 0)), status: R() < 0.3 ? 'done' : 'todo', url: 'https://example.com/salon', data: { no: `${k}-${i}` } }) })
-  const prog = I('program', '歴史を学ぶポッドキャスト', { source: 'Spotify', category: '歴史', pinned: true, data: { cadence: '毎週月曜' } })
-  const news = I('program', '経済ニュース番組', { source: '動画配信', category: '経済', data: { cadence: '毎週水曜' } })
+  const prog = I('program', '歴史を学ぶポッドキャスト', { source: 'Spotify', category: '歴史', pinned: true, data: { cadence: '毎週月曜', match: '英語の耳' }, links: [{ label: 'Spotify', url: 'https://open.spotify.com/' }, { label: 'Apple Podcasts', url: 'https://podcasts.apple.com/' }] })
+  const news = I('program', '経済ニュース番組', { source: '動画配信', category: '経済', data: { cadence: '毎週水曜', channels: ['AI ニュース解説'] } })
   for (let w = 0; w < 6; w++) I('episode', `第${120 - w}回 世界史のターニングポイント`, { parent_id: prog.id, category: '歴史', date: ago(w * 7 + 2), status: w < 4 ? 'done' : 'todo', data: { summary: '人物の決断と、その背景にあった社会の変化' }, note: w === 0 ? '組織の意思決定にも通じる' : '' })
   for (let w = 0; w < 3; w++) I('episode', `今週の経済 ${w + 1}`, { parent_id: news.id, category: '経済', date: ago(w * 7 + 4), status: 'done' })
   return out
@@ -895,4 +895,20 @@ export function buildMoneyExtraDemo(d) {
     book.push({ id: id(), ym: `${k}-01`, bucket: 'cash', value: Math.round(v.cash * 10) / 10, cost: Math.round(v.cash * 10) / 10, flow: null, income: null, note: '', source: 'manual' })
   })
   return { ld_espp_months: espp, ld_asset_book: book }
+}
+
+// LearnStock（別アプリ）のサンプル：学び → LearnStock 用
+export function buildLearnStockDemo() {
+  let seed = 23
+  const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const day = n => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+  const topics = ['AIエージェント', 'AIの社会影響', '半導体', '金融政策', '宇宙', '歴史'].map((name, i) => ({ id: 't' + i, name, parent_id: null }))
+  const all = [], stats = []
+  for (let i = 0; i < 260; i++) all.push({ id: 'i' + i, source: ['日経', 'note', 'YouTube', 'arXiv', 'Google Drive'][Math.floor(R() * 5)], kind: 'article', status: 'ready', captured_at: day(Math.floor(R() * 120)) + 'T09:00:00Z', topic_ids: [topics[Math.floor(R() * 6)].id] })
+  for (let i = 119; i >= 0; i--) { const on = R() > 0.25, c = on ? Math.floor(R() * 25) : 0; stats.push({ day: day(i), xp: on ? Math.floor(80 + R() * 400) : 0, items_consumed: on ? Math.floor(R() * 6) : 0, items_read: on ? Math.floor(R() * 4) : 0, cards_reviewed: c, cards_correct: Math.floor(c * 0.7), terms_added: on ? Math.floor(R() * 30) : 0, creations: 0 }) }
+  const titles = ['AIエージェントに仕事を任せる組織の作り方', '中央銀行デジタル通貨の最新動向', '半導体サプライチェーンの地図', '生成AIと著作権：論点の整理', '宇宙ビジネスの10年', 'LLM の推論コストはどこまで下がるか']
+  const recent = titles.map((title, i) => ({ id: 'r' + i, title, url: 'https://example.com/' + i, source: ['日経', 'note', 'YouTube'][i % 3], kind: i % 3 === 2 ? 'video' : 'article', status: i ? 'ready' : 'queued', captured_at: day(i) + 'T08:00:00Z', importance: 3 + (i % 3), tldr: i ? `${title}を3行で要約したサンプルです。` : null }))
+  const terms = [['A2A', 'エージェント間の通信の決まりごと'], ['CBDC', '中央銀行デジタル通貨'], ['RAG', '検索して答える仕組み'], ['オープンウェイト', '重みが公開されたモデル'], ['HBM', '広帯域メモリ']].map(([name, meaning_ja], i) => ({ id: 'w' + i, name, kind: 'term', meaning_ja, definition: `${name}の説明（サンプル）`, starred: i === 0, created_at: day(i) }))
+  const feed = [{ id: 'f0', title: '注目記事のサンプル', url: 'https://example.com/f', importance: 5, digest: 'フィードから見つけた重要な記事の要約（サンプル）', published_at: day(1), status: 'new', created_at: day(1) }]
+  return { stats, all, recent, topics, terms, nTerms: 2448, nCards: 8958, feed }
 }

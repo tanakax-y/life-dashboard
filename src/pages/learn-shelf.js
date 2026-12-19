@@ -6,6 +6,7 @@ import { api, toast } from '../store.js'
 import { Tabs, Empty, Pill, FormModal, Modal, Stat, Stars, useLocal } from '../ui.js'
 import { Icon } from '../icons.js'
 import { Meter } from '../charts.js'
+import { useWebHistory } from '../webhist.js'
 import { T, KEY, STATUS, STATUS_COLOR, statusOf, UDEMY_SNIPPET, UDEMY_BOOKMARKLET, udemyLink, parseUdemy, parseSalon, linksToText, textToLinks, linkLabel, cmp, dcmp, durationText } from '../learnitems.js'
 
 const PAGE = 120
@@ -126,7 +127,7 @@ function FocusCard({ x, kind, onPin, onOpen }) {
 /* ---------- 編集（学習メモ・状態・ピン・リンク） ---------- */
 function ItemModal({ value, kind, cats, sources, onClose }) {
   const isNew = !value.id
-  const init = { ...value, _links: linksToText(value.links), status: value.status || 'todo', _cadence: value.data?.cadence || '', _summary: value.data?.summary || '' }
+  const init = { ...value, _links: linksToText(value.links), status: value.status || 'todo', _cadence: value.data?.cadence || '', _summary: value.data?.summary || '', _match: value.data?.match || '', _channels: (value.data?.channels || []).join('\n'), _hosts: (value.data?.hosts || []).join(' '), _search: value.data?.search || '' }
   const label = { udemy: '講座', lecture: '講座', salon: 'アーカイブ', program: '番組', episode: '回' }[kind]
   const fields = [
     { key: 'title', label: 'タイトル', full: true, check: v => (!String(v || '').trim() ? '入力してください' : null) },
@@ -139,6 +140,12 @@ function ItemModal({ value, kind, cats, sources, onClose }) {
     { key: 'pinned', label: '📌 フォーカスにピン止め', type: 'check' },
     { key: 'url', label: kind === 'udemy' ? '講座の URL' : 'URL', full: true, placeholder: 'https://…' },
     ...(kind === 'program' ? [{ key: '_cadence', label: '配信・視聴のペース', placeholder: '例：毎週月曜・隔週', list: ['毎日', '毎週月曜', '毎週火曜', '毎週水曜', '毎週木曜', '毎週金曜', '毎週土曜', '毎週日曜', '隔週', '不定期'] }] : []),
+    ...(kind === 'program' ? [
+      { key: '_match', label: '視聴履歴で探すキーワード', placeholder: '例：COTEN|コテン（| で区切る）', hint: 'YouTube・TVer・NewsPicks の見たもののタイトルに入っていれば、この番組の視聴として出します' },
+      { key: '_hosts', label: 'サイト（任意）', placeholder: '例：newspicks.com tver.jp', hint: '書くと、そのサイトで見たものだけにしぼります（キーワードなしならサイトのものすべて）' },
+      { key: '_channels', label: 'YouTube のチャンネル名（任意）', type: 'textarea', rows: 2, placeholder: '1行に1つ（例：いけともch）', hint: '書くと、そのチャンネルの動画だけにしぼります' },
+      { key: '_search', label: '新しい回を探すときの検索語', placeholder: '例：コテンラジオ 最新エピソード', hint: '毎週の自動検索で使います（空ならタイトルで探します）' },
+    ] : []),
     ...(kind === 'episode' ? [{ key: '_summary', label: '内容（あらすじ・トピック）', type: 'textarea', full: true, placeholder: 'この回で扱ったこと' }] : []),
     ...(kind === 'udemy' ? [] : [{ key: '_links', label: '動画・資料のリンク', type: 'textarea', full: true, placeholder: '1行に1つ「ラベル URL」\n例：アーカイブ動画 https://…\n資料 https://docs.google.com/…' }]),
     { key: 'note', label: kind === 'program' ? 'メモ（聴き方・なぜ聴くか）' : '学習メモ', type: 'textarea', full: true, placeholder: '学んだこと／自分の仕事でどう使うか／次にやること' },
@@ -146,9 +153,9 @@ function ItemModal({ value, kind, cats, sources, onClose }) {
   ]
   return html`<${FormModal} title=${isNew ? `${label}を追加` : `${label}を編集`} wide value=${init} fields=${fields} onClose=${onClose}
     onSave=${row => {
-      const { _links, _cadence, _summary, ...r } = row
+      const { _links, _cadence, _summary, _match, _channels, _hosts, _search, ...r } = row
       if (kind !== 'udemy') r.links = textToLinks(_links)
-      if (kind === 'program' || kind === 'episode') r.data = { ...(value.data || {}), ...(kind === 'program' ? { cadence: (_cadence || '').trim() } : { summary: (_summary || '').trim() }) }
+      if (kind === 'program' || kind === 'episode') r.data = { ...(value.data || {}), ...(kind === 'program' ? { cadence: (_cadence || '').trim(), match: (_match || '').trim(), channels: String(_channels || '').split('\n').map(x => x.trim()).filter(Boolean), hosts: String(_hosts || '').split(/[\s,、]+/).map(x => x.trim().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')).filter(Boolean), search: (_search || '').trim() } : { summary: (_summary || '').trim() }) }
       r.title = r.title.trim()
       if (isNew) api.add(T, { kind, source: kind === 'udemy' ? 'Udemy' : kind === 'salon' ? (value.source || '尾原サロン') : '', subtitle: '', category: '', url: '', note: '', links: [], data: {}, ...value, ...r })
       else api.update(T, value.id, r)
@@ -270,16 +277,52 @@ function SalonImport({ list, onClose }) {
 }
 
 /* ================= 番組（毎週聴く・見るもの）と回のログ ================= */
+// 視聴履歴（YouTube の再生・TVer / NewsPicks のページ）を1本ずつの形にそろえる
+const SRC_LABEL = { youtube: 'YouTube', 'tver.jp': 'TVer', 'newspicks.com': 'NewsPicks' }
+function viewsOf(h) {
+  const m = new Map()
+  for (const w of h.watches || []) {
+    if (w.is_ad || !w.video_id) continue
+    const day = w.watched_at.slice(0, 10), k = 'yt:' + w.video_id
+    const x = m.get(k) || { key: k, src: 'youtube', title: w.title, channel: w.channel_name || '', host: 'youtube.com', url: `https://www.youtube.com/watch?v=${w.video_id}`, first: day, last: day, n: 0 }
+    x.n++; if (day > x.last) x.last = day; if (day < x.first) x.first = day; m.set(k, x)
+  }
+  for (const v of h.media || []) {
+    const k = 'url:' + v.url
+    const x = m.get(k) || { key: k, src: v.host, title: v.title || v.url, channel: '', host: v.host, url: v.url, first: v.day, last: v.day, n: 0 }
+    x.n += v.visits || 1; if (v.title && x.title === x.url) x.title = v.title; if (v.day > x.last) x.last = v.day; if (v.day < x.first) x.first = v.day; m.set(k, x)
+  }
+  return [...m.values()]
+}
+const reOf = s => { try { return s ? new RegExp(s, 'i') : null } catch { return new RegExp(s.replace(/[.*+?^${}()[\]\\]/g, '\\$&'), 'i') } }
+// 番組の data.match（キーワード）・data.hosts（サイト）・data.channels（YouTube のチャンネル）で、その番組の視聴かを決める
+export function matcherOf(p) {
+  const d = p.data || {}, re = reOf(d.match), hosts = d.hosts || [], chs = d.channels || []
+  if (!re && !hosts.length && !chs.length) return null
+  return v => (chs.length ? chs.includes(v.channel) : hosts.length ? hosts.some(h => v.host === h || v.host.endsWith('.' + h)) : true) && (re ? re.test(v.title) : true)
+}
+
 export function MediaTab({ s }) {
   const programs = items(s, 'program'), episodes = items(s, 'episode')
   const [edit, setEdit] = useState(null) // { kind, value }
   const [open, setOpen] = useLocal('learn.media.open', '')
   const [q, setQ] = useState('')
   const [st, setSt] = useLocal('learn.media.st', 'all')
+  const [hShow, setHShow] = useState(20)
+  const h = useWebHistory()
   const sources = [...new Set(programs.map(x => x.source).filter(Boolean))]
   const pcats = [...new Set(programs.map(x => x.category).filter(Boolean))]
   const ecats = [...new Set(episodes.map(x => x.category).filter(Boolean))]
   const prog = id => programs.find(p => p.id === id)
+  // 視聴履歴を番組ごとに
+  const views = useMemo(() => (h.watches ? viewsOf(h) : null), [h.watches, h.media])
+  const byProg = useMemo(() => {
+    const out = {}; if (!views) return out
+    for (const p of programs) { const f = matcherOf(p); out[p.id] = f ? views.filter(f).sort((a, b) => dcmp(a.last, b.last)) : [] }
+    return out
+  }, [views, programs])
+  const logged = new Set(episodes.map(e => e.ext_id).filter(Boolean))
+  const toLog = (p, v) => api.add(T, { kind: 'episode', ext_id: v.key, parent_id: p.id, title: v.title, subtitle: v.channel, source: SRC_LABEL[v.src] || v.src, category: p.category || '', url: v.url, date: v.last, status: 'done', note: '', links: [], data: { from: 'history', first: v.first } })
   const ql = q.toLowerCase()
   const log = episodes.filter(e => (!open || e.parent_id === open) && (st === 'all' || statusOf(e) === st)
     && (!q || `${e.title} ${e.subtitle} ${e.note} ${e.data?.summary || ''} ${prog(e.parent_id)?.title || ''}`.toLowerCase().includes(ql)))
@@ -289,13 +332,18 @@ export function MediaTab({ s }) {
   if (!programs.length) return html`<${Empty} icon="🎧" title="毎週の番組" text="COTEN RADIO・NewsPicks など、毎週聴いたり見たりしている番組を登録すると、回ごとに内容と自分の学びをログに残せます。"
     action=${html`<div class="row-c"><button class="btn" onClick=${() => setEdit({ kind: 'program', value: {} })}>番組を登録</button></div>`} />
     ${edit && html`<${ItemModal} value=${edit.value} kind=${edit.kind} cats=${pcats} sources=${sources} onClose=${() => setEdit(null)} />`}`
+  const d30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10)
+  const hv = (open ? (byProg[open] || []).map(v => ({ v, p: prog(open) })) : programs.flatMap(p => (byProg[p.id] || []).map(v => ({ v, p })))).sort((a, b) => dcmp(a.v.last, b.v.last))
+  const openP = open && prog(open), openHasRule = openP && matcherOf(openP)
   return html`
     <div class="sh-progs">
       ${programs.map(p => { const eps = episodes.filter(e => e.parent_id === p.id); const latest = eps.map(e => e.date).filter(Boolean).sort().pop()
+        const vs = byProg[p.id] || [], v30 = vs.filter(v => v.last >= d30).length, todo = eps.filter(e => statusOf(e) !== 'done' && statusOf(e) !== 'skip').length
         return html`<article class=${cls('sh-prog', open === p.id && 'on')} onClick=${() => setOpen(open === p.id ? '' : p.id)}>
           <div class="sh-card-h"><b>${p.title}</b><${Pin} x=${p} onPin=${() => togglePin(p)} /></div>
           <small class="muted">${[p.source, p.category, p.data?.cadence].filter(Boolean).join('・')}</small>
-          <small>${eps.length}回のログ${latest ? `・最新 ${fmtDate(latest)}` : ''}</small>
+          <small>${eps.length}回のログ${todo ? `（未視聴 ${todo}）` : ''}${latest ? `・最新 ${fmtDate(latest)}` : ''}${vs.length ? `・視聴履歴 ${vs.length}本${v30 ? `（30日 ${v30}）` : ''}` : ''}</small>
+          ${p.links?.length > 0 && html`<div class="sh-links">${html`<${Links} x=${p} />`}</div>`}
           <div class="sh-card-f"><button class="btn small ghost" onClick=${e => { e.stopPropagation(); setEdit({ kind: 'program', value: p }) }}>編集</button>
             <button class="btn small soft" onClick=${e => { e.stopPropagation(); setEdit({ kind: 'episode', value: { parent_id: p.id, category: p.category, date: todayKey(), status: 'done' } }) }}>＋ 回を記録</button>
             <span style="flex:1"></span><${Open} x=${p} /></div>
@@ -309,7 +357,7 @@ export function MediaTab({ s }) {
     </div>
     ${log.length ? html`<div class="card tbl-wrap sh-wrap"><table class="tbl sh-tbl"><tbody>${log.slice(0, 300).map(e => html`<tr class=${cls('click', e.pinned && 'sel')} key=${e.id} onClick=${() => setEdit({ kind: 'episode', value: e })}>
         <td class="sh-pc"><${Pin} x=${e} onPin=${() => togglePin(e)} /></td>
-        <td class="sh-t"><b>${e.title}</b><small class="muted">${[!open && prog(e.parent_id)?.title, e.subtitle, e.category].filter(Boolean).join('・')}</small>
+        <td class="sh-t"><b>${e.title}</b><small class="muted">${[!open && prog(e.parent_id)?.title, e.subtitle, e.category, e.data?.auto && '自動で見つけた回', e.data?.from === 'history' && `視聴履歴（${e.source}）`].filter(Boolean).join('・')}</small>
           ${e.data?.summary && html`<small class="sh-sum">${e.data.summary}</small>`}
           ${e.note && html`<small class="sh-note">📝 ${e.note.split('\n')[0]}</small>`}</td>
         <td class="sh-d muted small">${fmtDate(e.date)}</td>
@@ -317,5 +365,15 @@ export function MediaTab({ s }) {
         <td class="sh-l">${e.rating ? html`<${Stars} value=${e.rating} size="11px" />` : ''}</td>
         <td class="sh-o"><${Open} x=${e} /></td></tr>`)}</tbody></table></div>`
       : html`<p class="hint">まだ回のログはありません。番組の「＋ 回を記録」から、聴いた回のタイトル・内容・学びを残せます。</p>`}
+    <div class="section-h"><h2>視聴履歴から</h2><span class="muted small">YouTube の再生と、Chrome で開いた TVer・NewsPicks のページ（デジタル → 取り込み）から、番組のキーワードに合うもの</span></div>
+    ${!views ? html`<div class="loading">視聴履歴を読み込み中…</div>`
+      : open && !openHasRule ? html`<p class="hint">この番組には、視聴履歴で探すキーワード・サイト・チャンネルがまだありません。<button class="link" onClick=${() => setEdit({ kind: 'program', value: openP })}>編集</button>で設定すると出てきます。</p>`
+      : !hv.length ? html`<p class="hint">合う視聴履歴はありません。TVer・NewsPicks は、デジタル → 取り込み で Chrome の履歴を取り込み直すと、見たページのタイトルが入ります（以前の取り込みは回数だけでした）。</p>`
+      : html`<div class="card tbl-wrap sh-wrap"><table class="tbl sh-tbl"><tbody>${hv.slice(0, hShow).map(({ v, p }) => html`<tr key=${v.key}>
+          <td class="sh-t"><b>${v.title}</b><small class="muted">${[!open && p.title, SRC_LABEL[v.src] || v.src, v.channel, v.n > 1 && `${v.n}回`].filter(Boolean).join('・')}</small></td>
+          <td class="sh-d muted small">${fmtDate(v.last)}</td>
+          <td class="sh-p">${logged.has(v.key) ? html`<${Pill} color=${STATUS_COLOR.done}>ログ済み<//>` : html`<button class="btn small soft" onClick=${() => toLog(p, v)}>ログに残す</button>`}</td>
+          <td class="sh-o"><a class="btn small ghost sh-open" href=${v.url} target="_blank" rel="noopener noreferrer">開く ↗</a></td></tr>`)}</tbody></table>
+        ${hv.length > hShow && html`<div class="card-f"><button class="link" onClick=${() => setHShow(n => n + 40)}>さらに表示（残り ${hv.length - hShow}）</button></div>`}</div>`}
     ${edit && html`<${ItemModal} value=${edit.value} kind=${edit.kind} cats=${edit.kind === 'program' ? pcats : ecats} sources=${sources} onClose=${() => setEdit(null)} />`}`
 }
