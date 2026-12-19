@@ -532,12 +532,13 @@ export function runMonteCarlo(flows, initial, meanPct, volPct, n = 1000, seed = 
   const rand = rng(seed)
   const T = flows.length
   const paths = Array.from({ length: T }, () => new Float64Array(n))
+  const rets = Array.from({ length: T }, () => new Float32Array(n))
   let ok = 0
   const failAges = []
   for (let p = 0; p < n; p++) {
     let a = initial, failed = false
     for (let i = 0; i < T; i++) {
-      if (i > 0) { const r = clamp((retByT[flows[i].t] ?? meanPct) / 100 + (volPct / 100) * gauss(rand), -0.9, 2); a = a > 0 ? a * (1 + r) : a }
+      if (i > 0) { const r = clamp((retByT[flows[i].t] ?? meanPct) / 100 + (volPct / 100) * gauss(rand), -0.9, 2); rets[i][p] = r; a = a > 0 ? a * (1 + r) : a }
       if (shocks[flows[i].t]) a = a > 0 ? a * shocks[flows[i].t] : a
       a += flows[i].net
       paths[i][p] = a
@@ -551,7 +552,14 @@ export function runMonteCarlo(flows, initial, meanPct, volPct, n = 1000, seed = 
     return { year: flows[i].year, age: flows[i].age, t: flows[i].t, p10: q(s, .1), p25: q(s, .25), p50: q(s, .5), p75: q(s, .75), p90: q(s, .9) }
   })
   failAges.sort((x, y) => x - y)
-  return { bands, success: ok / n, n, failMedianAge: failAges.length ? failAges[Math.floor(failAges.length / 2)] : null, failP10Age: failAges.length ? failAges[Math.floor(failAges.length * .1)] : null }
+  // 代表の1本：最後の年の金融資産で並べて、下位10%・25%・中央値・上位25%・上位10% にあたる人生を1本ずつ取り出す
+  const order = Array.from({ length: n }, (_, p) => p).sort((x, y) => paths[T - 1][x] - paths[T - 1][y])
+  const reps = {}
+  for (const [k, pq] of [['p10', 0.1], ['p25', 0.25], ['p50', 0.5], ['p75', 0.75], ['p90', 0.9]]) {
+    const p = order[Math.floor(pq * (n - 1))]
+    reps[k] = flows.map((f, i) => ({ age: f.age, year: f.year, t: f.t, ret: i ? rets[i][p] : null, assets: paths[i][p], net: f.net }))
+  }
+  return { bands, reps, success: ok / n, n, failMedianAge: failAges.length ? failAges[Math.floor(failAges.length / 2)] : null, failP10Age: failAges.length ? failAges[Math.floor(failAges.length * .1)] : null }
 }
 
 export function summarize(rows, retireAge) {

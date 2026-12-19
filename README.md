@@ -53,6 +53,9 @@
 - 金額の単位は**万円**
 - 家計：`ld_fin_categories`（分類。番号 0001 など）、`ld_fin_transactions`（明細。**円**で支出はマイナス。`external_id` で取り込みの重複を防ぐ。`item` は毎日の支出の項目）、`ld_fin_settings`（1日の目標・項目・自動分類ルール・科目の対応など。1人1行）
 - 資産の月次：`ld_asset_months`（計画・拠出・分配金など。**万円**。月末の残高は `ld_balances` に記録し、`ld_fin_settings.bucket_map` で科目を NISA・一般・現金・DC・持株会に対応づける）
+- バランスシートの科目と記録：`ld_accounts.meta`（jsonb。`ccy` は USD・HKD などの通貨、`unit: 'shares'` は株数×株価で入れる科目、`lines` は内訳〈口座が複数・円建てと米ドル建てなど〉、`book` は資産の区分のどれか）。`ld_balances.amount` はいつも円換算の合計（万円）で、`ld_balances.detail`（jsonb）に通貨ごとの額・換算レート（記録日の値）・内訳の行・株数と株価を残す
+- 資産の区分（証券・NISA・特定・持株会・DC）は入力なしの自動の計算：評価額は `ld_balances`、元本は `ld_asset_months`（運用.xlsx の含み益・拠出）と持株会の月次から。`ld_asset_book` に bucket nisa・general の元本のスナップショット（source moneytree）を置くと、NISA・特定の元本と含み益に使う
+- 前提（`ld_cf_plans.params`）の `srcs` は「収入と税」の入力値の出どころ（doc 書類・実績／est 推定〈根拠あり〉／tmp 仮の値、note に根拠）。保険は「リスク・保険」の `ld_insurance_policies` を読み、記録にある項目（保険料・年金の額と開始年齢と年数・払込が終わる日）は記録を使う。`params.policyExtra` は記録にない前提（年払いの月・控除の区分・満期金など）だけ
 - Gmail 取り込み：`ld_fin_ingest_tokens`（キーのハッシュ）
 - 日記：`ld_diary_days`（1日1行、unique(user_id, date)）。place・route・home_work・far_km・far_place・transport・photos・spread_km・source は「日別の居場所」の表から取り込み（日記 → 場所を取り込む。ファイルはブラウザの中で読むだけ）、memo は自分のメモ。取り込みは場所の列だけを upsert するので、取り込み直してもメモは残る。元の表（locations*.xlsx）は個人的な場所を含むので、リポジトリには置かない
 - 世の中の予定：`ld_world_events`（category は politics・ai・learn・people・mine（自分の予定・ルーティン）。recur は yearly・monthly・monthly_end、countdown はカウントダウンに出す印。時刻は日本時間。source=auto は自動更新で external_key で重複を防ぐ、manual は手入力・手で直したもの。hidden は非表示。recur=yearly は毎年。取り込んだ誕生日は external_key が bday:名前 で、生まれた年がわからないものは 1604 年として年齢を出さない）、`ld_world_ingest_tokens`（自動更新のキーのハッシュ）。自動更新の仕組みとルーティンの指示は [docs/world-events.md](docs/world-events.md)。Edge Function `world-ingest` は 2026-11-29 にデプロイ済み（JWT 検証はオフ）
