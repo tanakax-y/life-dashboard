@@ -1601,3 +1601,10 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 .ls-topics { display: flex; flex-wrap: wrap; gap: 6px; }
 .ls-topics .pill b { margin-left: 6px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .q2-dims { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+
+/* Studyplus：教材の並べ替え見出し・グラフと同じ色 */
+.th-sort { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
+.th-sort:hover { color: var(--accent); } .th-sort.on { color: var(--accent); }
+.sp-mt { box-shadow: inset 4px 0 0 var(--c); padding-left: 14px !important; }
+.sp-recent li { box-shadow: inset 3px 0 0 var(--c, transparent); padding-left: 10px; }
+.sp-charts .card { min-width: 0; }
