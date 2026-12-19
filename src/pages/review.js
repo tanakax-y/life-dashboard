@@ -5,6 +5,7 @@ import { api, useLifelog } from '../store.js'
 import { llColumn } from '../links.js'
 import { Card, Empty, Stat, InlineText, QuickAdd, Stars, go } from '../ui.js'
 import { worldItems } from './world.js'
+import { Q2Card } from './q2.js'
 
 const T = 'ld_weekly_reviews'
 export const weekOf = (d = new Date()) => dayKey(startOfWeek(d))
@@ -83,6 +84,7 @@ export function WeeklyReview({ s }) {
         </li>`
       })}</ol>
     <//>`}
+    <${Q2Card} s=${s} />
     <${RoleChart} st=${st} />
     <${History} rows=${rows} thisW=${thisW} />
   </div>`
