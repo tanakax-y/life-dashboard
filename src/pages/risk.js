@@ -1,12 +1,14 @@
 // リスク・DD：ライフ・デューデリジェンス（自動所見）・リスク台帳（ヒートマップ）・ストレステスト
 import { html, useState, useMemo, todayKey, fmtDate, man, cls, round } from '../lib.js'
-import { useStore, api, useLifelog, useHealth } from '../store.js'
+import { useStore, api, useLifelog, useHealth, useFin } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, useLocal, go, Stat } from '../ui.js'
 import { Icon } from '../icons.js'
 import { LineChart, manTick } from '../charts.js'
 import { SCENARIOS, runScenario } from '../sim.js'
-import { ddFindings, SEV, overallRating, insuranceYearly } from '../analysis.js'
-import { useSim, useLogSummary, useLearnWeek } from '../derived.js'
+import { ddFindings, SEV, overallRating, insuranceYearly, learnPerWeek } from '../analysis.js'
+import { useSim, useLogSummary, useLearnWeek, useExerciseTime } from '../derived.js'
+import { crossInsights } from '../insights.js'
+import { useWebHistory } from '../webhist.js'
 import { quotesByCat } from '../quotes.js'
 
 export const RISK_CATS = { health: '健康', career: '仕事・収入', money: 'お金', family: '家族', disaster: '災害・事故', home: '住まい', mind: '心', other: 'その他' }
@@ -36,8 +38,9 @@ export function Risk({ sub }) {
   const t = sub || tab
   return html`<div class="page">
     <${PageHead} title="リスク・ライフDD" sub="財務デューデリジェンスのように、自分と家族の「いま」と「これから」を点検する" />
-    <${Tabs} tabs=${[['dd', 'ライフDD（自動所見）'], ['register', 'リスク台帳'], ['ins', '保険・保障'], ['stress', 'ストレステスト']]} value=${t} onChange=${k => { setTab(k); if (sub) go('risk') }} />
+    <${Tabs} tabs=${[['dd', 'ライフDD（自動所見）'], ['cross', '複合評価（かけ合わせ）'], ['register', 'リスク台帳'], ['ins', '保険・保障'], ['stress', 'ストレステスト']]} value=${t} onChange=${k => { setTab(k); if (sub) go('risk') }} />
     ${t === 'dd' && html`<${DD} s=${s} />`}
+    ${t === 'cross' && html`<${Cross} s=${s} />`}
     ${t === 'register' && html`<${Register} s=${s} />`}
     ${t === 'ins' && html`<${Policies} s=${s} />`}
     ${t === 'stress' && html`<${Stress} s=${s} />`}
@@ -68,6 +71,58 @@ function DD({ s }) {
         </ul></div>`)}
       <//>
     </div>`
+}
+
+/* ---------- 複合評価（かけ合わせ）：時間・お金・記録・キャリア・保険をかけ合わせた評価・コメント・問い ---------- */
+const CSEV = { ...SEV, info: { label: '観察', icon: '◇' } }
+function Cross({ s }) {
+  useLifelog()
+  const health = useHealth()
+  const sum = useLogSummary(s)
+  const sim = useSim(s)
+  const learn = useLearnWeek(s)
+  const E = useExerciseTime(s)
+  const exercise = useMemo(() => (E ? learnPerWeek(E, 28) : null), [E])
+  const web = useWebHistory()
+  const finReady = useFin()
+  const R = useMemo(() => crossInsights({ S: s, sum, health, sim, learn, exercise, web, finReady }), [s, sum, health, sim, learn, exercise, web.days, finReady])
+  const set = s.profile.settings || {}
+  const loading = !sum || !finReady || web.days == null || learn == null
+  const [open, setOpen] = useLocal('risk.cross.open', {})
+  return html`
+    <div class="grid g-1-2">
+      <${Card} title="全体のまとめ" class="dd-sum">
+        <p class="cross-head">${R.headline}</p>
+        ${R.strengths.length > 0 && html`<p class="small"><b>強み：</b>${R.strengths.join('・')}</p>`}
+        ${R.top.length > 0 && html`<div class="cross-q"><span>いちばんの問い</span><p>${R.top[0].question}</p></div>`}
+        ${loading && html`<p class="hint">${!sum ? 'LifeLog' : !finReady ? '家計簿' : web.days == null ? 'ブラウザの履歴' : 'Studyplus'} を読み込み中…（読み終わると項目が増えます）</p>`}
+        <p class="hint">ライフDD の所見（1つずつの点検）と、ツインのスコアはそのまま。ここでは LifeLog・家計簿・給与の前提・資産・キャリア・保険・ブラウザの履歴をかけ合わせて、ひとつの数字では見えないことを点検します。業界の傾向・目安は一般論で、前提は下で変えられます。</p>
+        <div class="form" style="margin-top:8px">
+          <div class="field"><label>役職定年の年齢（前提）</label><div class="inp-u"><input type="number" min="45" max="65" value=${set.yakushokuAge ?? 55} onChange=${e => api.setting('yakushokuAge', Number(e.target.value) || 55)} /><span>歳</span></div></div>
+          <div class="field"><label>役職定年での年収の減り方（前提）</label><div class="inp-u"><input type="number" min="0" max="80" value=${set.yakushokuCut ?? 30} onChange=${e => api.setting('yakushokuCut', Number(e.target.value))} /><span>%</span></div></div>
+        </div>
+      <//>
+      <div class="stack">
+        ${!R.items.length ? html`<${Card}><${Empty} icon="🧩" text="データが集まると、かけ合わせた評価が出ます。LifeLog・家計簿・給与の前提を入れてみましょう。" /><//>` : R.items.map(x => html`<div class=${'card cross sev-' + x.sev}>
+          <div class="risk-h"><span class="sev">${CSEV[x.sev].icon} ${CSEV[x.sev].label}</span><small class="muted">${x.area}</small><span style="flex:1"></span>${x.go && html`<button class="link" onClick=${() => go(...x.go)}>開く</button>`}</div>
+          <h4 class="cross-t">${x.title}</h4>
+          ${x.portfolio && html`<${TimeBar} rows=${x.portfolio} />`}
+          ${x.saw && html`<div class="saw">${x.saw.map(([k, v]) => html`<div><span>${k}</span><i><b style=${{ width: Math.round(v * 100) + '%', background: v < 0.35 ? 'var(--serious)' : v < 0.65 ? 'var(--s1)' : 'var(--good)' }}></b></i><small>${Math.round(v * 100)}</small></div>`)}</div>`}
+          <div class="ins-grid">${x.metrics.map(([k, v]) => html`<div><span>${k}</span>${v}</div>`)}</div>
+          <p class="cross-c">${x.comment}</p>
+          <div class="cross-q"><span>問い</span><p>${x.question}</p></div>
+          <div class="row-end"><span style="flex:1"></span><button class="link small" onClick=${() => setOpen({ ...open, [x.key]: !open[x.key] })}>${open[x.key] ? '答えを閉じる' : '答えを書く'}</button></div>
+          ${open[x.key] && html`<textarea class="cross-a" rows="3" placeholder="思ったこと・決めたこと（自動で保存）" value=${set.crossNotes?.[x.key] || ''} onChange=${e => api.setting('crossNotes', { ...(set.crossNotes || {}), [x.key]: e.target.value })}></textarea>`}
+        </div>`)}
+      </div>
+    </div>`
+}
+// 1週間168時間の帯
+const TB_COLORS = ['var(--s1)', 'var(--s2)', 'var(--s7)', 'var(--s5)', 'var(--s3)', 'var(--s6)', 'var(--s8)', 'var(--text2)', 'var(--s4)', 'var(--muted2)', 'var(--line)']
+function TimeBar({ rows }) {
+  const tot = rows.reduce((a, r) => a + r[1], 0) || 1
+  return html`<div class="timebar">${rows.map(([k, v], i) => v > 0 && html`<b style=${{ width: (v / tot * 100) + '%', background: TB_COLORS[i % TB_COLORS.length] }} title=${`${k} ${round(v, 1)}h`}></b>`)}</div>
+    <ul class="timebar-l">${rows.map(([k, v], i) => v > 0.05 && html`<li><i style=${{ background: TB_COLORS[i % TB_COLORS.length] }}></i>${k} <b>${round(v, 1)}h</b></li>`)}</ul>`
 }
 
 // 総合評価の下の言葉（お金・リスク）：日ごとに1つ。前の日の言葉もさかのぼれて、心得に取り込める
