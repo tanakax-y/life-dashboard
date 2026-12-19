@@ -199,7 +199,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .stat.click { cursor: pointer; } .stat.click:hover { box-shadow: 0 0 0 1px var(--border2); }
 .stat-l { font-size: 12px; color: var(--text2); font-weight: 600; }
 .stat-v { font-size: 22px; font-weight: 700; line-height: 1.25; }
-.stat-s { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-s { font-size: 12px; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
 .stat-s em { font-style: normal; font-weight: 700; }
 .stat-s em.up, em.up { color: var(--good-ink); } .stat-s em.down, em.down { color: var(--critical); }
 .stat .spark { margin-top: 4px; }
@@ -464,7 +464,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .hist { margin-top: 10px; display: flex; flex-direction: column; font-size: 12.5px; }
 .hist-i { display: flex; gap: 12px; padding: 5px 0; border-top: 1px solid var(--border); }
 .hist-i span:first-child { flex: 1; }
-.range-row { display: grid; grid-template-columns: 150px 1fr 70px; gap: 12px; align-items: center; padding: 6px 0; font-size: 13px; }
+.range-row { display: grid; grid-template-columns: 130px 1fr 84px; gap: 12px; align-items: center; padding: 6px 0; font-size: 13px; }
 .range-row b { text-align: right; font-size: 13px; }
 .wheel-in { margin-bottom: 12px; }
 .horizons { display: grid; grid-template-columns: repeat(5, minmax(200px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 6px; }
@@ -1631,3 +1631,11 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 @media (max-width: 700px) { .rec-top { grid-template-columns: 1fr; } .rec-row { grid-template-columns: 1fr 1fr; } .rec-row .rec-yen { grid-column: 2; } }
 .sec-h { font-size: 15px; margin: 22px 0 6px; }
 .book-sum td.num, .book-sum th { white-space: nowrap; }
+.tbl th.can-open { cursor: pointer; }
+.tbl th.can-open:hover { color: var(--accent); }
+.tbl th.sub-col { font-weight: 500; font-size: 11px; max-width: 92px; white-space: normal; line-height: 1.25; background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
+.link.tiny { font-size: 10.5px; padding: 0 2px; }
+.range-note { margin: -4px 0 8px; line-height: 1.5; }
+.path-why p { margin: 0 0 8px; line-height: 1.6; }
+.big-years { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.big-years .by { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
