@@ -298,10 +298,18 @@ export function buildFinDemo(d) {
   // 資産：持株会と証券口座の現金を足し、運用・DC・持株会の計画と拠出を入れる
   const accounts = [...d.ld_accounts]
   const add = (name, kind) => { const a = { id: id(), name, kind, position: accounts.length + 1, archived: false }; accounts.push(a); return a }
-  const espp = add('従業員持株会', 'invest'), cash = add('証券口座の現金（MRF）', 'cash')
+  const espp = add('従業員持株会', 'invest'), cash = add('証券口座の現金（MRF）', 'cash'), ins = add('保険（解約返戻金）', 'insurance')
+  espp.meta = { unit: 'shares', book: 'espp' }
+  ins.meta = { lines: [{ id: 'jpy', name: '円建ての終身保険', ccy: 'JPY', unit: 'amount' }, { id: 'usd', name: '米ドル建ての養老保険', ccy: 'USD', unit: 'amount' }] }
   const balances = [...d.ld_balances]
   const dates = [...new Set(d.ld_balances.map(b => b.as_of))].sort()
-  dates.forEach((k, i) => { balances.push({ id: id(), account_id: espp.id, as_of: k, amount: Math.round((140 + i * 1.6 + (R() - 0.5) * 6) * 10) / 10 }); balances.push({ id: id(), account_id: cash.id, as_of: k, amount: Math.round((15 + (R() - 0.5) * 10) * 10) / 10 }) })
+  dates.forEach((k, i) => {
+    const sh = 2400 + i * 6, pr = 640 + i * 4 + Math.round((R() - 0.5) * 40)
+    balances.push({ id: id(), account_id: espp.id, as_of: k, amount: Math.round(sh * pr / 1000) / 10, detail: { shares: sh, price: pr, yen: sh * pr / 10000 } })
+    balances.push({ id: id(), account_id: cash.id, as_of: k, amount: Math.round((15 + (R() - 0.5) * 10) * 10) / 10 })
+    const jpy = 80 + i * 1.5, usd = 3000 + i * 40, fx = 145 + Math.round((R() - 0.5) * 10)
+    balances.push({ id: id(), account_id: ins.id, as_of: k, amount: Math.round((jpy + usd * fx / 10000) * 10) / 10, detail: { fx: { USD: fx }, lines: [{ id: 'jpy', name: '円建ての終身保険', ccy: 'JPY', unit: 'amount', value: jpy, yen: jpy }, { id: 'usd', name: '米ドル建ての養老保険', ccy: 'USD', unit: 'amount', value: usd, yen: usd * fx / 10000 }] } })
+  })
   const bucket_map = { [cash.id]: 'cash' }
   const nisa = accounts.find(a => /NISA/.test(a.name)), gen = accounts.find(a => /特定/.test(a.name)), dc = accounts.find(a => a.kind === 'pension')
   const at = (acc, k) => Number(balances.find(b => b.account_id === acc.id && b.as_of === k)?.amount || 0)

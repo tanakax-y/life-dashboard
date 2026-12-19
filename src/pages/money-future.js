@@ -9,7 +9,7 @@ import { stripLinked } from '../policies.js'
 import { scenarioList } from '../loan.js'
 import { useBook, twr } from './money-book.js'
 import { MonthlyCF, Checklist } from './money-monthly.js'
-import { CF_COLS, cfCol, ItemsByCol, Assumptions, otherNames } from '../cf-src.js'
+import { CF_COLS, cfCol, ItemsByCol, Assumptions, otherNames, expandCols, subValue, colHead } from '../cf-src.js'
 
 const ageFmt = v => `${v}歳`
 const BCOLOR = { cash: '#7fb0e6', invest: 'var(--s1)', espp: 'var(--s4)', dc: 'var(--s7)' }
@@ -43,6 +43,7 @@ export function Future({ s, sim }) {
   const r = useMemo(() => computeSim({ ...s, profile: { ...s.profile, retire_age: w.retire } }, plan, { loanScenario: loanSc || undefined }), [plan, loanSc, s.ld_people, s.ld_events, s.ld_trips, s.ld_accounts, s.ld_balances, s.ld_loans])
   if (!s.profile.birthday) return html`<${Empty} text="誕生日を設定すると、年齢ごとの見通しを計算できます。" action=${html`<button class="btn soft" onClick=${() => go('settings')}>設定へ</button>`} />`
   const rows = r.det.rows, d = r.det, mc = r.mc, b = mc.bands
+  const c0 = colsOf(sim.det.rows[0] || { items: [] }), liv0 = (c0.living || 0) + (c0.leisure || 0)
   const adj = x => (real ? 1 / x.infl : 1)
   const atR = b.find(x => x.age === w.retire), end = b[b.length - 1]
   const savePlan = () => {
@@ -59,14 +60,16 @@ export function Future({ s, sim }) {
     <div class="stats">
       <${Stat} label=${`${w.retire}歳（リタイア）時点の金融資産`} value=${d.atRetire != null ? man(d.atRetire * adj(rows.find(x => x.age === w.retire) || { infl: 1 })) : '—'} sub=${atR ? `1,000通りの中央値 ${man(atR.p50)}` : ''} />
       <${Stat} label="金融資産がいちばん少ない年" value=${d.minAge != null ? `${d.minAge}歳` : '—'} sub=${man(d.min)} />
-      <${Stat} label="資産が尽きる年齢" value=${d.dep ? `${d.dep}歳` : 'なし'} good=${!d.dep} sub=${d.dep ? '期待どおりの運用でも不足' : `${d.endAge}歳まで持つ`} />
-      <${Stat} label=${`${end?.age}歳まで尽きない確率`} value=${pct(mc.success)} good=${mc.success >= 0.85} delta=${mc.success >= 0.85 ? '良好' : mc.success >= 0.6 ? '要注意' : '不足'} sub="1,000通りの未来のうち" />
+      <${Stat} label="お金が尽きる年齢（期待どおりの場合）" value=${d.dep ? `${d.dep}歳` : '尽きない'} good=${!d.dep} sub=${d.dep ? '毎年 平均どおり運用できても足りなくなる' : `毎年 平均どおりなら ${d.endAge}歳まで持つ（右の点線）`} />
+      <${Stat} label=${`${end?.age}歳まで尽きない確率（運用がぶれる場合）`} value=${pct(mc.success)} good=${mc.success >= 0.85} delta=${mc.success >= 0.85 ? '安心の目安（85%）以上' : `目安の85%に届かない`}
+        sub=${mc.success < 1 ? `1,000通りのうち ${Math.round((1 - mc.success) * 1000)}通りは途中で尽きる${mc.failMedianAge ? `（多くは ${mc.failMedianAge}歳ごろ）` : ''}` : '1,000通りすべてで尽きない'} />
       <${Stat} label="出発点" value=${man(r.initial)} sub=${Object.entries(r.init).filter(([, v]) => v).map(([k, v]) => `${BUCKET_LABEL[k]} ${man(v)}`).join('・')} />
     </div>
     <div class="grid g-1-2">
       <${Card} title="もしも…" sub="動かすとすぐに、下の図と表まで再計算。保存するまで前提は変わりません">
         <${Slider} k="retire" label="リタイア年齢" min=${50} max=${75} step=${1} unit="歳" />
-        <${Slider} k="living" label="生活費・ゆとり費" min=${-30} max=${30} step=${5} unit="%" fmt=${v => (v > 0 ? '+' : '') + v + '%'} />
+        <${Slider} k="living" label="生活費・ゆとり費を増減" min=${-30} max=${30} step=${5} unit="%" fmt=${v => (v > 0 ? '+' : '') + v + '%'} />
+        <p class="muted small range-note">前提の生活費・ゆとり費（今年 ${man(liv0)}／年＝生活費 ${man(c0.living)}・ゆとり費 ${man(c0.leisure)}）を、これから毎年 ${w.living ? `${w.living > 0 ? '+' : ''}${w.living}%（今年なら ${man(liv0 * w.living / 100, { sign: true })}／年）` : '同じ割合で'}増減します。0% が前提どおり</p>
         <${Slider} k="raise" label="本人の昇給率（上乗せ）" min=${-2} max=${3} step=${0.5} unit="%" fmt=${v => (v > 0 ? '+' : '') + v + '%/年'} />
         <${Slider} k="ret" label="期待リターン" min=${0} max=${8} step=${0.5} unit="%/年" fmt=${v => `${v}%/年${plan.buckets && v !== base.returnMean ? `（区分ごとに ${v > base.returnMean ? '+' : ''}${round(v - base.returnMean, 1)}%）` : ''}`} />
         <${Slider} k="vol" label="変動の大きさ（標準偏差）" min=${0} max=${25} step=${1} unit="%" />
@@ -77,18 +80,67 @@ export function Future({ s, sim }) {
           <button class="btn small" disabled=${!changed} onClick=${savePlan}>この条件を前提に保存</button></div>
         ${!Array.isArray(plan.housing) && html`<p class="hint">住宅ローンの返済を見通しに入れるには、「前提」の住宅関連費で「住宅ローン返済」の行を使います。</p>`}
       <//>
-      <${Card} title="1,000通りの未来の金融資産" sub=${`毎年の運用成績がランダムに上下する1,000本の人生（平均 ${round(r.mcMean, 2)}%・標準偏差 ${round(r.mcVol, 1)}%。区分の利回りを残高で重みづけ）`}>
+      <${Card} title="1,000通りの未来の金融資産" sub=${`毎年の運用成績がランダムに上下する1,000本の人生（平均 ${round(r.mcMean, 2)}%・標準偏差 ${round(r.mcVol, 1)}%。区分の利回りを残高で重みづけ）。収入・支出はどの人生も同じで、違うのは運用成績だけ。点線との差の中身は下の「1本の人生をのぞく」で`}>
         <${LineChart} height=${300} xFmt=${ageFmt} yFmt=${manTick} refX=${[{ x: w.retire, label: 'リタイア' }]}
           areas=${[{ name: '10〜90%の範囲', color: 'var(--s1)', opacity: 0.12, points: b.map(x => ({ x: x.age, lo: x.p10, hi: x.p90 })) }, { name: '25〜75%の範囲', color: 'var(--s1)', opacity: 0.22, points: b.map(x => ({ x: x.age, lo: x.p25, hi: x.p75 })) }]}
           series=${[{ name: '中央値', color: 'var(--s1)', points: b.map(x => ({ x: x.age, y: x.p50 })) }, { name: '期待どおりの場合（区分ごと）', color: 'var(--s2)', dash: '5 4', points: rows.map(x => ({ x: x.age, y: x.assets })) }]}
           tipFmt=${x => { const q = b.find(y => y.age === x); const dd = rows.find(y => y.age === x); return html`<b>${x}歳（${q.year}年）</b><div>上位10%: ${man(q.p90)}</div><div>中央値: <b>${man(q.p50)}</b></div><div>下位10%: ${man(q.p10)}</div><div class="muted">期待どおり: ${man(dd?.assets)}</div>` }} />
       <//>
     </div>
+    <${PathCard} r=${r} rows=${rows} retire=${w.retire} />
     <${WorthChart} rows=${rows} adj=${adj} retire=${w.retire} />
     <${MonthlyCF} r=${r} plan=${plan} />
     <${FlowTable} s=${s} r=${r} rows=${rows} adj=${adj} retire=${w.retire} plan=${plan} />
     <${Checklist} sim=${sim} plan=${base} />
     <${WhatIfEvents} s=${s} wi=${wi} setWi=${setWi} r=${r} base=${sim} />`
+}
+
+/* 1,000通りから1本を取り出して、年ごとの運用成績・収支・資産を見る。期待どおり（毎年 平均の利回り）との差がどこで生まれたか */
+const REP = [['p10', '下位10%'], ['p25', '下位25%'], ['p50', '中央値'], ['p75', '上位25%'], ['p90', '上位10%']]
+function PathCard({ r, rows, retire }) {
+  const [k, setK] = useLocal('fut.rep', 'p50')
+  const [tbl, setTbl] = useState(false)
+  const rep = r.mc.reps?.[k]
+  if (!rep) return null
+  const m = r.mcMean / 100, vol = r.mcVol / 100
+  // 期待どおり（同じ1つの財布で、毎年ちょうど平均の利回り）
+  let e = 0
+  const list = rep.map((x, i) => {
+    const prev = i ? rep[i - 1].assets : null
+    const eStart = e
+    e = i ? (e > 0 ? e * (1 + m) : e) + x.net : x.assets
+    const gain = i && prev > 0 ? prev * x.ret : 0
+    return { ...x, start: prev, gain, exp: e, expGain: i && eStart > 0 ? eStart * m : 0, gap: x.assets - e }
+  })
+  const T = list.length - 1
+  const geo = T > 0 ? list.slice(1).reduce((g, x) => g * (1 + (x.ret ?? 0)), 1) ** (1 / T) - 1 : 0
+  const worst = [...list.slice(1)].sort((a, b) => a.ret - b.ret).slice(0, 3)
+  const atR = list.find(x => x.age === retire), last = list[list.length - 1]
+  const dep = list.find(x => x.assets < 0)
+  const drag = (vol * vol) / 2
+  const pc = v => `${v >= 0 ? '+' : ''}${round(v * 100, 1)}%`
+  return html`<${Card} title="1本の人生をのぞく（1,000通りのうちの1本）" sub="最後の年の金融資産で1,000本を並べ、その順位にあたる1本の、年ごとの運用成績・収支・資産。点線（期待どおり）は、同じ収支で毎年ちょうど平均の利回りだった場合"
+    right=${html`<${Tabs} small tabs=${REP} value=${k} onChange=${setK} />`}>
+    <div class="grid g-2-1">
+      <div>
+        <${LineChart} height=${240} xFmt=${ageFmt} yFmt=${manTick} refX=${[{ x: retire, label: 'リタイア' }]} refY=${[{ y: 0 }]}
+          series=${[{ name: `この1本（${REP.find(x => x[0] === k)[1]}）`, color: 'var(--s1)', points: list.map(x => ({ x: x.age, y: x.assets })) }, { name: '期待どおり（毎年 平均）', color: 'var(--s2)', dash: '5 4', points: list.map(x => ({ x: x.age, y: x.exp })) }]}
+          tipFmt=${a => { const x = list.find(q => q.age === a); return x && html`<b>${x.age}歳（${x.year}年）</b>${x.ret != null ? html`<div>この年の運用成績 <b class=${x.ret < 0 ? 'neg' : ''}>${pc(x.ret)}</b></div>` : ''}<div>運用益 ${man(x.gain, { sign: true })}・収支 ${man(x.net, { sign: true })}</div><div>年末の金融資産 <b>${man(x.assets)}</b></div><div class="muted">期待どおり ${man(x.exp)}（差 ${man(x.gap, { sign: true })}）</div>` }} />
+        <${Columns} height=${110} data=${list.slice(1).map(x => ({ x: x.age, label: `${x.age}`, value: (x.ret ?? 0) * 100, x2: x }))} yFmt=${v => `${round(v, 0)}%`} color="var(--pos, #1baf7a)" negColor="var(--s8)"
+          tipFmt=${q => html`<b>${q.x}歳</b><div>運用成績 ${pc(q.x2.ret)}</div>`} />
+      </div>
+      <div class="path-why small">
+        <p><b>この1本の運用成績</b>：年平均 ${pc(geo)}（毎年の平均の利回りは ${pc(m)}）</p>
+        <p><b>${retire}歳</b>：${man(atR?.assets)}（期待どおりより ${man(atR?.gap, { sign: true })}）<br /><b>${last.age}歳</b>：${man(last.assets)}（${man(last.gap, { sign: true })}）${dep ? html`<br /><span class="neg">${dep.age}歳で尽きる</span>` : ''}</p>
+        <p><b>悪かった年</b>：${worst.map(x => `${x.age}歳 ${pc(x.ret)}`).join('・')}</p>
+        <p class="muted"><b>なぜ点線より下になりやすいか</b>：① 平均が同じでも、毎年上下すると複利が目減りします（−20% のあと +20% では元に戻らない）。目減りはおよそ 変動²÷2＝年 ${round(drag * 100, 2)}% で、中央値の人生の年平均はおよそ ${pc(m - drag)} になります。② 取り崩しの時期に下落が来ると、安い値で売ることになり、あとで戻っても取り返せません（順番のリスク）。収入・支出はどの人生も同じなので、差はすべて運用成績の並びから生まれています。</p>
+      </div>
+    </div>
+    <div class="row-end"><button class="btn small ghost" onClick=${() => setTbl(!tbl)}>${tbl ? '年ごとの数字を閉じる' : 'この1本の年ごとの数字（CF と資産）'}</button></div>
+    ${tbl && html`<div class="tbl-wrap" style="max-height:420px"><table class="tbl cf small fut"><thead><tr><th>年</th><th>年齢</th><th class="num">運用成績</th><th class="num">年初の金融資産</th><th class="num">運用益</th><th class="num">収支（収入 − 支出）</th><th class="num">年末の金融資産</th><th class="num">期待どおり</th><th class="num">差</th><th class="num">うち この年の運用の差</th></tr></thead>
+      <tbody>${list.map(x => html`<tr class=${cls(x.age === retire && 'retire')}><td>${x.year}</td><td>${x.age}</td><td class=${cls('num', x.ret < 0 && 'neg')}>${x.ret != null ? pc(x.ret) : ''}</td><td class="num">${x.start != null ? M(x.start) : ''}</td><td class=${cls('num', x.gain < 0 && 'neg')}>${Ms(x.gain)}</td><td class=${cls('num', x.net < 0 && 'neg')}>${Ms(x.net)}</td><td class="num b">${M(x.assets)}</td><td class="num muted">${M(x.exp)}</td><td class=${cls('num', x.gap < 0 && 'neg')}>${Ms(x.gap)}</td><td class=${cls('num muted', x.gain - x.expGain < 0 && 'neg')}>${Ms(x.gain - x.expGain)}</td></tr>`)}</tbody></table></div>
+      <p class="hint">1,000通りの計算は金融資産をひとつの財布として動かします（区分ごと・ローン残高は「期待どおり」の図と表だけ）。収支は上の年ごとの明細と同じ（その年の収入 − 支出 − ローン返済など）。</p>`}
+  <//>`
 }
 
 /* 増えるか減るか：区分ごとの金融資産を積み上げ、下にローンの残高。線は純資産（金融資産 − ローン）。下の棒は1年の増減 */
@@ -105,6 +157,13 @@ function WorthChart({ rows, adj, retire }) {
     <${BalanceBars} keys=${keys} rows=${bars} lines=${lines} height=${300} yFmt=${manTick} />
     <div style="margin-top:6px"><${Columns} height=${170} data=${delta.slice(1)} yFmt=${manTick} color="var(--pos, #1baf7a)" negColor="var(--s8)" refX=${[{ x: retire, label: 'リタイア' }]}
       tipFmt=${q => html`<b>${q.r.year}年・${q.r.age}歳</b><div>純資産の増減 <b>${man(q.value, { sign: true })}</b></div><div>収支（収入 − 支出） ${man(q.r.net + (q.r.divCash || 0), { sign: true })}</div><div>運用益（配当の再投資を含む） ${man(q.gain, { sign: true })}</div>${q.loanDown ? html`<div>ローン元金の減少 ${man(q.loanDown, { sign: true })}</div>` : ''}`} /></div>
+    <h4 class="sub-h">運用益のほかで大きく動く年（退職金・一時金・ローンなど）</h4>
+    <div class="big-years">${[...delta.slice(1)].sort((a, b) => Math.abs(b.value - (b.gain || 0)) - Math.abs(a.value - (a.gain || 0))).slice(0, 4).sort((a, b) => a.x - b.x).map(q => {
+      const big = (q.r.items || []).filter(i => Math.abs(i.v) >= 100).sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 3)
+      return html`<div class="by"><b>${q.r.age}歳（${q.r.year}年）</b><span class=${q.value < 0 ? 'neg' : 'pos'}>${man(q.value, { sign: true })}</span>
+        <small>収支 ${man(q.r.net + (q.r.divCash || 0), { sign: true })}・運用益 ${man(q.gain, { sign: true })}${q.loanDown ? `・ローン元金 ${man(q.loanDown, { sign: true })}` : ''}</small>
+        ${big.length ? html`<small class="muted">大きな項目：${big.map(i => `${i.name.replace(/（.*$/, '')} ${i.k === 'in' ? '+' : '−'}${man(Math.abs(i.v), { unit: false })}`).join('・')}</small>` : ''}</div>`
+    })}</div>
   <//>`
 }
 
@@ -135,10 +194,18 @@ function FlowTable({ s, r, rows, adj, retire, plan }) {
   const [open, setOpen] = useState(null)
   const kids = s.ld_people.filter(p => p.relation === 'child' && p.birthday && !birthdayIssue(p.birthday))
   const vals = useMemo(() => rows.map(colsOf), [rows])
-  const cols = COLS.filter(c => c.always || vals.some(v => Math.abs(v[c.k] || 0) >= 0.5))
+  const [ex, setEx] = useLocal('fut.year.ex', {})
+  const [fam, setFam] = useLocal('fut.year.fam', true)
+  const toggle = k => setEx({ ...ex, [k]: !ex[k] })
+  const lists = rows.map(x => x.items)
+  const cols = expandCols(COLS.filter(c => c.always || vals.some(v => Math.abs(v[c.k] || 0) >= 0.5)), lists, ex)
   const groups = [...new Set(cols.map(c => c.g))]
-  const hdr = c => { const nm = c.other ? otherNames(rows.map(x => x.items), c.k) : null; return html`<th class="num" title=${c.t || (nm || []).join('・')}>${c.l}${nm?.length ? html`<br /><small class="muted">${nm.slice(0, 2).join('・')}${nm.length > 2 ? ' ほか' : ''}</small>` : ''}</th>` }
-  const head = html`<tr><th rowspan="2">年</th><th rowspan="2">年齢</th>${kids.map(k => html`<th rowspan="2">${k.name}</th>`)}${groups.map(g => html`<th class="grp" colspan=${cols.filter(c => c.g === g).length}>${g}</th>`)}</tr>
+  const hdr = c => colHead(c, lists, ex, toggle)
+  const gKey = { 収入: 'in', 支出: 'out' }
+  const allOpen = g => CF_COLS.filter(c => c.g === g).every(c => ex[c.k])
+  const openGroup = g => { const o = { ...ex }; const v = !allOpen(g); for (const c of CF_COLS) if (c.g === g) o[c.k] = v; setEx(o) }
+  const showKids = fam ? kids : []
+  const head = html`<tr><th rowspan="2">年</th><th rowspan="2">年齢 <button class="link tiny" title=${fam ? '家族の年齢の列をたたむ' : '家族の年齢の列を出す'} onClick=${() => setFam(!fam)}>${fam ? '◂' : '家族▸'}</button></th>${showKids.map(k => html`<th rowspan="2">${k.name}</th>`)}${groups.map(g => html`<th class="grp" colspan=${cols.filter(c => c.g === g).length}>${g}${gKey[g] ? html` <button class="link tiny" onClick=${() => openGroup(gKey[g])}>${allOpen(gKey[g]) ? '内訳を閉じる' : '内訳を開く'}</button>` : ''}</th>`)}</tr>
     <tr>${cols.map(hdr)}</tr>`
   const cell = (c, v) => {
     if (v == null) return html`<td></td>`
@@ -146,14 +213,14 @@ function FlowTable({ s, r, rows, adj, retire, plan }) {
     if (c.save) return html`<td class="num muted">${v >= 0.5 ? '−' + M(v) : ''}</td>`
     return html`<td class=${cls('num', c.b && 'b', (c.k === 'net' || c.k === 'worth') && v < 0 && 'neg', c.neg && v > 0 && 'neg')}>${c.neg && v > 0 ? '−' + M(v) : c.k === 'net' ? Ms(v) : M(v)}</td>`
   }
-  return html`<${Card} title="年ごとの明細" sub="万円。1行が1年。収入（＋）から支出（赤の −）を引いた「収支」が現預金に残り、そこから積立（投信・持株会）に回します。会社の DC 掛金・持株会の奨励金は現金を通らないので「会社から」の列に。値のない列は出しません。見出しにカーソルを置くと説明、行を押すと列ごとの内訳と出どころ（「仮」は自分で確かめていない想定）。月ごとは下の「これからの月ごとのCF」" pad=${false}>
+  return html`<${Card} title="年ごとの明細" sub="万円。1行が1年。収入（＋）から支出（赤の −）を引いた「収支」が現預金に残り、そこから積立（投信・持株会）に回します。会社の DC 掛金・持株会の奨励金は現金を通らないので「会社から」の列に。値のない列は出しません。見出しを押すとその列の内訳（項目ごとの列）を開く。年齢の横の ◂ で家族の年齢をたたむ。行を押すと列ごとの内訳と出どころ（「仮」は自分で確かめていない想定）。月ごとは下の「これからの月ごとのCF」" pad=${false}>
     <div style="padding:0 16px 8px"><${Assumptions} plan=${plan} ctx=${r.ctx} /></div>
     <div class="tbl-wrap" style="max-height:620px"><table class="tbl cf small fut">
       <thead>${head}</thead>
       <tbody>${rows.map((x, i) => { const c = vals[i], a = adj(x); return html`<tr class=${cls('click', x.age === retire && 'retire', x.t === 0 && 'now')} onClick=${() => setOpen(open === x.year ? null : x.year)}>
-          <td>${x.year}</td><td>${x.age}</td>${kids.map(k => { const st = schoolStage(k.birthday, x.year); const ag = x.year - keyToDate(k.birthday).getFullYear(); return html`<td class="muted small">${ag >= 0 ? `${ag}歳` : ''}${st.key !== 'pre' && st.key !== 'adult' && ag >= 0 ? ` ${st.label}` : ''}</td>` })}
-          ${cols.map(col => cell(col, c[col.k] == null ? null : c[col.k] * a))}</tr>
-          ${open === x.year && html`<tr class="detail"><td colspan=${2 + kids.length + cols.length}><${ItemsByCol} items=${x.items} plan=${plan} year=${x.year} a=${a}
+          <td>${x.year}</td><td>${x.age}</td>${showKids.map(k => { const st = schoolStage(k.birthday, x.year); const ag = x.year - keyToDate(k.birthday).getFullYear(); return html`<td class="muted small">${ag >= 0 ? `${ag}歳` : ''}${st.key !== 'pre' && st.key !== 'adult' && ag >= 0 ? ` ${st.label}` : ''}</td>` })}
+          ${cols.map(col => { const v = col.parent ? subValue(x.items, col) : c[col.k]; return cell(col, v == null ? null : v * a) })}</tr>
+          ${open === x.year && html`<tr class="detail"><td colspan=${2 + showKids.length + cols.length}><${ItemsByCol} items=${x.items} plan=${plan} year=${x.year} a=${a}
             extra=${html`${x.gain ? html`<div class="cf-g"><h4><span>運用益（現金を通らない）</span><span class=${x.gain < 0 ? 'neg' : 'pos'}>${Ms(x.gain * a)}</span></h4><div class="cf-li"><span>投信・持株会・DC・現預金の値動き<small class="muted">区分ごとの前提の利回り</small></span><span></span></div></div>` : ''}`} /></td></tr>`}` })}</tbody>
     </table></div>
   <//>`

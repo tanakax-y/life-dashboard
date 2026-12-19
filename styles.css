@@ -199,7 +199,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .stat.click { cursor: pointer; } .stat.click:hover { box-shadow: 0 0 0 1px var(--border2); }
 .stat-l { font-size: 12px; color: var(--text2); font-weight: 600; }
 .stat-v { font-size: 22px; font-weight: 700; line-height: 1.25; }
-.stat-s { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-s { font-size: 12px; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
 .stat-s em { font-style: normal; font-weight: 700; }
 .stat-s em.up, em.up { color: var(--good-ink); } .stat-s em.down, em.down { color: var(--critical); }
 .stat .spark { margin-top: 4px; }
@@ -464,7 +464,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .hist { margin-top: 10px; display: flex; flex-direction: column; font-size: 12.5px; }
 .hist-i { display: flex; gap: 12px; padding: 5px 0; border-top: 1px solid var(--border); }
 .hist-i span:first-child { flex: 1; }
-.range-row { display: grid; grid-template-columns: 150px 1fr 70px; gap: 12px; align-items: center; padding: 6px 0; font-size: 13px; }
+.range-row { display: grid; grid-template-columns: 130px 1fr 84px; gap: 12px; align-items: center; padding: 6px 0; font-size: 13px; }
 .range-row b { text-align: right; font-size: 13px; }
 .wheel-in { margin-bottom: 12px; }
 .horizons { display: grid; grid-template-columns: repeat(5, minmax(200px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 6px; }
@@ -1674,3 +1674,69 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 .ep-ser.on small { color: rgba(255,255,255,.8); }
 .ep-bulk { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 4px 0 8px; }
 .ep-bulk select { padding: 4px 8px; font-size: 13px; }
+/* 複合評価：評価のひとこと・シナリオの表 */
+.cross-v { margin: 6px 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--accent-weak); font-weight: 600; line-height: 1.6; }
+.cross-v span { display: inline-block; margin-right: 8px; font-size: 11px; font-weight: 700; color: var(--accent-ink); }
+.cross-c { white-space: pre-line; }
+.tbl-wrap { overflow-x: auto; margin: 10px 0 2px; }
+.cross-tbl { font-size: 12.5px; min-width: 520px; }
+.cross-tbl td.num { white-space: nowrap; }
+.cross-tbl tr.has-ev td { border-bottom: 0; padding-bottom: 2px; }
+.cross-tbl tr.ev-row td { padding-top: 0; font-size: 12px; color: var(--text2); }
+.cross-tbl th { font-size: 11px; color: var(--muted); font-weight: 600; text-align: right; white-space: nowrap; }
+.cross-tbl th:first-child, .cross-tbl td:first-child { text-align: left; white-space: nowrap; }
+.cross-tbl tr.now td { font-weight: 700; }
+.pill-x { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 6px; font-size: 10.5px; font-weight: 700; background: var(--accent-weak); color: var(--accent-ink); vertical-align: 1px; }
+
+/* お金：残高の記録（内訳・通貨・株数） */
+.rec-top { display: grid; grid-template-columns: 220px 1fr; gap: 16px; align-items: start; }
+.rec-list { display: grid; gap: 6px; }
+.rec-acc { border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+.rec-acc.multi { background: var(--surface2, rgba(0,0,0,.02)); border-radius: 8px; padding: 6px 8px; }
+.rec-row { display: grid; grid-template-columns: 1fr 260px 120px; gap: 10px; align-items: center; font-size: 13.5px; }
+.rec-row.line { padding-left: 18px; font-size: 13px; }
+.rec-row.line .rec-name span::before { content: '└ '; color: var(--muted); }
+.rec-name { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.rec-when { color: var(--muted); font-size: 11.5px; }
+.rec-when.warn { color: #b7791f; font-weight: 600; }
+.rec-row input { width: 100%; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border2); background: var(--surface); text-align: right; }
+.rec-row input.edited { border-color: var(--accent); background: var(--accent-weak); }
+.rec-shares { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.rec-yen { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+.rec-sub { text-align: right; }
+.tbl tr.sub-line td { background: var(--surface2, rgba(0,0,0,.02)); font-size: 12.5px; }
+.tbl tr.sub-line .ind { padding-left: 26px; }
+.tbl .tgl { margin-right: 4px; width: 14px; display: inline-block; }
+@media (max-width: 700px) { .rec-top { grid-template-columns: 1fr; } .rec-row { grid-template-columns: 1fr 1fr; } .rec-row .rec-yen { grid-column: 2; } }
+.sec-h { font-size: 15px; margin: 22px 0 6px; }
+.book-sum td.num, .book-sum th { white-space: nowrap; }
+.tbl th.can-open { cursor: pointer; }
+.tbl th.can-open:hover { color: var(--accent); }
+.tbl th.sub-col { font-weight: 500; font-size: 11px; max-width: 92px; white-space: normal; line-height: 1.25; background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
+.link.tiny { font-size: 10.5px; padding: 0 2px; }
+.range-note { margin: -4px 0 8px; line-height: 1.5; }
+.path-why p { margin: 0 0 8px; line-height: 1.6; }
+.big-years { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.big-years .by { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+/* 値の出どころの印（収入と税） */
+.src-mark { display: inline-flex; gap: 6px; align-items: center; margin-left: 8px; font-weight: 400; vertical-align: middle; }
+.src-sel { font-size: 11px; padding: 1px 4px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text2); }
+.src-sel.src-doc { border-color: var(--s3); color: var(--s3); }
+.src-sel.src-est { border-color: var(--s1); color: var(--s1); }
+.src-sel.src-tmp { border-color: var(--warning); color: var(--warning); background: color-mix(in oklab, var(--warning) 10%, var(--surface)); }
+.src-note { width: 220px; font-size: 11px; }
+.src-sum { padding: 10px 14px; display: grid; gap: 6px; }
+.src-sum-h { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.src-sum-b { display: grid; gap: 4px; }
+.src-chip { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; margin: 0 4px 2px 0; border: 1px solid var(--border); }
+.src-chip.src-est { border-color: var(--s1); }
+.src-chip.src-tmp { border-color: var(--warning); background: color-mix(in oklab, var(--warning) 10%, var(--surface)); }
+.lump-box { margin: 4px 16px 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface2, color-mix(in oklab, var(--text) 4%, var(--surface))); }
+.lump-h { display: flex; gap: 10px; align-items: baseline; margin-bottom: 6px; flex-wrap: wrap; }
+.form .src-mark select.src-sel, .src-mark select.src-sel { width: auto; max-width: 140px; min-width: 0; height: auto; min-height: 0; padding: 1px 6px; font-size: 11px; line-height: 1.4; border-radius: 999px; }
+.form .src-mark input.src-note, .src-mark input.src-note { width: 240px; height: auto; min-height: 0; padding: 2px 8px; font-size: 11px; }
+.form .field > label:has(.src-mark) { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+/* 表の中で、選ぶ欄と数の欄を横に並べるセル（老後の受け取りの比べる表など） */
+.tbl.edit td.nowrap .cell-in, .tbl.edit td.nowrap .cell-in.num { display: inline-block; vertical-align: middle; min-width: 0; margin-left: 0; }
+.tbl.edit td.nowrap select.cell-in { width: auto; }
+.tbl.edit td.pol-name { min-width: 170px; }

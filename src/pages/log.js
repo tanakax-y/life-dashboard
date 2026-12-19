@@ -6,6 +6,7 @@ import { Icon } from '../icons.js'
 import { StackedColumns, LineChart, Columns, CellGrid, Meter, Donut, compact } from '../charts.js'
 import { DIMS, dimOf, weekList, dimHoursPerWeek, healthOk } from '../analysis.js'
 import { useLogSummary } from '../derived.js'
+import { refineCfg } from '../refine.js'
 import { Q2Card } from './q2.js'
 import { useStudyplusWindow } from '../studyplus.js'
 import { subjectOf, spSubject } from '../learn.js'
@@ -94,11 +95,43 @@ export function LogPage({ sub }) {
 
     ${ll?.error && html`<div class="card errbox"><b>LifeLog のデータを読めませんでした</b><p>${ll.error}</p></div>`}
     ${!ll && html`<div class="loading">LifeLog を読み込み中…</div>`}
+    ${sum && t === 'time' && html`<${RefineCard} s=${s} sum=${sum} />`}
     ${sum && t === 'time' && html`<${Time} s=${s} sum=${sum} range=${range} />`}
     ${sum && t === 'time' && html`<${Q2Card} s=${s} weeks=${Math.max(4, range)} />`}
     ${sum && t === 'habit' && html`<${Habits} s=${s} sum=${sum} range=${range} />`}
     ${sum && t === 'task' && html`<${Tasks} s=${s} sum=${sum} range=${range} />`}
   </div>`
+}
+
+// 記録の補正（refine.js）：何を何時間分け直したか・補正の前後・調整
+function RefineCard({ s, sum }) {
+  const cfg = refineCfg(s.profile.settings)
+  const [open, setOpen] = useLocal('log.refine.open', false)
+  const set = (k, v) => api.setting('refine', { ...(s.profile.settings?.refine || {}), [k]: v })
+  const map = s.profile.settings?.actionMap || {}
+  const R = sum.refine
+  const after = dimHoursPerWeek(sum, map, 28), before = sum.raw ? dimHoursPerWeek(sum.raw, map, 28) : null
+  const wk = m => m / 60 / Math.max(1, after.covered) * 7
+  const moves = Object.entries(R?.moves || {}).filter(([, m]) => wk(m) >= 0.05)
+  const dims = Object.keys(DIMS).filter(k => (before?.perWeek[k] || 0) + (after.perWeek[k] || 0) >= 0.05 && Math.abs((before?.perWeek[k] || 0) - (after.perWeek[k] || 0)) >= 0.05)
+  return html`<${Card} title="記録の補正" sub=${cfg.on ? 'LifeLog の荒い記録を分け直してから集計しています（LifeLog のデータは変えません）' : '補正はオフです（LifeLog の記録どおりに集計）'}
+    right=${html`<label class="check small"><input type="checkbox" checked=${cfg.on} onChange=${e => set('on', e.target.checked)} /> 補正する</label><button class="link" onClick=${() => setOpen(!open)}>${open ? '閉じる' : '調整'}</button>`}>
+    ${cfg.on && R && html`<div class="grid g-2">
+      <div><b class="small">分け直した時間（直近4週・1週あたり）</b>
+        ${moves.length ? html`<table class="tbl"><tbody>${moves.map(([k, m]) => html`<tr><td>${k}</td><td class="num b">${round(wk(m), 1)}h</td></tr>`)}</tbody></table>` : html`<p class="muted small">分け直すところはありませんでした。</p>`}</div>
+      <div><b class="small">補正の前 → 後（h/週）</b>
+        <table class="tbl"><tbody>${dims.map(k => html`<tr><td><i class="sw" style=${{ background: DIMS[k].color }}></i>${DIMS[k].label}</td><td class="num">${round(before?.perWeek[k] || 0, 1)}</td><td class="num">→</td><td class="num b">${round(after.perWeek[k] || 0, 1)}</td></tr>`)}</tbody></table></div>
+    </div>
+    <p class="hint">${R.devLast ? `アプリ制作の時間帯はブラウザの履歴（${fmtDate(R.devLast)}まで）から。それより後のたばこの延長は「内容不明」になります。デジタル → 取り込みで履歴を足すと分け直します。` : 'ブラウザの履歴がないため、たばこの延長はアプリ制作に分けられず「内容不明」になります（デジタル → 取り込み）。'}</p>`}
+    ${open && html`<div class="form" style="margin-top:6px">
+      <div class="field"><label>たばこ1回として数える長さ</label><div class="inp-u"><input type="number" min="3" max="60" value=${cfg.smokeMax} onChange=${e => set('smokeMax', Number(e.target.value) || 15)} /><span>分まで</span></div><div class="hint">超えた分は、制作の時間帯ならアプリ制作、ほかは内容不明</div></div>
+      <div class="field"><label>準備・家事として数える長さ</label><div class="inp-u"><input type="number" min="5" max="240" value=${cfg.choresMax} onChange=${e => set('choresMax', Number(e.target.value) || 30)} /><span>分まで</span></div><div class="hint">超えた分のうち、制作の時間帯と重なるところはアプリ制作</div></div>
+      <div class="field"><label>寝る時刻（家族の記録はここから睡眠）</label><div class="inp-u"><input type="number" min="18" max="27" value=${cfg.bedtime} onChange=${e => set('bedtime', Number(e.target.value) || 22)} /><span>時</span></div></div>
+      <div class="field"><label>起きる時刻</label><div class="inp-u"><input type="number" min="3" max="11" value=${cfg.wake} onChange=${e => set('wake', Number(e.target.value) || 6)} /><span>時</span></div></div>
+      <div class="field full"><label class="check"><input type="checkbox" checked=${cfg.nightGap} onChange=${e => set('nightGap', e.target.checked)} /> 夜（寝る〜起きる時刻）の90分以上の記録なしを睡眠にする</label></div>
+      <div class="field full"><label class="check"><input type="checkbox" checked=${cfg.devAsLearn} onChange=${e => set('devAsLearn', e.target.checked)} /> アプリ制作を学び（自己投資）として数える（ツインの成長・第2領域・ライフDD にも入る）</label></div>
+    </div>`}
+  <//>`
 }
 
 function Time({ s, sum, range }) {

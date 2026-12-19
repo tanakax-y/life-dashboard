@@ -126,7 +126,7 @@ function TwinCard({ twin, findings, cross }) {
         </div>`)}
         ${best && worst && best !== worst && html`<p class="twin-say">いちばん伸びているのは「${best.label}」、手当てしたいのは「${worst.label}」です。</p>`}
         ${cross?.top?.length > 0 && html`<div class="twin-cross-w"><div class="row-end"><b class="small">かけ合わせの気づき</b><span style="flex:1"></span><button class="link small" onClick=${() => go('risk', 'cross')}>複合評価を見る</button></div>
-          <ul class="twin-cross">${cross.top.map(x => html`<li class=${'sev-' + x.sev}><span class="sev">${x.sev === 'high' ? '▲' : '●'}</span><span><b>${x.title}</b><br /><small class="muted">${x.question}</small></span></li>`)}</ul></div>`}
+          <ul class="twin-cross">${cross.top.map(x => html`<li class=${'sev-' + x.sev}><span class="sev">${x.sev === 'high' ? '▲' : '●'}</span><span><b>${x.title}</b>${x.question && html`<br /><small class="muted">${x.question}</small>`}</span></li>`)}</ul></div>`}
       </div>
     </div>`}
   <//>`

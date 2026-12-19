@@ -46,7 +46,7 @@ export function Legend({ items }) {
    series: [{ name, color, points:[{x,y}], dash?, dots? }]
    areas:  [{ name, color, opacity, points:[{x,lo,hi}] }]
    右の軸：series に axis: 'r' をつけると、その線だけ右の目盛り（y2Fmt）で描く  */
-export function LineChart({ series = [], areas = [], height = 220, xFmt = String, yFmt = compact, tipFmt, yZero = true, refX = [], refY = [], xTicks, yTicks, legend = true, minY, maxY, onPoint, y2Fmt = compact }) {
+export function LineChart({ series = [], areas = [], height = 220, xFmt = String, yFmt = compact, tipFmt, yZero = true, refX = [], refY = [], xTicks, yTicks, legend = true, minY, maxY, onPoint, y2Fmt = compact, xMin, xMax }) {
   const [ref, w] = useWidth()
   const [hv, setHv] = useState(null)
   const right = series.filter(s => s.axis === 'r'), left = series.filter(s => s.axis !== 'r')
@@ -58,7 +58,8 @@ export function LineChart({ series = [], areas = [], height = 220, xFmt = String
   if (minY != null) ys.push(minY); if (maxY != null) ys.push(maxY)
   const ticks = yTicks || niceTicks(Math.min(...ys), Math.max(...ys), height < 160 ? 3 : 4)
   const y0 = ticks[0], y1 = ticks[ticks.length - 1]
-  const x0 = allX[0], x1 = allX[allX.length - 1] === x0 ? x0 + 1 : allX[allX.length - 1]
+  // xMin・xMax：棒グラフと横軸をそろえるとき（両端に半目盛りの余白）
+  const x0 = xMin ?? allX[0], xe = xMax ?? allX[allX.length - 1], x1 = xe === x0 ? x0 + 1 : xe
   const iw = Math.max(10, w - M.l - M.r), ih = height - M.t - M.b
   const X = v => M.l + (v - x0) / (x1 - x0) * iw
   const Y = v => M.t + (1 - (v - y0) / (y1 - y0)) * ih
@@ -176,11 +177,11 @@ export function GroupedColumns({ keys, rows, height = 200, yFmt = compact, tipFm
 
 /* ---------------- 積み上げ縦棒 ----------------
    keys: [{key,label,color}], rows: [{label, values:{key:v}}] */
-export function StackedColumns({ keys, rows, height = 220, yFmt = v => `${round(v, 1)}h`, tipTitle = r => r.label, every }) {
+export function StackedColumns({ keys, rows, height = 220, yFmt = v => `${round(v, 1)}h`, tipTitle = r => r.label, every, margin }) {
   const [ref, w] = useWidth()
   const [hv, setHv] = useState(null)
   if (!rows.length) return html`<div ref=${ref} class="empty-chart">データがまだありません</div>`
-  const M = { l: 40, r: 8, t: 8, b: 26 }
+  const M = { l: 40, r: 8, t: 8, b: 26, ...(margin || {}) } // margin：折れ線の図と横軸をそろえるとき（LineChart は l:44・r:14）
   const totals = rows.map(r => keys.reduce((s, k) => s + (r.values[k.key] || 0), 0))
   const ticks = niceTicks(0, Math.max(1, ...totals), 4)
   const y1 = ticks[ticks.length - 1]

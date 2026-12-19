@@ -61,22 +61,36 @@ export function lifeInsFromPolicies(plan, by, year) {
 const GROUP_RE = /団体|グループ|共済会|企業年金|拠出型|団信/
 const KIND_OF = { pension: 'annuity', medical: 'medical', cancer: 'medical', life: 'whole', earthquake: 'other', fire: 'other', liability: 'other', other: 'other' }
 export const EXTRA_KEYS = ['kind', 'currency', 'payUntil', 'startYm', 'payMonth', 'ded', 'annStart', 'annYears', 'annAmount', 'lumpAge', 'lumpAmount', 'off']
-export function policyDefaults(r, { partnerName, retireAge = 65 } = {}) {
+// 「リスク・保険」の記録から決まる項目（見通しの側では直さない。直すときはリスク・保険で）
+export const RECORD_KEYS = ['annStart', 'annYears', 'annAmount', 'payUntil']
+export function policyDefaults(r, { partnerName, retireAge = 65, birthYear } = {}) {
   const nm = `${r.name || ''} ${r.insurer || ''}`
   const m = /(\d{2})歳払込/.exec(nm)
+  // 払込が終わる日（記録）→ 本人の年齢。その年までは払う
+  const paidY = r.paid_until ? Number(String(r.paid_until).slice(0, 4)) : null
+  const fromRec = paidY && birthYear ? paidY - birthYear + 1 : null
+  // 受け取る年数が空のとき：リスク・保険では「終身なら空」だが、入れ忘れと区別できないので10年と仮に置き、画面で知らせる
+  const assumed = !!r.pension_yearly && !r.pension_years
   return {
     kind: KIND_OF[r.type] || 'other', currency: /米ドル|ドル建/.test(nm) ? 'USD' : 'JPY',
-    payUntil: m ? Number(m[1]) : GROUP_RE.test(nm) ? retireAge : null,
+    payUntil: fromRec ?? (m ? Number(m[1]) : GROUP_RE.test(nm) ? retireAge : null),
+    payUntilSrc: fromRec != null ? 'record' : m ? 'name' : GROUP_RE.test(nm) ? 'group' : null,
     group: GROUP_RE.test(nm), ded: 'none',
-    annStart: r.pension_start_age ?? null, annYears: r.pension_years ?? (r.pension_yearly ? 10 : null), annAmount: r.pension_yearly ? Number(r.pension_yearly) * 10000 : null,
+    annStart: r.pension_start_age ?? null, annYearsAssumed: assumed,
+    annYears: r.pension_years ?? (r.pension_yearly ? 10 : null),
+    annAmount: r.pension_yearly ? Number(r.pension_yearly) * 10000 : null,
     holder: partnerName && r.insured === partnerName ? 'partner' : 'self',
   }
 }
 export function linkPolicies(rows = [], extra = {}, opt = {}) {
   return rows.filter(r => !r.archived).map(r => {
-    const d = policyDefaults(r, opt), x = extra[r.id] || {}
+    const d = policyDefaults(r, opt), x = { ...(extra[r.id] || {}) }
+    // 記録にある項目は記録を使う（前の版で見通しの側に入れた上書きは、記録が空のときだけ使う）
+    const overridden = {}
+    const fromRecord = k => d[k] != null && (k === 'payUntil' ? d.payUntilSrc === 'record' : k === 'annYears' ? !d.annYearsAssumed : true)
+    for (const k of RECORD_KEYS) if (x[k] != null && x[k] !== '' && fromRecord(k)) { overridden[k] = x[k]; delete x[k] }
     // 記録の保険料は円（ドル建てでも円の引き落とし額）なので、通貨は円のまま計算し、年金額も記録の円の値
-    return { id: r.id, linked: true, name: r.name, insurer: r.insurer, premium: Number(r.premium) || 0, mode: r.premium_freq === 'yearly' ? 'year' : 'month', ...d, currency: 'JPY', ...x, fxNote: d.currency === 'USD' }
+    return { id: r.id, linked: true, name: r.name, insurer: r.insurer, premium: Number(r.premium) || 0, mode: r.premium_freq === 'yearly' ? 'year' : 'month', ...d, currency: 'JPY', ...x, fxNote: d.currency === 'USD', rec: d, overridden }
   }).filter(p => !p.off)
 }
 // 保存するときは、記録から作った契約（linked）は params に残さない

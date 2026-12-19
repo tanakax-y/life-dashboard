@@ -221,7 +221,7 @@ export function parseSBI(text) {
 
 /* ---------------- 資産：bucket と科目 ---------------- */
 export const BUCKETS = { nisa: 'NISA', general: '一般（特定）', cash: '証券口座の現金', dc: '確定拠出年金', espp: '持株会' }
-export const LINES = { invest: { label: '運用（NISA・一般・現金）', buckets: ['nisa', 'general', 'cash'], color: 'var(--s1)' }, dc: { label: '確定拠出年金（DC）', buckets: ['dc'], color: 'var(--s7)' }, espp: { label: '持株会', buckets: ['espp'], color: 'var(--s4)' } }
+export const LINES = { invest: { label: '証券（NISA・特定・口座の現金）', buckets: ['nisa', 'general', 'cash'], color: 'var(--s1)' }, dc: { label: '確定拠出年金（DC）', buckets: ['dc'], color: 'var(--s7)' }, espp: { label: '持株会', buckets: ['espp'], color: 'var(--s4)' } }
 export const BUCKET_COLOR = { nisa: 'var(--s1)', general: 'var(--s3)', cash: 'var(--s6)', dc: 'var(--s7)', espp: 'var(--s4)' }
 export const BUCKET_KIND = { nisa: 'invest', general: 'invest', cash: 'invest', dc: 'pension', espp: 'invest' }
 export function guessBucket(a) {

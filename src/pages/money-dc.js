@@ -72,13 +72,13 @@ export function Dc({ s }) {
       ${fcEnd && html`<${Stat} label=${`${ymLabel(fcEnd.ym)}の試算`} value=${man1(fcEnd.value)} sub=${`年 ${cfg.ret}% で運用・元本 ${man1(fcEnd.cost)}${fcEnd.age != null ? `・${fcEnd.age}歳` : ''}`} />`}
     </div>
     <div class="grid g-2-1">
-      <${Card} title="評価額と掛金の累計" sub=${fcEnd ? `点線の先は試算（${ymLabel(fcEnd.ym)}まで）` : ''} right=${html`<${Tabs} small tabs=${[['3y', '3年'], ['5y', '5年'], ['all', 'すべて']]} value=${range} onChange=${setRange} />`}>
+      <${Card} title="評価額と掛金の累計" sub=${`濃い面＝掛金の累計（元本）、その上の薄い帯＝運用益${fcEnd ? `。点線の先は試算（${ymLabel(fcEnd.ym)}まで）` : ''}`} right=${html`<${Tabs} small tabs=${[['3y', '3年'], ['5y', '5年'], ['all', 'すべて']]} value=${range} onChange=${setRange} />`}>
         <${LineChart} height=${260} xFmt=${v => { const d = new Date(v); return `${d.getFullYear() % 100}/${d.getMonth() + 1}` }} yFmt=${manTick} refX=${fcV.length ? [{ x: ymTs(fcV[0].ym), label: '試算' }] : []}
-          areas=${[{ name: '運用益', color: 'var(--s7)', opacity: 0.15, points: view.filter(r => r.value != null && r.cost != null).map(r => ({ x: ymTs(r.ym), lo: Math.min(r.cost, r.value), hi: Math.max(r.cost, r.value) })) }]}
-          series=${[{ name: '評価額', color: 'var(--s7)', points: actV.filter(r => r.value != null).map(r => ({ x: ymTs(r.ym), y: r.value })) }, { name: '評価額（試算）', color: 'var(--s7)', dash: '5 4', points: [...join, ...fcV].map(r => ({ x: ymTs(r.ym), y: r.value })) }, { name: '掛金の累計', color: 'var(--text3)', dash: '2 3', points: view.filter(r => r.cost != null).map(r => ({ x: ymTs(r.ym), y: r.cost })) }]}
+          areas=${[{ name: '掛金の累計（元本）', color: 'var(--s7)', opacity: 0.3, points: view.filter(r => r.cost != null).map(r => ({ x: ymTs(r.ym), lo: 0, hi: r.cost })) }, { name: '運用益', color: 'var(--s7)', opacity: 0.12, points: view.filter(r => r.value != null && r.cost != null).map(r => ({ x: ymTs(r.ym), lo: Math.min(r.cost, r.value), hi: Math.max(r.cost, r.value) })) }]}
+          series=${[{ name: '評価額', color: 'var(--s7)', points: actV.filter(r => r.value != null).map(r => ({ x: ymTs(r.ym), y: r.value })) }, { name: '評価額（試算）', color: 'var(--s7)', dash: '5 4', points: [...join, ...fcV].map(r => ({ x: ymTs(r.ym), y: r.value })) }, { name: '掛金の累計', color: 'var(--s7)', dash: '2 3', width: 1.2, points: view.filter(r => r.cost != null).map(r => ({ x: ymTs(r.ym), y: r.cost })) }]}
           tipFmt=${x => { const r = view.find(q => ymTs(q.ym) === x); return r && html`<b>${ymLabel(r.ym)}${r.forecast ? '（試算）' : ''}</b><div>評価額 ${man1(r.value)}</div><div>掛金の累計 ${man1(r.cost)}</div><div>運用益 ${man1(r.value - r.cost, { sign: true })}</div>` }} />
       <//>
-      <${Card} title="年ごとの運用益" sub="評価額の増加 − 掛金・万円。薄い棒は試算を含む年">
+      <${Card} title="年ごとの運用益" sub="評価額の増加 − 掛金・万円。薄い棒は試算を含む年。持株会・証券口座の年ごとの運用益は「資産の区分」に">
         <${Columns} height=${240} data=${years.map(([y, o]) => ({ x: Number(y), label: y.slice(2), value: o.gain, color: o.fc ? 'color-mix(in srgb, var(--s7) 45%, transparent)' : undefined, o }))} yFmt=${v => round(v, 0)} color="var(--s7)"
           tipFmt=${d => html`<b>${d.x}年${d.o.fc ? '（試算を含む）' : ''}</b><div>運用益 ${man1(d.o.gain, { sign: true })}</div><div>掛金 ${man1(d.o.flow)}</div>`} />
       <//>
