@@ -10,6 +10,7 @@ import { DAY_METRICS, useDaySummary, metricMap } from '../metrics.js'
 import { useDiary, saveMemo, shortPlace, shortRoute, dayKind, tripsByDay } from '../diary.js'
 import { DiaryImport } from './diary-import.js'
 import { holidayName } from '../holidays.js'
+import { itemsAt, cellView } from './daily-matrix.js'
 
 const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 const ROW = 34, MH = 26 // 行の高さ（まだ描いていない月の高さに使う。styles.css の .dx と同じ）
@@ -54,7 +55,10 @@ export function Diary({ sub }) {
     for (const xs of m.values()) xs.sort((a, b) => (a.it.position ?? 0) - (b.it.position ?? 0))
     return m
   }, [ll])
-  const ctx = { days: d.days, notes: d.notes, lld, trips, events, world: s.ld_world_events || [], setColor, birthday: s.profile.birthday, today }
+  // 日記に置いた LifeLog の項目（食事・あすけんなど。学び → 毎日の記録の「項目の置き場所」で変えられる）
+  const places = s.profile.settings?.llPlace
+  const mealIds = useMemo(() => (ll && !ll.error ? new Set(itemsAt(ll, places, 'diary').map(i => i.id)) : null), [ll, places])
+  const ctx = { days: d.days, notes: d.notes, lld, mealIds, trips, events, world: s.ld_world_events || [], setColor, birthday: s.profile.birthday, today }
   const nowY = +today.slice(0, 4)
   // 列にする年：記録（場所・メモ・旅）のいちばん古い年から今年まで
   const first = useMemo(() => {
@@ -78,7 +82,7 @@ export function Diary({ sub }) {
       <button class="btn" onClick=${() => setImp(true)}>表を取り込む</button></div>`}
     ${d.days && html`
       <${OnThisDay} ctx=${ctx} md=${md} setMd=${setMd} first=${first} onOpen=${setOpen} />
-      ${(m => color === 'place' || color === 'memo' ? m(null) : html`<${MetricOf} color=${color} render=${m} />`)(metric => html`<${Matrix} ctx=${{ ...ctx, metric, memoMode: color === 'memo' }} years=${years} order=${order} setOrder=${setOrder} onOpen=${setOpen} onPickMd=${setMd}
+      ${(m => color === 'place' || color === 'memo' || color === 'meal' ? m(null) : html`<${MetricOf} color=${color} render=${m} />`)(metric => html`<${Matrix} ctx=${{ ...ctx, metric, memoMode: color === 'memo', mealMode: color === 'meal' }} years=${years} order=${order} setOrder=${setOrder} onOpen=${setOpen} onPickMd=${setMd}
         color=${color} setColor=${setColor} stat=${`場所 ${placed.toLocaleString()}日・メモ ${memos.toLocaleString()}日`} />`)}`}
     ${open && d.days && html`<${DayModal} date=${open} ctx=${ctx} onGo=${setOpen} onClose=${() => setOpen(null)} />`}
     ${imp && html`<${DiaryImport} onClose=${() => setImp(false)} />`}
@@ -120,6 +124,7 @@ function OnThisDay({ ctx, md, setMd, first, onOpen }) {
 const COLORS = {
   memo: { label: 'メモ', hint: '自分のメモを書いた日に、その文を出します。マスを押すと書けます' },
   place: { label: '場所' },
+  meal: { label: '食事など', hint: 'LifeLog のデイリーのうち日記に置いた項目（食事・あすけんなど）を出します' },
   study: { ...DAY_METRICS.study_min, field: 'study_min' },
   spend: { ...DAY_METRICS.spend, field: 'spend' },
   steps: { ...DAY_METRICS.steps, field: 'steps' },
@@ -141,7 +146,7 @@ function MetricOf({ color, render }) {
 
 /* ---------- マトリックス（月ごとに、見えそうになったら描く） ---------- */
 function Matrix({ ctx, years, order, setOrder, onOpen, onPickMd, stat, color, setColor }) {
-  const M = ctx.metric, C = COLORS[color] || COLORS.place, MM = color === 'memo'
+  const M = ctx.metric, C = COLORS[color] || COLORS.place, MM = color === 'memo' || color === 'meal'
   const wrap = useRef(null)
   const todayMd = ctx.today.slice(5), curM = +todayMd.slice(0, 2), nowY = +ctx.today.slice(0, 4)
   const scrollToEl = (el, smooth, above = 0) => {
@@ -163,7 +168,7 @@ function Matrix({ ctx, years, order, setOrder, onOpen, onPickMd, stat, color, se
     <div class="dx-bar">
       <div class="chips">${MONTH_DAYS.map((_, i) => html`<button class=${cls('chip', i + 1 === curM && 'on')} onClick=${() => scrollToEl(wrap.current?.querySelector(`tbody[data-m="${i + 1}"]`), true)}>${i + 1}月</button>`)}
         <button class="btn ghost small" onClick=${() => toToday(true)}>今日へ</button></div>
-      <div class="dx-legend">${MM ? html`<span><i class="dx-sw k-memo"></i>メモを書いた日</span>` : !M ? KINDS.map(([k, l]) => html`<span><i class=${cls('dx-sw', 'k-' + k)}></i>${l}</span>`)
+      <div class="dx-legend">${MM ? html`<span><i class="dx-sw k-memo"></i>${color === 'meal' ? '記録のある日' : 'メモを書いた日'}</span>` : !M ? KINDS.map(([k, l]) => html`<span><i class=${cls('dx-sw', 'k-' + k)}></i>${l}</span>`)
         : M.loading ? html`<span>${C.label}を読み込み中…</span>`
         : !M.n ? html`<span>${C.label}の記録がありません</span>`
         : html`<span title=${C.hint}>${C.label}：少ない</span>${[1, 2, 3, 4].map(i => html`<span title=${i === 1 ? `〜${C.fmt(M.th[0])}` : i === 4 ? `${C.fmt(M.th[2])}〜` : `${C.fmt(M.th[i - 2])}〜${C.fmt(M.th[i - 1])}`}><i class=${cls('dx-sw', 'lv-' + i)} style=${{ '--mc': C.color }}></i></span>`)}<span>多い（${M.n.toLocaleString()}日）</span>`}
@@ -216,6 +221,11 @@ function cell(ctx, y, md) {
   const M = ctx.metric?.map ? ctx.metric : null, C = M && COLORS[M.key], mv = M ? M.map.get(k) : undefined, lv = M ? M.lv(mv) : 0
   const tip = [`${y}/${+md.slice(0, 2)}/${+md.slice(3, 5)}(${wdOf(k)})${hol ? ' ' + hol : ''}`, mv > 0 && `${C.label} ${C.fmt(mv)}`, x.r?.route || x.r?.place, x.trips && '✈ ' + x.trips.map(tripTitle).join('、'),
     x.events && '★ ' + x.events.map(e => e.title).join('、'), x.memo && '✎ ' + x.memo.slice(0, 120)].filter(Boolean).join('\n')
+  if (ctx.mealMode) {
+    const ms = (x.lld || []).filter(v => ctx.mealIds?.has(v.it.id)).map(v => ({ v, c: cellView(v.it, v.value) })).filter(o => o.c.t && o.c.c !== 'rest')
+    const txt = ms.map(o => (o.c.c === 'ok' ? o.v.it.name : o.c.t)).join(' / ')
+    return html`<td data-d=${k} class=${cls(ms.length && 'k-memo', k === ctx.today && 'td-today')} title=${[tip, ...ms.map(o => `${o.v.it.name}：${o.v.value}`)].join('\n')}>${wd}${txt && html`<span class="dx-p">${txt}</span>`}</td>`
+  }
   if (ctx.memoMode) return html`<td data-d=${k} class=${cls(x.memo && 'k-memo', k === ctx.today && 'td-today')} title=${tip}>${wd}${x.memo && html`<span class="dx-p">${x.memo}</span>`}${x.events && html`<i class="dx-dot e"></i>`}</td>`
   const text = M && mv > 0 ? html`<span class="dx-p dx-v">${C.fmt(mv)}</span>` : x.label ? html`<span class="dx-p">${x.label}</span>` : x.memo ? html`<span class="dx-p dx-mt">${x.memo}</span>` : ''
   return html`<td data-d=${k} class=${cls(M ? lv && 'lv-' + lv : x.kind && 'k-' + x.kind, M && !lv && 'lv-0', k === ctx.today && 'td-today')} title=${tip}>${wd}${text}${(x.memo || x.events) && html`<i class=${cls('dx-dot', x.memo ? 'm' : 'e')}></i>`}</td>`
@@ -260,7 +270,7 @@ function DayModal({ date, ctx, onGo, onClose }) {
     <${DayNumbers} date=${date} ctx=${ctx} onColor=${ctx.setColor} />
     ${x.trips && html`<div class="dx-x">${x.trips.map(t => html`<p>✈ <a class="link" href="#/travel">${tripTitle(t)}</a> <span class="muted small">${tripPeriod(t)}</span></p>`)}</div>`}
     ${x.events && html`<div class="dx-x">${x.events.map(e => html`<p>★ ${e.title}${e.note ? html` <span class="muted small">${e.note}</span>` : ''}</p>`)}</div>`}
-    ${x.lld && html`<${LifelogDay} xs=${x.lld} memo=${x.memo} />`}
+    ${x.lld && html`<${LifelogDay} xs=${x.lld} memo=${x.memo} mealIds=${ctx.mealIds} />`}
     ${x.notes && html`<div class="dx-ll"><h4>LifeLog のメモ</h4>${x.notes.map(n => html`<p><span class="muted small">${new Date(n.created_at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}</span> ${n.content}</p>`)}</div>`}
     <div class="field" style="margin-top:14px"><label for="dx-memo">自分のメモ</label>
       <textarea id="dx-memo" rows="6" value=${text} onInput=${e => setText(e.target.value)} placeholder="この日のこと（誰と・何をした・思ったこと。写真を見て思い出したことを書き足しても）"
@@ -286,12 +296,14 @@ function DayNumbers({ date, ctx, onColor }) {
 
 // その日の LifeLog のデイリー（つなぎ 14）：チェックしたこと・時刻や文の記録。「日記」にチェックしてここにメモがない日は、書き足せることを伝える
 const llDone = v => v != null && v !== '' && v !== '0' && v !== '-' && !(Number(v) === 0 && !isNaN(Number(v)))
-function LifelogDay({ xs, memo }) {
+function LifelogDay({ xs: all, memo, mealIds }) {
+  const meals = all.filter(x => mealIds?.has(x.it.id) && x.value !== '-' && llDone(x.value)), xs = all.filter(x => !meals.includes(x))
   const checks = xs.filter(x => x.it.kind === 'check' || x.it.kind === 'habit')
   const done = checks.filter(x => llDone(x.value)), rest = xs.filter(x => !checks.includes(x) && x.value !== '-')
   const diary = checks.find(x => /日記/.test(x.it.name) && llDone(x.value))
-  if (!done.length && !rest.length) return null
+  if (!done.length && !rest.length && !meals.length) return null
   return html`<div class="dx-ll"><h4>LifeLog のデイリー</h4>
+    ${meals.length > 0 && html`<div class="dx-meal">${meals.map(x => html`<p><span class="muted small">${x.it.name}</span> ${x.it.kind === 'check' || x.it.kind === 'habit' ? '○' : x.value}${x.it.unit && x.it.kind !== 'check' ? x.it.unit : ''}</p>`)}</div>`}
     ${diary && !memo && html`<p class="small">LifeLog で「${diary.it.name}」にチェックしています。下の「自分のメモ」に書くと、このマトリックスに残ります</p>`}
     ${done.length > 0 && html`<p><span class="muted small">できたこと</span> ${done.map(x => x.it.name).join('・')}${checks.length > done.length ? html` <span class="muted small">（${done.length}/${checks.length}）</span>` : ''}</p>`}
     ${rest.map(x => html`<p><span class="muted small">${x.it.name}</span> ${x.value}${x.it.unit ? x.it.unit : ''}</p>`)}

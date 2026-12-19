@@ -1517,3 +1517,17 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
   .sh-tbl .sh-l, .sh-tbl .sh-d { display: none; }
   .sh-tbl .sh-p { width: 90px; }
 }
+
+/* 毎日の記録：Studyplus の教材・手入力（学び）、手入力の一覧 */
+.dm td.dm-mat, .dm th.dm-mat { max-width: 14em; min-width: 8em; white-space: nowrap; }
+.dm td.dm-man { cursor: pointer; text-align: left; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dm td.dm-man:hover { background: color-mix(in oklab, var(--accent) 10%, var(--surface)); }
+.dm td.dm-man.has { color: var(--accent); font-weight: 700; }
+.dm td.dm-man small { font-weight: 500; color: var(--text2); }
+.dm .dm-plus { color: var(--muted2); opacity: 0; } .dm tr:hover .dm-plus { opacity: 1; }
+.field > span { font-size: 12px; font-weight: 700; color: var(--text2); }
+.ll-logs { grid-column: 1 / -1; list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; }
+.ll-logs li { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.ll-logs li:last-child { border: 0; } .ll-logs li > span { flex: 1; min-width: 0; }
+.seg.small button { padding: 4px 10px; font-size: 12.5px; }
+.dx-meal { padding: 4px 8px; margin-bottom: 6px; border-radius: 8px; background: var(--surface2); }

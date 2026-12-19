@@ -1,6 +1,8 @@
 // 健康：iPhone のヘルスケアから毎日届く記録（health_metrics_daily）を、見出しごとに並べる。データのある項目だけ出す
-import { html, useEffect, useMemo, dayKey, addDays, keyToDate, round, avg, fmtDate, startOfWeek, todayKey, hours } from '../lib.js'
-import { useHealth, useStore, reloadLifelog, useFin } from '../store.js'
+import { html, useState, useEffect, useMemo, dayKey, addDays, keyToDate, round, avg, fmtDate, startOfWeek, todayKey, hours } from '../lib.js'
+import { useHealth, useStore, reloadLifelog, useFin, useLifelog } from '../store.js'
+import { cellView, itemsAt, monthDays, dayCls, DayHead, MonthNav, PlaceModal } from './daily-matrix.js'
+import { thisMonth, dailyDone } from '../learn.js'
 import { Tabs, PageHead, Stat, Card, useLocal, go, openDay, RangeTabs } from '../ui.js'
 import { Icon } from '../icons.js'
 import { Spark, Columns, GroupedColumns, compact } from '../charts.js'
@@ -34,6 +36,7 @@ export function Health({ sub }) {
     ${health && tiles.length > 0 && html`<div class="stats">${tiles}</div>`}
     ${health && html`<${HealthCharts} health=${health} range=${range} />`}
     ${health && html`<${LifelogCompare} range=${range} />`}
+    <${HealthDaily} health=${health} />
     ${health && html`<${Smoke} range=${range} />`}
     ${health && data.length > 0 && html`<p class="small muted" style="margin-top:16px">送り方の設定は <button class="link" onClick=${() => go('settings', 'health')}>設定 → ヘルスケア連携</button></p>`}
   </div>`
@@ -103,6 +106,35 @@ function LifelogCompare({ range }) {
   const cards = [html`<${SleepCompare} sum=${sum} data=${data} range=${range} />`, html`<${MoveCompare} ll=${ll} sum=${sum} data=${data} E=${E} range=${range} />`, html`<${MealCompare} ll=${ll} sum=${sum} data=${data} />`]
   return html`<div class="section-h"><h2>LifeLog とくらべる</h2><span class="muted small">同じ日の LifeLog の記録と並べます（LifeLog 側は変えません）</span></div>
     <div class="grid g-2">${cards}</div>`
+}
+
+// 毎日の記録：LifeLog のデイリーのうち「健康」に置いた項目（ウォーキング・筋トレ・階段など）を月の表で。歩数はヘルスケアから
+const NOPLACE = {}
+function HealthDaily({ health }) {
+  const s = useStore()
+  useLifelog()
+  const sum = useLogSummary(s)
+  const [m, setM] = useState(thisMonth())
+  const [place, setPlace] = useState(false)
+  const ll = s.lifelog
+  if (!ll || ll.error) return null
+  const places = s.profile.settings?.llPlace || NOPLACE
+  const items = itemsAt(ll, places, 'health')
+  const steps = metricByDay((health || []).filter(healthOk), 'steps')
+  const days = monthDays(m), today = todayKey(), vals = sum?.vals || {}
+  const hasSteps = days.some(d => steps[d] != null)
+  return html`<div class="section-h" id="h-daily"><h2>毎日の記録</h2><span class="muted small">LifeLog のデイリーのうち健康に置いた項目（LifeLog 側は変えません）</span></div>
+    <div class="toolbar"><${MonthNav} m=${m} setM=${setM} /><span style="flex:1"></span><button class="btn ghost small" onClick=${() => setPlace(true)}>項目の置き場所</button></div>
+    ${!items.length ? html`<p class="hint">健康に置いた項目がありません。「項目の置き場所」で選べます。</p>` : html`
+    <div class="tl-wrap card dm-wrap"><table class="tl dm">
+      <thead><tr><th class="sticky dm-d">日付</th>${items.map(i => html`<th class="dm-i" title=${i.name}>${i.icon && !/^[a-z]+$/.test(i.icon) ? i.icon : ''} ${i.name}</th>`)}${hasSteps && html`<th class="dm-i" title="ヘルスケアの歩数">👣 歩数</th>`}</tr></thead>
+      <tbody>${days.map(d => html`<tr class=${dayCls(d, today)}><${DayHead} d=${d} />
+        ${items.map(i => { const v = vals[i.id]?.[d]; const x = cellView(i, v); return html`<td class=${'dm-v ' + x.c} title=${v != null && x.c === 'tx' ? v : null}>${x.t}</td>` })}
+        ${hasSteps && html`<td class="dm-v num">${steps[d] != null ? Math.round(steps[d]).toLocaleString() : ''}</td>`}</tr>`)}</tbody>
+      <tfoot><tr><td class="sticky dm-d">計</td>${items.map(i => html`<td class="dm-v num">${days.filter(d => dailyDone(i, vals[i.id]?.[d])).length || ''}</td>`)}
+        ${hasSteps && (xs => html`<td class="dm-v num">${xs.length ? `平均 ${Math.round(avg(xs)).toLocaleString()}` : ''}</td>`)(days.map(d => steps[d]).filter(v => v != null))}</tr></tfoot>
+    </table></div>`}
+    ${place && html`<${PlaceModal} ll=${ll} places=${places} onClose=${() => setPlace(false)} />`}`
 }
 
 // 11 眠る：LifeLog の睡眠（起きた日）とヘルスケアの睡眠時間。差の大きい日はつけ忘れ・つけ間違いの候補

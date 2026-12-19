@@ -373,6 +373,10 @@ function demoLifelog(R) {
       dailyValues.push({ item_id: it.id, day, value: r < 0.05 ? '-' : r < p ? '1' : '0' })
     })
   }
+  // 夕食（文の記録）：日記の「食事など」で見る。乱数の並びを変えないように、日付から決める
+  const dinner = { ...D('夕食', '🍽', 'text', false, 0), position: dailyItems.length }; dailyItems.push(dinner)
+  const MENU = ['カレー', '焼き魚・味噌汁', '鍋', 'パスタ', '外食（そば）', '生姜焼き', '親子丼']
+  for (let d = 60; d >= 0; d--) if (d % 3 !== 2) dailyValues.push({ item_id: dinner.id, day: dayKey(addDays(today, -d)), value: MENU[d % MENU.length] })
   const items = []
   for (let i = 0; i < 90; i++) {
     const c = addDays(today, -Math.floor(R() * 110)), done = R() > 0.3
@@ -512,7 +516,11 @@ function demoLearn(base) {
     if (R() < (wd === 0 || wd === 6 ? 0.7 : 0.45)) ll.dailyValues.push({ item_id: ai.id, day, value: topics[Math.floor(R() * topics.length)] })
     if (R() < 0.8) ll.dailyValues.push({ item_id: words.id, day, value: String(R() < 0.1 ? 0 : 10 + Math.floor(R() * 50)) })
   }
-  return { ld_learn_subjects: subjects, ld_learn_entries: entries, ld_learn_memos: memos, ld_learn_items: demoLearnItems(now) }
+  // 学び → 毎日の記録の手入力（直近2週間に数件）
+  const ago = n => { const d = new Date(now); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+  const logs = [[1, sb.ai, 45, 'Udemy の RAG 講座 2本', 'ベクトル検索の前処理が肝'], [3, sb.eng, 30, 'オンライン英会話', ''], [6, sb.cert, 60, '診断士 過去問（経済学）', '需要曲線のシフトを復習'], [10, sb.ai, 90, 'いけともハンズオンのアーカイブ', '']]
+    .map(([n, s, m, title, note]) => ({ id: uuid(), day: ago(n), subject_id: s?.id || null, minutes: m, title, note, created_at: ago(n) }))
+  return { ld_learn_subjects: subjects, ld_learn_entries: entries, ld_learn_memos: memos, ld_learn_items: demoLearnItems(now), ld_learn_logs: logs }
 }
 
 // 学びの棚のサンプル（架空）：Udemy・オンライン講座・サロンのアーカイブ・番組とその回
