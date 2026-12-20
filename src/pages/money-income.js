@@ -84,7 +84,7 @@ function TaxTable({ years, hist }) {
         ${L('給与所得控除', r => W(r.tax.kyuyoKojo), { sub: true, neg: true })}
         ${L('所得金額調整控除', r => W(r.tax.chosei), { sub: true, neg: true })}
         ${L('合計所得', r => W(r.tax.total))}
-        ${L('社会保険料', r => W(r.tax.deductions.social), { sub: true, neg: true })}
+        ${L('社会保険料・DC の本人掛金', r => W(r.tax.deductions.social), { sub: true, neg: true })}
         ${L('生命・地震保険料控除', r => W(r.tax.deductions.life + r.tax.deductions.quake), { sub: true, neg: true })}
         ${L('扶養・配偶者控除', r => W(r.tax.deductions.fuyo + r.tax.deductions.spouse), { sub: true, neg: true })}
         ${L('基礎控除', r => W(r.tax.deductions.kiso), { sub: true, neg: true })}

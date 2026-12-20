@@ -108,7 +108,7 @@ function BalanceSheet({ s, sim }) {
   const totAt = Object.values(byKind).reduce((x, v) => x + v, 0)
   const debtAt = accounts.filter(a => a.kind === 'loan' || a.kind === 'debt').reduce((x, a) => x + Number(lbAt[a.id]?.amount || 0), 0)
   const snapLabel = d => `${d.slice(0, 4)}年${Number(d.slice(5, 7))}月（${Number(d.slice(5, 7))}/${Number(d.slice(8))}）`
-  const seed = () => api.addMany('ld_accounts', [['普通預金', 'cash'], ['定期預金', 'cash'], ['NISA', 'invest'], ['特定口座', 'invest'], ['iDeCo', 'pension'], ['自宅（時価の目安）', 'realestate'], ['住宅ローン', 'loan']].map(([name, kind]) => ({ name, kind, archived: false })))
+  const seed = () => api.addMany('ld_accounts', [['普通預金', 'cash'], ['定期預金', 'cash'], ['NISA', 'invest'], ['特定口座', 'invest'], ['確定拠出年金（DC）', 'pension'], ['自宅（時価の目安）', 'realestate'], ['住宅ローン', 'loan']].map(([name, kind]) => ({ name, kind, archived: false })))
   if (!accounts.length) return html`<${Empty} icon="🏦" title="個人のバランスシート" text="預金・投資・年金・不動産・ローンなどの科目を作り、ときどき残高を記録します。純資産の推移と、キャッシュフローの出発点になります。"
     action=${html`<div class="row-c"><button class="btn" onClick=${seed}>よく使う科目をまとめて作る</button><button class="btn ghost" onClick=${() => setAcc({ kind: 'cash' })}>1つずつ作る</button></div>`} />
     ${acc && html`<${AccountModal} value=${acc} onClose=${() => setAcc(null)} />`}`
@@ -150,7 +150,7 @@ const NW_GROUPS = [
   { key: 'yen', label: '円預金', color: '#7fb0e6', test: a => a.kind === 'cash' && !/外貨|USD|HKD|ドル/i.test(a.name) },
   { key: 'fx', label: '外貨預金', color: 'var(--s2)', test: a => a.kind === 'cash' && /外貨|USD|HKD|ドル/i.test(a.name) },
   { key: 'inv', label: '投資', color: '#a3a7ae', test: a => a.kind === 'invest' && !/持株/.test(a.name) },
-  { key: 'dc', label: 'DC・iDeCo', color: 'var(--s4)', test: a => a.kind === 'pension' },
+  { key: 'dc', label: 'DC（確定拠出年金）', color: 'var(--s4)', test: a => a.kind === 'pension' },
   { key: 'espp', label: '持株', color: 'var(--s1)', test: a => a.kind === 'invest' && /持株/.test(a.name) },
   { key: 'ins', label: '保険', color: 'var(--s6)', test: a => a.kind === 'insurance' },
   { key: 'other', label: 'その他の資産', color: 'var(--s7)', test: a => a.kind === 'other' },

@@ -39,6 +39,13 @@ export function salaryYear(plan, profile, year) {
   return { months: ms, bonuses: bs, extra: Math.round(extra), gross: ms.reduce((x, m) => x + m.pay, 0) + bs.reduce((x, b) => x + b.amount, 0) + Math.round(extra) }
 }
 
+// DC（iDeCo・企業型DC のマッチング）の本人掛金：その年に払う額（円）。給与のある年・掛金を出す年齢まで
+export function dcOwnYear(plan, age, gross) {
+  const dc = plan?.buckets?.dc
+  if (!dc || !gross || age > Number(dc.until ?? 59)) return 0
+  return (Number(dc.monthly) || 0) * 12 * YEN
+}
+
 // その年の税の計算（給与＋そのほかの所得 otherIncome 円・社会保険料の追加 socialAdd 円）
 export function incomeYear(plan, ctx, year, opt = {}) {
   const { profile, people = [] } = ctx
@@ -53,7 +60,7 @@ export function incomeYear(plan, ctx, year, opt = {}) {
   const hu = T.housingUntil ?? housingUntilDefault(ctx.loans)
   const bal = ctx.loanBal?.[year]
   const input = {
-    year, salary: sal.gross, social: si.total + (opt.socialAdd || 0), otherIncome: opt.otherIncome || 0,
+    year, salary: sal.gross, social: si.total + (opt.socialAdd || 0), otherIncome: opt.otherIncome || 0, shokibo: dcOwnYear(plan, age, sal.gross),
     dependents: kidAges.filter(a => a >= 0).map(a => ({ age: a })), spouseIncome: partner ? (T.spouseIncome ?? 0) * YEN : null,
     childUnder23: kidAges.some(a => a >= 0 && a < 23), lifeIns: T.lifeIns, quake: T.quake, medical: T.medical,
     furusato: fz != null ? Number(fz) * YEN : 0, teigakuPeople: T.teigakuPeople ?? (kids.length + (partner ? 1 : 0)),
