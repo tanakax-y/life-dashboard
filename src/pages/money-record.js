@@ -17,12 +17,14 @@ const daysBetween = (a, b) => Math.round((keyToDate(b) - keyToDate(a)) / 8640000
 export function yenOf(u, x, fx) {
   const ccy = u.ccy || 'JPY', rate = ccy === 'JPY' ? 1 : n(fx?.[ccy])
   if (u.unit === 'shares') { const sh = n(x.shares), pr = n(x.price); if (sh == null || pr == null || rate == null) return null; return (sh * pr * rate) / 10000 }
+  // 自宅：面積（㎡）× ㎡あたりの価格（万円）
+  if (u.unit === 'area') { const ar = n(x.area) ?? n(u.area), pr = n(x.price); if (ar == null || pr == null) return null; return ar * pr }
   const v = n(x.value); if (v == null) return null
   if (ccy === 'JPY') return v
   return rate == null ? null : (v * rate) / 10000
 }
 // 科目の単位（内訳がなければ科目そのものを1行とみなす）
-export const unitsOf = a => { const m = metaOf(a); return m.lines?.length ? m.lines : [{ id: '_', name: a.name, ccy: m.ccy || 'JPY', unit: m.unit || 'amount' }] }
+export const unitsOf = a => { const m = metaOf(a); return m.lines?.length ? m.lines : [{ id: '_', name: a.name, ccy: m.ccy || 'JPY', unit: m.unit || 'amount', ...(m.area != null ? { area: m.area } : {}) }] }
 export const usesFx = a => unitsOf(a).some(u => (u.ccy || 'JPY') !== 'JPY')
 
 // 残高の記録で、内訳の数字を読む（detail がない古い記録は合計だけ）
@@ -35,6 +37,7 @@ const fmtNum = (v, d = 2) => (v == null ? '' : Number(v).toLocaleString('ja-JP',
 export function unitText(u, x) {
   const ccy = u.ccy || 'JPY'
   if (u.unit === 'shares') return `${fmtNum(x.shares, 2)}株 × ${fmtNum(x.price, 2)}${ccy === 'JPY' ? '円' : ccy}`
+  if (u.unit === 'area') return `${fmtNum(x.area ?? u.area, 2)}㎡ × ${fmtNum(x.price, 2)}万円/㎡`
   if (ccy !== 'JPY') return `${fmtNum(x.value, 2)} ${ccy}`
   return ''
 }
@@ -58,6 +61,9 @@ export function RecordModal({ s, onClose }) {
       if (u.unit === 'shares') {
         const fromEspp = /持株/.test(a.name) && espp
         x[u.id] = { shares: prev?.shares ?? (fromEspp ? Number(espp.shares_total) : ''), price: prev?.price ?? (fromEspp ? Number(espp.price) : '') }
+      } else if (u.unit === 'area') {
+        const ar = prev?.area ?? u.area
+        x[u.id] = { area: ar ?? '', price: prev?.price ?? (last?.amount && ar ? round(Number(last.amount) / ar, 2) : '') }
       } else if (u.id === '_' && (u.ccy || 'JPY') === 'JPY') x[u.id] = { value: last?.amount ?? '' }
       else x[u.id] = { value: prev?.value ?? '' }
     }
@@ -67,17 +73,26 @@ export function RecordModal({ s, onClose }) {
   const [touched, setTouched] = useState({})
   const set = (aid, uid, patch) => { setV(o => ({ ...o, [aid]: { ...o[aid], [uid]: { ...o[aid][uid], ...patch } } })); setTouched(t => ({ ...t, [`${aid}/${uid}`]: true })) }
   const totalOf = a => { const ys = unitsOf(a).map(u => yenOf(u, v[a.id][u.id] || {}, fx)); return ys.every(y => y == null) ? null : ys.reduce((s, y) => s + (y || 0), 0) }
+  // 為替：Frankfurter（欧州中央銀行の参照レート）の新しい API → 旧 API → 最新だけなら open.er-api.com の順に試す
+  const rateOf = async (c, d) => {
+    const latest = d >= todayKey()
+    const tries = [
+      [`https://api.frankfurter.dev/v1/${latest ? 'latest' : d}?base=${c}&symbols=JPY`, j => [j.rates?.JPY, j.date, '欧州中央銀行の参照レート（Frankfurter）']],
+      [`https://api.frankfurter.app/${latest ? 'latest' : d}?from=${c}&to=JPY`, j => [j.rates?.JPY, j.date, '欧州中央銀行の参照レート（Frankfurter）']],
+      ...(latest ? [[`https://open.er-api.com/v6/latest/${c}`, j => [j.rates?.JPY, (j.time_last_update_utc ? new Date(j.time_last_update_utc).toISOString().slice(0, 10) : todayKey()), 'ExchangeRate-API の最新レート']]] : []),
+    ]
+    for (const [url, pick] of tries) {
+      try { const r = await fetch(url); if (!r.ok) continue; const [v, dt, src] = pick(await r.json()); if (v) return { v, dt, src } } catch (e) { /* 次を試す */ }
+    }
+    return null
+  }
   const getFx = async () => {
     setFxNote('取得中…')
-    try {
-      const out = {}
-      for (const c of fxNeeded) {
-        const r = await fetch(`https://api.frankfurter.app/${day >= todayKey() ? 'latest' : day}?from=${c}&to=JPY`)
-        const j = await r.json(); if (!j.rates?.JPY) throw new Error('no rate'); out[c] = j.rates.JPY; out._date = j.date
-      }
-      const { _date, ...rates } = out
-      setFx(f => ({ ...f, ...rates })); setFxNote(`${fmtDate(_date)} の欧州中央銀行の参照レート（frankfurter.app）。直してもかまいません`)
-    } catch (e) { setFxNote('取得できませんでした。手で入れてください') }
+    const out = {}, miss = []
+    let info = null
+    for (const c of fxNeeded) { const q = await rateOf(c, day); if (q) { out[c] = round(q.v, 3); info = q } else miss.push(c) }
+    if (Object.keys(out).length) setFx(f => ({ ...f, ...out }))
+    setFxNote(info ? `${fmtDate(info.dt)} の${info.src}。${info.dt !== day ? '休日などでその日のレートがないため、直前の営業日の値です。' : ''}${miss.length ? `${miss.join('・')} は取得できませんでした。` : ''}直してもかまいません` : '取得できませんでした（為替のサイトにつながりません）。手で入れてください')
   }
   const save = () => {
     const fxUsed = Object.fromEntries(Object.entries(fx).filter(([, r]) => n(r) != null).map(([c, r]) => [c, Number(r)]))
@@ -88,7 +103,7 @@ export function RecordModal({ s, onClose }) {
       const plain = !m.lines?.length && (m.ccy || 'JPY') === 'JPY' && (m.unit || 'amount') === 'amount'
       let detail = null
       if (!plain) {
-        const one = u => { const x = v[a.id][u.id] || {}; return { ...(u.unit === 'shares' ? { shares: n(x.shares), price: n(x.price) } : { value: n(x.value) }), yen: yenOf(u, x, fx) } }
+        const one = u => { const x = v[a.id][u.id] || {}; return { ...(u.unit === 'shares' ? { shares: n(x.shares), price: n(x.price) } : u.unit === 'area' ? { area: n(x.area), price: n(x.price) } : { value: n(x.value) }), yen: yenOf(u, x, fx) } }
         detail = m.lines?.length ? { lines: units.map(u => ({ id: u.id, name: u.name, ccy: u.ccy || 'JPY', unit: u.unit || 'amount', ...one(u) })) } : one(units[0])
         if (units.some(u => (u.ccy || 'JPY') !== 'JPY')) detail.fx = Object.fromEntries(units.filter(u => (u.ccy || 'JPY') !== 'JPY').map(u => [u.ccy, fxUsed[u.ccy]]))
       }
@@ -103,6 +118,9 @@ export function RecordModal({ s, onClose }) {
     if (u.unit === 'shares') return html`<div class="rec-shares">
       <div class="inp-u"><input class=${cls(ed && 'edited')} type="number" step="any" inputmode="decimal" value=${x.shares} onInput=${e => set(a.id, u.id, { shares: e.target.value })} /><span>株</span></div>
       <div class="inp-u"><span>×</span><input class=${cls(ed && 'edited')} type="number" step="any" inputmode="decimal" value=${x.price} onInput=${e => set(a.id, u.id, { price: e.target.value })} /><span>${ccy === 'JPY' ? '円' : ccy}</span></div></div>`
+    if (u.unit === 'area') return html`<div class="rec-shares">
+      <div class="inp-u"><input class=${cls(ed && 'edited')} type="number" step="any" inputmode="decimal" value=${x.price} onInput=${e => set(a.id, u.id, { price: e.target.value })} /><span>万円/㎡</span></div>
+      <div class="inp-u"><span>×</span><input class=${cls(ed && 'edited')} type="number" step="any" inputmode="decimal" value=${x.area} onInput=${e => set(a.id, u.id, { area: e.target.value })} /><span>㎡</span></div></div>`
     return html`<div class="inp-u"><input class=${cls(ed && 'edited')} type="number" step="any" inputmode="decimal" value=${x.value} onInput=${e => set(a.id, u.id, { value: e.target.value })} /><span>${CCY_UNIT[ccy]}</span></div>`
   }
   const yenCell = (y, a) => html`<span class="rec-yen">${y != null ? `${fmtNum(round(y, 2))}万円` : a && lb[a.id] ? html`<small class="muted" title="前回の記録（円換算の合計）">前回 ${fmtNum(round(Number(lb[a.id].amount), 2))}万円</small>` : ''}</span>`
@@ -121,7 +139,7 @@ export function RecordModal({ s, onClose }) {
         <div class="rec-row">
           <div class="rec-name"><span><i class="sw" style=${{ background: `var(--${KIND_SW[a.kind] || 's6'})` }}></i>${a.name}</span>${age(a)}</div>
           ${multi ? html`<div class="rec-sub muted small">内訳の合計</div>` : input(a, units[0])}
-          ${multi || (units[0].ccy || 'JPY') !== 'JPY' || units[0].unit === 'shares' ? yenCell(t, a) : html`<span class="rec-yen"></span>`}
+          ${multi || (units[0].ccy || 'JPY') !== 'JPY' || units[0].unit === 'shares' || units[0].unit === 'area' ? yenCell(t, a) : html`<span class="rec-yen"></span>`}
         </div>
         ${multi && units.map(u => html`<div class="rec-row line"><div class="rec-name"><span>${u.name}</span></div>${input(a, u)}${yenCell(yenOf(u, v[a.id][u.id] || {}, fx))}</div>`)}
       </div>`
@@ -133,18 +151,19 @@ const KIND_SW = { cash: 's1', fx: 's2', invest: 's3', pension: 's7', realestate:
 // 科目の設定：名前・種類・通貨・入れ方・内訳
 export function AccountModal({ value, onClose }) {
   const m0 = metaOf(value)
-  const [v, setV] = useState(() => ({ name: value.name || '', kind: value.kind || 'cash', archived: !!value.archived, ccy: m0.ccy || 'JPY', unit: m0.unit || 'amount', lines: (m0.lines || []).map(l => ({ ...l })) }))
+  const [v, setV] = useState(() => ({ name: value.name || '', kind: value.kind || 'cash', archived: !!value.archived, ccy: m0.ccy || 'JPY', unit: m0.unit || 'amount', area: m0.area ?? '', lines: (m0.lines || []).map(l => ({ ...l })) }))
   const set = p => setV(o => ({ ...o, ...p }))
   const setLine = (i, p) => setV(o => ({ ...o, lines: o.lines.map((l, j) => (j === i ? { ...l, ...p } : l)) }))
   const save = () => {
     const meta = { ...m0, ccy: v.ccy, unit: v.unit, lines: v.lines.filter(l => l.name.trim()) }
+    if (v.unit === 'area' && n(v.area) != null) meta.area = Number(v.area); else delete meta.area
     if (!meta.lines.length) delete meta.lines
     const row = { name: v.name.trim() || '科目', kind: v.kind, archived: v.archived, meta }
     value.id ? api.update('ld_accounts', value.id, row) : api.add('ld_accounts', row)
     onClose()
   }
   const sel = (val, opts, on) => html`<select value=${val} onChange=${e => on(e.target.value)}>${opts.map(([k, l]) => html`<option value=${k} selected=${val === k}>${l}</option>`)}</select>`
-  const UNITS = [['amount', '金額'], ['shares', '株数 × 株価']]
+  const UNITS = [['amount', '金額'], ['shares', '株数 × 株価'], ['area', '㎡ × ㎡あたりの価格']]
   return html`<${Modal} title=${value.id ? '科目を編集' : '科目を追加'} onClose=${onClose} footer=${html`
     ${value.id && html`<button class="btn danger ghost" onClick=${() => { if (confirm('この科目と残高の記録を削除しますか？')) { api.remove('ld_accounts', value.id); onClose() } }}>削除</button>`}
     <span style="flex:1"></span><button class="btn ghost" onClick=${onClose}>キャンセル</button><button class="btn" onClick=${save}>保存</button>`}>
@@ -152,7 +171,8 @@ export function AccountModal({ value, onClose }) {
       <div class="field full"><label>名前</label><input value=${v.name} placeholder="例：SBI証券" onInput=${e => set({ name: e.target.value })} /></div>
       <div class="field"><label>種類</label>${sel(v.kind, Object.entries(KIND_LABEL), k => set({ kind: k }))}</div>
       ${!v.lines.length && html`<div class="field"><label>通貨</label>${sel(v.ccy, CCYS.map(([k, l]) => [k, `${l}（${k}）`]), k => set({ ccy: k }))}</div>
-        <div class="field"><label>入れ方</label>${sel(v.unit, UNITS, k => set({ unit: k }))}</div>`}
+        <div class="field"><label>入れ方</label>${sel(v.unit, UNITS, k => set({ unit: k, ...(k === 'area' ? { ccy: 'JPY' } : {}) }))}</div>
+        ${v.unit === 'area' && html`<div class="field"><label>面積（㎡）</label><input type="number" step="any" value=${v.area} onInput=${e => set({ area: e.target.value })} /></div>`}`}
       <div class="field full"><label>内訳（任意）</label>
         <p class="muted small" style="margin:0 0 6px">口座が複数ある・円建てと米ドル建てがある、などのときに。記録の画面で内訳ごとに入れると、合計を円に直して科目の残高にします。</p>
         ${v.lines.length > 0 && html`<table class="tbl small edit"><thead><tr><th>内訳の名前</th><th>通貨</th><th>入れ方</th><th></th></tr></thead><tbody>

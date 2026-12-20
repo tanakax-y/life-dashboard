@@ -262,7 +262,7 @@ export function defaultPlan(profile, people) {
 export const EXP_COL = { living: 'living', leisure: 'leisure', car: 'living', housing: 'housing', insurance: 'insurance', care: 'other', other: 'other' }
 export const EXPENSE_TYPES = { living: '生活費', housing: '住居', insurance: '保険', car: '車', leisure: 'ゆとり', care: '介護', other: 'その他' }
 
-// バランスシートから「運用に回る金融資産」を計算（不動産は除く・住宅ローンは住居費で計上するため差し引かない）
+// バランスシートから「運用に回る金融資産」を計算（自宅は除く・住宅ローンは住居費で計上するため差し引かない）
 export const isFxAccount = a => a.kind === 'cash' && /外貨|USD|HKD|EUR|ドル|ユーロ/i.test(a.name || '')
 export function financialAssets(accounts, balances) {
   const latest = latestBalances(accounts, balances)

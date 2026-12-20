@@ -4,7 +4,7 @@ import { api, S } from '../store.js'
 import { Card, Empty, Pill, FormModal, Modal, Stat, Tabs, useLocal } from '../ui.js'
 import { Icon } from '../icons.js'
 import { Columns, StackedColumns, LineChart, Legend } from '../charts.js'
-import { yen, ymKey, ymAdd, ymLabel, thisYm, buildMatrix, dailyTable, finSettings, saveFinSettings, targetFor, seedCategories, catColor, applyRules, groupOf, ledger } from '../fin.js'
+import { yen, ymKey, ymAdd, ymLabel, thisYm, buildMatrix, dailyTable, isDaily, finSettings, saveFinSettings, targetFor, seedCategories, catColor, applyRules, groupOf, ledger } from '../fin.js'
 
 const SRC = { manual: '手入力', gmail: 'Gmail', mf_csv: 'MoneyForward', excel: 'Excel', sbi_csv: 'SBI', lifelog: 'LifeLog' }
 const sp = v => (v ? -v : 0) // 支出を正に
@@ -46,22 +46,19 @@ export function Kakei({ s }) {
   // 年ごとの積み上げ（日・月と同じ分類で色をそろえる）
   const yearRows = m.years.map(y => { const values = {}; for (const r of exp) { const v = sp(r.years[y] || 0); if (!v) continue; const k = top.includes(r) ? r.id : 'other'; values[k] = (values[k] || 0) + v } return { label: `${String(y).slice(2)}年`, y, values } })
   // 日ごとの積み上げ（選んだ月。家計の集計に入る明細を、その日の分類ごとに）
-  const monthsIn = Array.from({ length: 12 }, (_, i) => i + 1).filter(mo => exp.some(r => r.months[mo]))
-  const dMo = monthsIn.includes(dayMo) ? dayMo : monthsIn[monthsIn.length - 1] || 1
+  // 日ごと：「毎日の支出」の明細（珈琲・昼食など、日付のある明細）を項目ごとに。家計の分類は月の合計で入っているので日に分けられない
+  const fset = finSettings()
+  const cm = Object.fromEntries(cats.map(c => [c.id, c])), ymsDaily = new Set(tx.filter(t => t.date.startsWith(String(year)) && isDaily(t, cm)).map(t => Number(t.date.slice(5, 7))))
+  const monthsIn = Array.from({ length: 12 }, (_, i) => i + 1).filter(mo => ymsDaily.has(mo))
+  const dMo = monthsIn.includes(dayMo) ? dayMo : monthsIn[monthsIn.length - 1] || Number(todayKey().slice(5, 7))
   const dYm = `${year}-${String(dMo).padStart(2, '0')}`
-  const nDays = new Date(year, dMo, 0).getDate()
-  const expIds = new Set(exp.map(r => r.id)), topIds = new Set(top.map(r => r.id))
-  const dayRows = Array.from({ length: nDays }, (_, i) => ({ label: `${i + 1}`, d: i + 1, values: {} }))
-  for (const t of yearTx) {
-    if (!t.date.startsWith(dYm)) continue
-    const id = t.category_id || ''; if (!expIds.has(id)) continue
-    const row = dayRows[Number(t.date.slice(8, 10)) - 1]; if (!row) continue
-    const k = topIds.has(id) ? id : 'other'
-    row.values[k] = (row.values[k] || 0) - (Number(t.amount) || 0)
-  }
-  for (const r of dayRows) for (const k of Object.keys(r.values)) if (r.values[k] < 0) r.values[k] = 0
-  const dayTot = dayRows.map(r => Object.values(r.values).reduce((a, v) => a + v, 0))
-  const dayN = dYm === ymKey(todayKey()) ? Number(todayKey().slice(8, 10)) : nDays
+  const dt = dailyTable(tx, cats, fset, dYm)
+  const dItems = [...dt.items].sort((a, b) => (dt.colTotals[b] || 0) - (dt.colTotals[a] || 0))
+  const dTop = dItems.slice(0, 6), DCOL = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s7)']
+  const dKeys = [...dTop.map((k, i) => ({ key: k, label: k, color: DCOL[i] })), ...(dItems.length > 6 ? [{ key: '他の項目', label: '他の項目', color: 'var(--muted2)' }] : [])]
+  const dayRows = dt.days.map((d, i) => { const values = {}; for (const [k, v] of Object.entries(d.by)) { if (v <= 0) continue; const kk = dTop.includes(k) ? k : '他の項目'; values[kk] = (values[kk] || 0) + v } return { label: `${i + 1}`, d: i + 1, values } })
+  const dayTot = dt.days.map(d => d.total)
+  const dayN = Math.max(1, dt.elapsed)
   const dayMed = [...dayTot.slice(0, dayN)].sort((a, b) => a - b)[Math.floor(dayN / 2)] || 0
   const chartM = { l: 34, r: 4, t: 6, b: 22 }
   // 表の並べ替え：列の見出しを押すたびに 多い順 → 少ない順 → 元の順
@@ -86,14 +83,13 @@ export function Kakei({ s }) {
       <${Stat} label=${`${year}年の収入`} value=${income ? yen(income) : '—'} sub=${income ? `収支 ${yen(income + totY, { sign: true })}` : '給与などを入れると収支が出ます'} />
       <${Stat} label="明細の件数" value=${`${yearTx.length.toLocaleString()}件`} sub=${`未分類 ${yearTx.filter(t => !t.category_id).length}件${outN ? `・集計外 ${outN}件` : ''}`} />
     </div>
-    <${Card} title="支出：日・月・年" sub=${`${year}年に多い分類から6つと、その他（3つとも同じ色）。日ごとは選んだ月の毎日`}
-      right=${html`<div class="month-nav small"><button class="icon-btn" disabled=${monthsIn.indexOf(dMo) <= 0} onClick=${() => setDayMo(monthsIn[monthsIn.indexOf(dMo) - 1])} aria-label="前の月"><${Icon} name="chevl" /></button><b>${dMo}月の日ごと</b><button class="icon-btn" disabled=${monthsIn.indexOf(dMo) >= monthsIn.length - 1} onClick=${() => setDayMo(monthsIn[monthsIn.indexOf(dMo) + 1])} aria-label="次の月"><${Icon} name="chev" /></button></div>`}>
-      <${Legend} items=${keys.map(k => ({ label: k.label, color: k.color }))} />
+    <${Card} title="支出：日・月・年" sub=${`左：毎日の支出（珈琲・昼食など日付のある明細を項目ごとに。家計の分類は月の合計で入っているため日には分けられません）。中・右：${year}年に多い分類から6つと、その他（同じ色）`}
+      right=${html`<div class="month-nav small"><button class="icon-btn" disabled=${monthsIn.indexOf(dMo) <= 0} onClick=${() => setDayMo(monthsIn[monthsIn.indexOf(dMo) - 1])} aria-label="前の月"><${Icon} name="chevl" /></button><b>${dMo}月の毎日</b><button class="icon-btn" disabled=${monthsIn.indexOf(dMo) >= monthsIn.length - 1} onClick=${() => setDayMo(monthsIn[monthsIn.indexOf(dMo) + 1])} aria-label="次の月"><${Icon} name="chev" /></button></div>`}>
       <div class="spend3">
-        <div><h4 class="sub-h">${dMo}月の日ごと <small class="muted">合計 ${yen(dayTot.reduce((a, v) => a + v, 0))}・1日の中央値 ${yen(dayMed)}</small></h4>
-          <${StackedColumns} legend=${false} keys=${keys} rows=${dayRows} height=${170} yFmt=${yenTick} margin=${chartM} every=${5} tipTitle=${r => `${dMo}月${r.d}日（${WD[new Date(year, dMo - 1, r.d).getDay()]}）`} /></div>
+        <div><h4 class="sub-h">${dMo}月の毎日の支出 <small class="muted">合計 ${yen(dt.spent ?? 0)}・1日の中央値 ${yen(dayMed)}${dt.target ? `・目標 1日 ${yen(dt.target)}` : ''}</small></h4>
+          ${dKeys.length ? html`<${StackedColumns} keys=${dKeys} rows=${dayRows} height=${170} yFmt=${yenTick} margin=${chartM} every=${5} tipTitle=${r => `${dMo}月${r.d}日（${WD[new Date(year, dMo - 1, r.d).getDay()]}）`} />` : html`<div class="empty-chart">この月の毎日の支出はまだありません</div>`}</div>
         <div><h4 class="sub-h">${year}年の月ごと <small class="muted">月平均 ${yen(sp(totY / m.nMonths))}</small></h4>
-          <${StackedColumns} legend=${false} keys=${keys} rows=${stackRows.map(r => ({ ...r, label: r.label.replace('月', '') }))} height=${170} yFmt=${yenTick} margin=${chartM} every=${1} tipTitle=${r => `${year}年${r.label}月`} /></div>
+          <${StackedColumns} keys=${keys} rows=${stackRows.map(r => ({ ...r, label: r.label.replace('月', '') }))} height=${170} yFmt=${yenTick} margin=${chartM} every=${1} tipTitle=${r => `${year}年${r.label}月`} /></div>
         <div><h4 class="sub-h">年ごと <small class="muted">${m.years[0]}〜${m.years[m.years.length - 1]}年</small></h4>
           <${StackedColumns} legend=${false} keys=${keys} rows=${yearRows} height=${170} yFmt=${yenTick} margin=${chartM} every=${1} tipTitle=${r => `${r.y}年`} /></div>
       </div>
