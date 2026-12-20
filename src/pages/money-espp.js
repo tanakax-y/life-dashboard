@@ -1,6 +1,8 @@
 // お金：持株会（拠出・奨励金・株数・平均取得単価・時価・配当・税・再投資）。月ごとの記録は ld_espp_months（金額は万円、株価・1株配当は円）
 // 実績のあとは、月ごとに試算する（掛金・奨励金で買い付け、基準日の株数×1株配当の配当を税引後で翌月に再投資、株式分割は効力の月に株数を増やす）
-import { html, useState, useMemo, useEffect, useRef, cls, round } from '../lib.js'
+import { html, useState, useMemo, useEffect, useRef, cls, round, rng, gauss, ageAt } from '../lib.js'
+import { incomeYear } from '../income.js'
+import { currentPlan } from '../derived.js'
 import { api } from '../store.js'
 import { Card, Stat, Tabs, Modal, Empty, useLocal } from '../ui.js'
 import { LineChart, Columns, Legend, manTick } from '../charts.js'
@@ -182,6 +184,20 @@ export function Espp({ s }) {
   const byYear = {}
   for (const r of all) { if (!r.div_gross) continue; const y = r.ym.slice(0, 4); const o = (byYear[y] ||= { gross: 0, net: 0, tax: 0, fc: false }); o.gross += n(r.div_gross); o.tax += n(r.div_tax); o.net += n(r.div_gross) - n(r.div_tax); if (r.forecast) o.fc = true }
   const years = Object.entries(byYear).filter(([y]) => Number(y) >= Number(cur.slice(0, 4)) - 9 && Number(y) <= Number(cur.slice(0, 4)) + 5)
+  // 配当の増減の内訳：同じ回（1年前の同じ月）と比べ、1株配当の変化（増配）と基準日の株数の変化（再投資＋拠出）に分ける。単位は今の株数（分割後）にそろえる
+  const pays = all.filter(r => n(r.div_gross) > 0).map(r => {
+    const R = ymAdd(r.ym, -3), shR = all.find(q => q.ym === R)?.shares, f = splitsAfter(cfg.splits, R)
+    const dps = r.dps != null ? n(r.dps) : shR ? n(r.div_gross) * 10000 / shR : null
+    return { ym: r.ym, sh: shR != null ? shR * f : null, d: dps != null ? dps / f : null, net: n(r.div_gross) * (1 - TAXR), fc: !!r.forecast }
+  })
+  const decomp = {}
+  for (const p of pays) {
+    const q = pays.find(x => x.ym === ymAdd(p.ym, -12)), y = p.ym.slice(0, 4), o = (decomp[y] ||= { net: 0, dps: 0, sh: 0, fc: false, d: [] })
+    o.net += p.net; if (p.fc) o.fc = true; o.d.push(p)
+    if (q && p.sh != null && q.sh != null && p.d != null && q.d != null) { o.dps += q.sh * (p.d - q.d) / 10000 * (1 - TAXR); o.sh += (p.sh - q.sh) * p.d / 10000 * (1 - TAXR) }
+  }
+  const cy = Number(cur.slice(0, 4))
+  const decompRows = Object.entries(decomp).filter(([y]) => Number(y) >= cy - 2 && Number(y) <= cy + 3)
   return html`
     <div class="stats">
       <${Stat} label=${nowR?.forecast ? `時価（${ymLabel(nowR.ym)}・試算）` : `時価（${ymLabel(lastV?.ym || last.ym)}末）`} value=${man1((nowR || lastV)?.value)} sub=${(nowR || lastV)?.price ? `株価 ${yen((nowR || lastV).price)}${nowR?.forecast ? '（前提）' : ''}` : ''} />
@@ -215,8 +231,12 @@ export function Espp({ s }) {
         <${Columns} height=${240} data=${years.map(([y, o]) => ({ x: Number(y), label: y.slice(2), value: divMode === 'net' ? o.net : o.gross, color: o.fc ? 'color-mix(in srgb, var(--s4) 45%, transparent)' : 'var(--s4)', o }))} maxY=${Math.max(0, ...years.map(([, o]) => o.gross))} yFmt=${v => round(v, 1)} color="var(--s4)"
           tipFmt=${d => html`<b>${d.x}年${d.o.fc ? '（試算を含む）' : ''}</b><div>税引前 ${man1(d.o.gross)}</div><div>税（${ESPP_TAX}%） ${man1(d.o.tax)}</div><div>税引後 <b>${man1(d.o.net)}</b></div>`} />
         <p class="hint">配当は基準日（3月末・9月末）の株数 × 1株配当。税 ${ESPP_TAX}% が引かれた額が、翌月に株の買い付けに回ります。</p>
+        <table class="tbl small" style="margin-top:6px"><thead><tr><th>年</th><th class="num">税引後</th><th class="num">前年差</th><th class="num">増配</th><th class="num">株数</th></tr></thead>
+          <tbody>${decompRows.map(([y, o]) => { const sg = v => (Math.abs(v) < 0.05 ? '' : (v > 0 ? '+' : '') + r1(v)); return html`<tr class=${cls(o.fc && 'dim')} title=${'1株配当（分割後）：' + o.d.map(p => `${Number(p.ym.slice(5))}月 ${r1(p.d)}円`).join('・')}><td>${y}${o.fc ? '*' : ''}</td><td class="num">${r1(o.net)}</td><td class="num b">${sg(o.dps + o.sh)}</td><td class="num">${sg(o.dps)}</td><td class="num">${sg(o.sh)}</td></tr>` })}</tbody></table>
+        <p class="hint">万円。* は試算を含む年。「株数」は前の年の配当の再投資と毎月・賞与の拠出・奨励金で株が増えた分、「増配」は1株配当が変わった分（行にカーソルで1株配当）。試算の1株配当は「試算の前提」の1株配当の表（会社の発表）と伸び率（いま 年 ${n(cfg.dpsGrowth)}%）から。</p>
       <//>
     </div>
+    <${EsppVsCard} s=${s} rows=${rows} cfg=${cfg} />
     <${EsppCfgCard} cfg=${cfg} open=${showCfg} setOpen=${setShowCfg} balance=${balance} fc=${fc} />
     <${EsppTable} all=${all} cur=${cur} onEdit=${r => !r.forecast && setEdit(r)} onAdd=${() => setEdit({ ym: rows.some(r => r.ym === cur) ? ymAdd(cur, 1) : cur })} />
     ${edit && html`<${EsppModal} rows=${rows} s=${s} init=${edit} onClose=${() => setEdit(null)} />`}`
@@ -341,5 +361,90 @@ function EsppModal({ rows, s, init, onClose }) {
       ${espAcc && html`<label class="check full"><input type="checkbox" checked=${syncBs} onChange=${e => setSyncBs(e.target.checked)} /> バランスシートの「${espAcc.name}」にも月末の時価を記録する</label>`}
     </div>
     <p class="hint">空欄の買付株数・持株数・平均取得単価・時価は、前の月の記録と今月の拠出・株価から計算します。持株会の報告書の数字があれば、その数字を入れてください。</p>
+  <//>`
+}
+
+/* 持株会か、特定口座・NISA のインデックスか（同じ手取りのお金を毎月入れたら、65歳でいくら残るか）
+   - 持株会：掛金 ＋ 奨励金（給与として課税：限界税率ぶんを手取りから払う）で株を買う。配当は毎回 20.315% 引かれて再投資。売るときに利益へ 20.315%
+   - 特定：同じ現金（掛金 ＋ 奨励金にかかる税）で投信を買う。分配なし、売るときに利益へ 20.315%。NISA は税なし
+   - 毎月のリターンは対数正規。株と指数は相関 ρ。期待リターン（算術平均）は同じに置き、持株の上乗せは動かして見る */
+export function esppVsIndex({ monthly = 3, inc = 0.1, tm = 0.44, years = 20, hold = 0, muI = 0.07, sigI = 0.16, muS = 0.07, sigS = 0.27, rho = 0.6, dy = 0.025, n = 3000, seed = 11 }) {
+  const rand = rng(seed), M = years * 12, H = (years + hold) * 12
+  const par = (mu, sig) => { const s = Math.sqrt(Math.log(1 + sig * sig / ((1 + mu) * (1 + mu)))); return [(Math.log(1 + mu) - s * s / 2) / 12, s / Math.sqrt(12)] }
+  const [ms, ss] = par(muS, sigS), [mi, si] = par(muI, sigI), rc = Math.sqrt(1 - rho * rho)
+  const E = [], T = [], N = [], cash = monthly * (1 + inc * tm) * M
+  for (let p = 0; p < n; p++) {
+    let e = 0, eb = 0, x = 0, xb = 0
+    for (let t = 0; t < H; t++) {
+      if (t < M) { e += monthly * (1 + inc); eb += monthly * (1 + inc); const c = monthly * (1 + inc * tm); x += c; xb += c }
+      const z1 = gauss(rand), z2 = rho * z1 + rc * gauss(rand)
+      const div = e * dy / 12
+      e = e * Math.exp(ms + ss * z1) - div * TAXR; eb += div * (1 - TAXR)
+      x = x * Math.exp(mi + si * z2)
+    }
+    E.push(e - TAXR * Math.max(0, e - eb)); T.push(x - TAXR * Math.max(0, x - xb)); N.push(x)
+  }
+  const st = a => { const s = [...a].sort((u, v) => u - v), q = f => s[Math.min(s.length - 1, Math.floor(f * s.length))]; return { mean: a.reduce((u, v) => u + v, 0) / a.length, p10: q(0.1), p50: q(0.5), p90: q(0.9), loss: a.filter(v => v < cash).length / a.length } }
+  let win = 0; for (let i = 0; i < n; i++) if (E[i] > T[i]) win++
+  return { cash, espp: st(E), toku: st(T), nisa: st(N), win: win / n }
+}
+// 株価の実績（分割で直した月末の株価）から、年率のリターンと変動
+export function esppPriceStats(rows, yearsBack) {
+  const px = rows.filter(r => r.adjPrice > 0).map(r => ({ ym: r.ym, p: r.adjPrice }))
+  if (px.length < 13) return null
+  const last = px[px.length - 1], from = yearsBack ? ymAdd(last.ym, -12 * yearsBack) : px[0].ym
+  const v = px.filter(r => r.ym >= from)
+  const lr = v.slice(1).map((r, i) => Math.log(r.p / v[i].p))
+  const m = lr.reduce((a, b) => a + b, 0) / lr.length, sd = Math.sqrt(lr.reduce((a, b) => a + (b - m) ** 2, 0) / (lr.length - 1))
+  const yrs = ymDiff(v[0].ym, last.ym) / 12
+  return { from: v[0].ym, to: last.ym, cagr: (last.p / v[0].p) ** (1 / yrs) - 1, vol: sd * Math.sqrt(12) }
+}
+
+function EsppVsCard({ s, rows, cfg }) {
+  const ap = finSettings().asset_plan || {}
+  const st10 = useMemo(() => esppPriceStats(rows, 10), [rows]), stAll = useMemo(() => esppPriceStats(rows, 0), [rows])
+  // 奨励金の手取り：給与として所得税（復興税込み）と住民税がかかる。限界税率は「収入と税」の来年の計算から
+  const tx = useMemo(() => {
+    try { const y = Number(thisYm().slice(0, 4)) + 1, a = incomeYear(currentPlan(s), { profile: s.profile, people: s.ld_people, loans: s.ld_loans || [] }, y); return { y, it: a.tax.marginal, taxable: a.tax.taxable, gross: a.gross } } catch (e) { return null }
+  }, [s.ld_cf_plans, s.profile, s.ld_people])
+  const age = s.profile?.birthday ? ageAt(s.profile.birthday, new Date()) : 45, ra = s.profile?.retire_age || 65
+  const [w, setW] = useState(() => ({ monthly: 3, prem: 0, sigS: Math.min(40, Math.max(15, Math.round((st10?.vol ?? 0.27) * 100))), muI: Number(ap.invest?.rate) || 5, rho: 0.6, years: Math.max(1, ra - age) }))
+  const tm = tx ? tx.it * 1.021 + 0.1 : 0.44
+  const inc = n(cfg.incentivePct) / 100
+  const dy = 0.025
+  const P = { monthly: w.monthly, inc, tm, years: w.years, muI: w.muI / 100, sigI: 0.16, muS: (w.muI + w.prem) / 100, sigS: w.sigS / 100, rho: w.rho, dy }
+  const r = useMemo(() => esppVsIndex(P), [JSON.stringify(P)])
+  // 中央値で並ぶには、持株が指数より年に何%多く稼ぐ必要があるか（二分法）
+  const be = useMemo(() => {
+    let lo = -0.03, hi = 0.08
+    for (let k = 0; k < 9; k++) { const mid = (lo + hi) / 2, q = esppVsIndex({ ...P, muS: P.muI + mid, n: 1200 }); if (q.espp.p50 > q.toku.p50) hi = mid; else lo = mid }
+    return (lo + hi) / 2
+  }, [JSON.stringify({ ...P, muS: 0 })])
+  const S = (k, label, min, max, step, fmt) => html`<div class="range-row"><span>${label}</span><input type="range" min=${min} max=${max} step=${step} value=${w[k]} onInput=${e => setW({ ...w, [k]: Number(e.target.value) })} /><b>${fmt(w[k])}</b></div>`
+  const row = (label, q, note) => html`<tr><td>${label}<div class="muted small">${note}</div></td><td class="num">${r1(q.mean)}</td><td class="num b">${r1(q.p50)}</td><td class="num">${r1(q.p10)}</td><td class="num">${r1(q.p90)}</td><td class=${cls('num', q.loss > 0.1 && 'neg')}>${Math.round(q.loss * 100)}%</td></tr>`
+  const incNet = inc * (1 - tm)
+  return html`<${Card} title=${`毎月${w.monthly}万円：持株会か、特定口座・NISA のインデックスか`} sub=${`${age}歳から${ra - 1}歳まで毎月入れ続け、${ra}歳で売ったときの手取り（万円）。同じ手取りのお金で比べています：持株会は掛金＋奨励金で株を買い、奨励金にかかる税（限界税率 ${round(tm * 100, 1)}%）は給与から引かれる。特定・NISA には「掛金＋その税」を入れる`}>
+    <div class="grid g-2-1">
+      <div>
+        <table class="tbl small"><thead><tr><th></th><th class="num">平均</th><th class="num">中央値</th><th class="num">下位10%</th><th class="num">上位10%</th><th class="num">元本割れ</th></tr></thead>
+          <tbody>
+            ${row('持株会（奨励金 ' + round(inc * 100, 1) + '%）', r.espp, `配当は毎回 ${ESPP_TAX}% 引かれて再投資・売るとき利益に ${ESPP_TAX}%`)}
+            ${row('特定口座のインデックス', r.toku, `分配なし・売るとき利益に ${ESPP_TAX}%`)}
+            ${row('NISA のインデックス（枠があれば）', r.nisa, '税なし')}
+          </tbody></table>
+        <p class="small">投じる手取り ${r1(r.cash)}万円。<b>持株会が特定口座を上回るのは ${Math.round(r.win * 100)}% の人生</b>。${be > 0 ? html`中央値で並ぶには、持株が指数より年 <b>${round(be * 100, 1)}%</b> 多く稼ぐ必要があります（変動による目減りと配当の税を、奨励金で埋めきれない分）。` : html`持株の期待リターンが指数より年 <b>${round(-be * 100, 1)}%</b> 低くても、中央値では並びます（奨励金が目減りと配当の税を上回る）。`}</p>
+        <p class="muted small">奨励金 ${round(inc * 100, 1)}% は手取りで ${round(incNet * 100, 1)}%（${tx ? `${tx.y}年の課税所得 ${man1(tx.taxable / 10000)}・所得税の限界税率 ${Math.round(tx.it * 100)}%＋住民税 10%` : '限界税率は仮'}）。同じ期待リターンでも、変動が大きい1社の株は複利の目減り（変動²÷2）が大きく、持株 ${w.sigS}% なら年 ${round((w.sigS / 100) ** 2 / 2 * 100, 1)}%、指数 16% なら年 1.3%。配当への課税（利回り ${dy * 100}% × ${ESPP_TAX}%）で年 ${round(dy * TAXR * 100, 2)}% 。奨励金の上乗せは入れた年だけ、目減りは毎年続きます。</p>
+      </div>
+      <div>
+        ${S('monthly', '毎月の額', 1, 10, 1, v => `${v}万円`)}
+        ${S('prem', '持株の期待リターン（指数との差）', -3, 5, 0.5, v => `${v > 0 ? '+' : ''}${v}%/年`)}
+        ${S('sigS', '持株の変動（標準偏差）', 15, 40, 1, v => `${v}%`)}
+        ${S('muI', '指数の期待リターン', 2, 9, 0.5, v => `${v}%/年`)}
+        ${S('rho', '持株と指数の連動（相関）', 0, 0.9, 0.1, v => round(v, 1))}
+        ${S('years', '入れ続ける年数', 1, 30, 1, v => `${v}年`)}
+        <p class="muted small">株価の実績（分割で直した月末）：${st10 ? `直近10年 年率 ${round(st10.cagr * 100, 1)}%・変動 ${round(st10.vol * 100, 1)}%` : ''}${stAll ? `／${ymLabel(stAll.from)}から 年率 ${round(stAll.cagr * 100, 1)}%・変動 ${round(stAll.vol * 100, 1)}%` : ''}。過去の上昇は将来の期待リターンの根拠になりにくいので、既定は「指数と同じ期待リターン」です。指数の期待リターンの既定は「資産の区分」の証券の計画（${ap.invest?.rate != null ? `年 ${ap.invest.rate}%` : '未設定なら 5%'}）。</p>
+      </div>
+    </div>
+    <p class="hint">この比較に入っていないこと：① 持株会は「自由に切り崩せない」前提（引き出して売れるなら、奨励金をもらってすぐ分散するのがいちばん有利）。② 給与と同じ会社への集中（会社の業績が悪いとき、収入と資産が同時に傷む）。③ 奨励金に社会保険料がかかる場合は、手取りがさらに少し減る。④ 持株会の事務手数料・投信の信託報酬。</p>
   <//>`
 }
