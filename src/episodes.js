@@ -40,19 +40,21 @@ export const previewFeed = (feed, filter) => call({ mode: 'preview', feed, filte
 let autoAt = 0
 export function autoRefresh(programs) {
   if (S.backend?.demo || Date.now() - autoAt < 30 * 60e3) return
-  const old = programs.filter(p => p.data?.feed && (!p.data.feed_at || Date.now() - Date.parse(p.data.feed_at) > STALE_H * 3600e3))
+  const old = programs.filter(p => canFeed(p) && (!p.data?.feed_at || Date.now() - Date.parse(p.data.feed_at) > STALE_H * 3600e3))
   if (!old.length) return
   autoAt = Date.now()
   refreshEpisodes(old.length === 1 ? old[0].id : null, { quiet: true })
 }
 
 // 取得元の書き方 → 見出し
+const one = f => (/^apple:|podcasts\.apple\.com|itunes\.apple\.com/i.test(f) ? 'Apple Podcasts' : /^youtube:|youtube\.com/i.test(f) ? 'YouTube' : /^tver:|tver\.jp/i.test(f) ? 'TVer' : /^newspicks:|newspicks\.com/i.test(f) ? 'NewsPicks' : 'RSS')
 export function feedLabel(feed) {
-  const f = String(feed || '')
-  if (/^apple:|podcasts\.apple\.com|itunes\.apple\.com/i.test(f)) return 'Apple Podcasts'
-  if (/^youtube:|youtube\.com/i.test(f)) return 'YouTube'
-  return f ? 'RSS' : ''
+  const list = String(feed || '').split(/\n+/).map(x => x.trim()).filter(Boolean)
+  return [...new Set(list.map(one))].join('・')
 }
+// 取得元が未設定でも、番組の URL・リンクが読めるもの（TVer・NewsPicks・Apple Podcasts・YouTube）なら Web から取れる
+export const AUTO_FEED = /tver\.jp\/series\/sr|newspicks\.com\/movie-series\/\d+|podcasts\.apple\.com\/.*\bid\d+|youtube\.com\/(?:channel\/UC|@)|[?&]list=PL/i
+export const canFeed = p => !!(p.data?.feed || [p.url, ...(p.links || []).map(l => l?.url)].some(u => typeof u === 'string' && AUTO_FEED.test(u)))
 
 // タイトルからシリーズを読む
 //   【COTEN RADIO ピーター・ティール編8】→ ピーター・ティール編 / 【COTEN RADIOショート ゴッホ編3】→ ゴッホ編（ショート）

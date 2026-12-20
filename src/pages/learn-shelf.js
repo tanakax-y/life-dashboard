@@ -4,7 +4,7 @@
 import { html, useState, useMemo, useEffect, cls, fmtDate, todayKey, dayKey, addDays, keyToDate } from '../lib.js'
 import { uploadFile, openFile, removeFile, sizeText } from '../files.js'
 import { api, toast, S } from '../store.js'
-import { refreshEpisodes, autoRefresh, searchPodcasts, previewFeed, feedLabel, seriesOf } from '../episodes.js'
+import { refreshEpisodes, autoRefresh, searchPodcasts, previewFeed, feedLabel, seriesOf, canFeed } from '../episodes.js'
 import { Tabs, Empty, Pill, FormModal, Modal, Stat, Stars, useLocal } from '../ui.js'
 import { Icon } from '../icons.js'
 import { Meter } from '../charts.js'
@@ -141,7 +141,7 @@ function ItemModal({ value, kind, cats, sources, onClose }) {
     { key: 'status', label: '状態', type: 'select', options: kind === 'episode' ? EP : Object.entries(kind === 'udemy' ? { todo: '進捗から自動', skip: '見送り' } : STATUS) },
     { key: 'pinned', label: '📌 フォーカスにピン止め', type: 'check' },
     { key: 'url', label: kind === 'udemy' ? '講座の URL' : 'URL', full: true, placeholder: 'https://…' },
-    ...(kind === 'program' ? [{ key: '_cadence', label: '配信・視聴のペース', placeholder: '例：毎週月曜・隔週', list: ['毎日', '毎週月曜', '毎週火曜', '毎週水曜', '毎週木曜', '毎週金曜', '毎週土曜', '毎週日曜', '隔週', '不定期'] }] : []),
+    ...(kind === 'program' ? [{ key: '_cadence', label: '配信・視聴のペース', placeholder: '例：毎週月曜・隔週', list: ['毎日', '平日', '毎週月曜', '毎週火曜', '毎週水曜', '毎週木曜', '毎週金曜', '毎週土曜', '毎週日曜', '隔週', '不定期'] }] : []),
     ...(kind === 'program' ? [
       { key: '_match', label: '視聴履歴で探すキーワード', placeholder: '例：COTEN|コテン（| で区切る）', hint: 'YouTube・TVer・NewsPicks の見たもののタイトルに入っていれば、この番組の視聴として出します' },
       { key: '_hosts', label: 'サイト（任意）', placeholder: '例：newspicks.com tver.jp', hint: '書くと、そのサイトで見たものだけにしぼります（キーワードなしならサイトのものすべて）' },
@@ -312,6 +312,8 @@ const WDS = '日月火水木金土'
 // 配信のペース（「毎週水曜」「隔週」など）から、前後4週の配信日を出す。曜日がわからないときは、ログの最新回の曜日を使う
 function slotsOf(p, eps, today) {
   const c = p.data?.cadence || '', m = c.match(/([日月火水木金土])曜/)
+  // 毎日・平日の番組：先の1週間だけ（過去の日を全部並べると多すぎる）
+  if (/毎日|平日/.test(c)) { const out = []; for (let k = 1; k <= 7; k++) { const d = addDays(keyToDate(today), k); if (/平日/.test(c) && (d.getDay() === 0 || d.getDay() === 6)) continue; out.push(dayKey(d)) } return out }
   const step = /隔週/.test(c) ? 14 : /毎週|週/.test(c) || m ? 7 : 0
   if (!step) return []
   const last = eps.map(e => e.date).filter(Boolean).sort().pop()
@@ -331,7 +333,7 @@ const agoText = iso => { if (!iso) return ''; const h = (Date.now() - Date.parse
 // 番組カードの「Web から」の1行
 function FeedLine({ p, n }) {
   const d = p.data || {}
-  if (!d.feed) return html`<small class="muted ep-feed off">🌐 回の取得元なし</small>`
+  if (!d.feed) return html`<small class="muted ep-feed off">🌐 ${canFeed(p) ? '番組の URL から回を取ります（次の更新で）' : '回の取得元なし'}</small>`
   if (d.feed_error) return html`<small class="ep-feed err" title=${d.feed_error}>⚠ Web から取れませんでした（${agoText(d.feed_at)}）</small>`
   return html`<small class="muted ep-feed">🌐 ${feedLabel(d.feed)}から ${n}回${d.feed_at ? `・${agoText(d.feed_at)}に確認` : ''}</small>`
 }
@@ -364,13 +366,13 @@ function FeedModal({ p, onClose }) {
         ${r.image && html`<img src=${r.image} alt="" loading="lazy" />`}<span><b>${r.name}</b><small class="muted">${[r.artist, r.count && `${r.count}回`].filter(Boolean).join('・')}</small></span></button>`)}</div>`
       : html`<p class="hint">見つかりませんでした。YouTube の番組なら、下にチャンネルの URL を入れてください。</p>`)}
     <h4 class="ep-h">取得元</h4>
-    <label class="field"><span>Apple Podcasts の URL・RSS の URL・YouTube のチャンネルか再生リストの URL</span>
-      <input value=${feed} onInput=${e => { setFeed(e.target.value); setPv(null) }} placeholder="例：https://podcasts.apple.com/jp/podcast/…/id1450522865　https://www.youtube.com/@…" /></label>
+    <label class="field"><span>TVer・NewsPicks の番組ページ、Apple Podcasts・RSS、YouTube のチャンネルか再生リストの URL（1行に1つ。複数を合わせられます）</span>
+      <textarea rows="3" value=${feed} onInput=${e => { setFeed(e.target.value); setPv(null) }} placeholder=${'例：https://tver.jp/series/sr…\nhttps://newspicks.com/movie-series/87/\nhttps://podcasts.apple.com/jp/podcast/…/id1450522865'}></textarea></label>
     <label class="field"><span>タイトルでしぼる（任意・| で区切る）</span>
       <input value=${filter} onInput=${e => { setFilter(e.target.value); setPv(null) }} placeholder="例：OCHIAI|落合陽一（チャンネルの中の一部の番組だけ取るとき）" /></label>
-    <p class="hint">Spotify の URL からは回の一覧を読めません（同じ番組を Apple Podcasts で探してください）。YouTube は、新しい 15 本と、自分が見た動画（デジタルで取り込んだ視聴履歴）を回にします。</p>
+    <p class="hint">空のままなら、番組の URL・リンクのうち読めるものを使います。TVer は配信中の回（多くは最近1〜2週間）を取り、毎日足していくので回がたまっていきます。NewsPicks は動画シリーズの全回です。YouTube は新しい 15 本と、自分が見た動画（デジタルで取り込んだ視聴履歴）。Spotify の URL からは読めません（同じ番組を Apple Podcasts で探してください）。</p>
     <div class="ep-bulk"><button class="btn soft" disabled=${demo || !feed.trim() || !!busy} onClick=${() => check()}>${busy === 'preview' ? '確かめています…' : 'プレビュー'}</button>
-      ${pv && html`<span class="muted small">「${pv.title}」${pv.count}回${pv.count !== pv.total ? `（全 ${pv.total} 回のうち）` : ''}</span>`}</div>
+      ${pv && html`<span class="muted small">「${pv.title}」${pv.count}回${pv.count !== pv.total ? `（全 ${pv.total} 回のうち）` : ''}${pv.errors?.length ? `・取れなかった取得元：${pv.errors.join(' / ')}` : ''}</span>`}</div>
     ${pv && pv.items.length > 0 && html`<div class="card ep-list ep-pv">${pv.items.map(x => html`<div class="ep-row"><div class="ep-main"><span class="ep-date">${x.date ? fmtDate(x.date, false) : ''}</span><span class="ep-title"><b>${x.title}</b></span></div></div>`)}</div>`}
   <//>`
 }
@@ -469,7 +471,7 @@ export function MediaTab({ s }) {
   useEffect(() => { setSer(''); setShow(150) }, [open])
   useEffect(() => setShow(150), [q, st, ser])
   const pull = async id => { if (busy) return; setBusy(id || 'all'); await refreshEpisodes(id); setBusy('') }
-  const hasFeed = programs.some(p => p.data?.feed)
+  const hasFeed = programs.some(canFeed)
   const newEp = (p, d) => setEdit({ kind: 'episode', value: { parent_id: p.id, category: p.category, source: p.source, date: d || today, status: d && d > today ? 'doing' : 'todo' } })
   const editEp = e => setEdit({ kind: 'episode', value: e })
   if (!programs.length) return html`<${Empty} icon="🎧" title="毎週の番組" text="COTEN RADIO・NewsPicks など、毎週聴いたり見たりしている番組を登録すると、回ごとに内容と自分の学びをログに残せます。"
@@ -504,7 +506,7 @@ export function MediaTab({ s }) {
       <div class="ep-head"><div><b>${openP.title}</b><small class="muted">${[openP.source, openP.data?.cadence, openP.subtitle].filter(Boolean).join('・')}</small><${FeedLine} p=${openP} n=${eps.filter(e => e.data?.feed).length} /></div>
         <span style="flex:1"></span>
         <button class="btn small ghost" onClick=${() => setFeedP(openP)}>🌐 回の取得元</button>
-        ${openP.data?.feed && html`<button class="btn small ghost" disabled=${!!busy} onClick=${() => pull(openP.id)}>${busy === openP.id ? '取っています…' : 'Web から更新'}</button>`}
+        ${canFeed(openP) && html`<button class="btn small ghost" disabled=${!!busy} onClick=${() => pull(openP.id)}>${busy === openP.id ? '取っています…' : 'Web から更新'}</button>`}
         <button class="btn small soft" onClick=${() => newEp(openP)}>＋ 回を追加</button><button class="link" onClick=${() => setOpen('')}>すべての番組</button></div>
       ${openP.data?.feed_error && html`<p class="hint ep-err">⚠ ${openP.data.feed_error}</p>`}
       ${sers.length > 1 && html`<div class="ep-series"><button class=${cls('ep-ser', !ser && 'on')} onClick=${() => setSer('')}>すべて <small>${eps.length}</small></button>${sers.map(x => html`<button class=${cls('ep-ser', ser === x.k && 'on', x.done === x.n && 'all')} onClick=${() => setSer(ser === x.k ? '' : x.k)} title=${`${x.k}：視聴済み ${x.done}/${x.n}`}>${x.k} <small>${x.done ? `${x.done}/` : ''}${x.n}</small></button>`)}</div>`}
@@ -544,7 +546,7 @@ export function MediaTab({ s }) {
           <small class="muted">${[p.source, p.category, p.data?.cadence].filter(Boolean).join('・')}</small>
           <div class="ep-counts">${[['doing', '要チェック'], ['todo', '未視聴'], ['done', '視聴済み']].map(([k, l]) => html`<span style=${{ '--c': EP_COLOR[k] }}><i></i>${l} ${n(k)}</span>`)}</div>
           <small class="muted">${latest ? `最新 ${fmtDate(latest)}` : 'まだログなし'}${vs.length ? `・視聴履歴 ${vs.length}本${v30 ? `（30日 ${v30}）` : ''}` : ''}</small>
-          ${p.data?.feed && html`<${FeedLine} p=${p} n=${eps.filter(e => e.data?.feed).length} />`}
+          ${canFeed(p) && html`<${FeedLine} p=${p} n=${eps.filter(e => e.data?.feed).length} />`}
           ${p.links?.length > 0 && html`<div class="sh-links"><${Links} x=${p} /></div>`}
           <div class="sh-card-f"><button class="btn small ghost" onClick=${e => { e.stopPropagation(); setEdit({ kind: 'program', value: p }) }}>編集</button>
             <button class="btn small soft" onClick=${e => { e.stopPropagation(); newEp(p) }}>＋ 回を記録</button>
