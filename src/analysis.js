@@ -422,7 +422,7 @@ export function ddFindings({ S, sum: s, health, sim, learn }) {
   return F.sort((a, b) => ord[a.sev] - ord[b.sev])
 }
 export const SEV = { high: { label: '重要', icon: '▲' }, mid: { label: '注意', icon: '●' }, low: { label: '参考', icon: '○' }, good: { label: '強み', icon: '✓' } }
-export const KIND_LABEL = { cash: '現金・預金', invest: '投資（株式・投信など）', pension: '年金資産（iDeCo・DC）', realestate: '不動産', insurance: '保険（解約返戻金）', other: 'その他の資産', loan: '住宅ローン', debt: 'その他の負債' }
+export const KIND_LABEL = { cash: '現金・預金', invest: '投資（株式・投信など）', pension: '年金資産（確定拠出年金 DC）', realestate: '不動産', insurance: '保険（解約返戻金）', other: 'その他の資産', loan: '住宅ローン', debt: 'その他の負債' }
 export const WHEEL = [
   { key: 'health', label: '健康' }, { key: 'work', label: '仕事・キャリア' }, { key: 'money', label: 'お金' }, { key: 'family', label: '家族' },
   { key: 'people', label: '人間関係' }, { key: 'growth', label: '学び・成長' }, { key: 'fun', label: '遊び・趣味' }, { key: 'purpose', label: '生きがい' },

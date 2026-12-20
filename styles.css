@@ -1740,3 +1740,10 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 .tbl.edit td.nowrap .cell-in, .tbl.edit td.nowrap .cell-in.num { display: inline-block; vertical-align: middle; min-width: 0; margin-left: 0; }
 .tbl.edit td.nowrap select.cell-in { width: auto; }
 .tbl.edit td.pol-name { min-width: 170px; }
+/* 家計：支出の日・月・年を横一列に */
+.spend3 { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr); gap: 14px; }
+.spend3 > div { min-width: 0; }
+.spend3 .sub-h { margin: 4px 0 2px; font-size: 13px; }
+.spend3 .sub-h small { font-weight: 400; margin-left: 4px; }
+.month-nav.small b { min-width: 6.5em; font-size: 13px; }
+@media (max-width: 900px) { .spend3 { grid-template-columns: minmax(0, 1fr); } }

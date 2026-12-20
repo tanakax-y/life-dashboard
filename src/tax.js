@@ -131,6 +131,7 @@ export const JUMIN_RATE = 0.10, JUMIN_KINTOU = 5000 // 区民税3,000＋都民�
 
 /* ---- 1年分の所得税・住民税（給与＋そのほかの所得）----
    input: { year, salary（給与収入の合計）, social（社会保険料の合計。給与天引き＋国民年金など）, otherIncome（雑所得などの所得）,
+            shokibo（小規模企業共済等掛金：iDeCo・企業型DC の本人掛金。全額が所得控除）,
             ages:{ self }, dependents:[{ age }], spouseIncome, childUnder23（所得金額調整控除）, lifeIns:{...}, quake, medical,
             furusato（ふるさと納税の寄附額）, housing:{ balance（年末残高）, rate（%）, cap, until（最後の年分）, juminCap } } */
 export function annualTax(input) {
@@ -141,7 +142,7 @@ export function annualTax(input) {
   const chosei = choseiKojo(salary, input.childUnder23)
   const other = Number(input.otherIncome) || 0
   const total = Math.max(0, kyuyo - chosei) + other
-  const social = Number(input.social) || 0
+  const social = (Number(input.social) || 0) + (Number(input.shokibo) || 0) // 小規模企業共済等掛金控除も、社会保険料控除と同じく全額を所得から引く（所得税・住民税とも）
   const [life, lifeJ] = lifeInsKojo(input.lifeIns)
   const [quake, quakeJ] = quakeKojo(input.quake)
   const med = medicalKojo(input.medical, total)

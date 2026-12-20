@@ -52,7 +52,8 @@ export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, fi
   // 1年の支出（家計簿の12か月・税と寄付を除く。なければキャッシュフロー計画の生活費）と、自分の積立。円
   const spendY = book ? sum(book.rows.filter(r => r.total > 0 && defaultDest(r.cat) !== 'skip' && !/ふるさと/.test(r.name)).map(r => r.total)) : living ? living * 12 * YEN : null
   const B0 = plan?.buckets || {}
-  const saveY = ((Number(B0.invest?.monthly) || 0) * 12 + (Number(B0.invest?.bonus) || 0) + (Number(B0.espp?.monthly) || 0) * 12 + (Number(B0.espp?.bonus) || 0) + (Number(B0.dc?.monthly) || 0) * 12) * YEN
+  const F0 = finReady ? investFlowsYear(S, B0, nowY()) : null // 今年の投資の実績（記録があれば前提より優先）
+  const saveY = F0 ? (F0.invest.total + F0.espp.own + F0.dc.own) * YEN : ((Number(B0.invest?.monthly) || 0) * 12 + (Number(B0.invest?.bonus) || 0) + (Number(B0.espp?.monthly) || 0) * 12 + (Number(B0.espp?.bonus) || 0) + (Number(B0.dc?.monthly) || 0) * 12) * YEN
   // 額面 G 円のときの手取り（いまの給与の形・税の前提のまま）
   const netOf = G => { if (gross && G === gross) return net; try { if (plan?.salary && ctx) return sweep(plan, ctx, Y, [G])[0].net } catch (e) { /* 前提不足 */ } return net && gross ? G * net / gross : null }
 
@@ -104,7 +105,7 @@ export function crossInsights({ S, sum: s, health, sim, learn, exercise, web, fi
     add({ key: 'work-pay', area: '時間 × お金', title: '労働時間と年収：年収帯の中での位置と、働き方のシナリオ',
       sev: pos > 6 ? 'high' : pos > 2.5 ? 'mid' : 'info', verdict,
       supersedes: /長時間労働|仕事の時間が長め/,
-      metrics: [['仕事（補正後）', `${h1(w)}/週`], ['年収（額面）', `${man(gM)}（給与所得者の${rankOf(gM)}）`], [`年収帯の労働時間の目安`, `約${band[1]}h/週（${band[2]}）`], ['手取り', man(net / YEN)], ['時給（手取り）', yen(now.hourly)], ['1年の支出', spendY != null ? man(spendY / YEN) : '—'], ['自分の積立', `${man(saveY / YEN)}/年`], ['家族＋学び（いま）', `${h1(famLearn)}/週`]],
+      metrics: [['仕事（補正後）', `${h1(w)}/週`], ['年収（額面）', `${man(gM)}（給与所得者の${rankOf(gM)}）`], [`年収帯の労働時間の目安`, `約${band[1]}h/週（${band[2]}）`], ['手取り', man(net / YEN)], ['時給（手取り）', yen(now.hourly)], ['1年の支出', spendY != null ? man(spendY / YEN) : '—'], ['自分の積立（今年の実績）', `${man(saveY / YEN)}/年`], ['家族＋学び（いま）', `${h1(famLearn)}/週`]],
       table: { head: ['働き方', '週の労働', '額面', '手取り', '時給（手取り）', '支出をまかなうと', '自由な時間', '評価'],
         rows: rows.map(r => [r.k, h1(r.h), man(r.G / YEN), r.n != null ? man(r.n / YEN) : '—', r.hourly != null ? yen(r.hourly) : '—', r.bal != null ? `${r.bal >= 0 ? '+' : '−'}${man(Math.abs(r.bal) / YEN)}/年` : '—', h1(r.free), `${r.ev[0]} ${r.ev[1]}`]),
         note: `自由な時間＝168h −睡眠（いまの${h1(sleepW)}）−仕事−通勤（${h1(mv)}）−食事・家事・たばこ（${h1(fixed)}）。家族・学び・運動・余暇はここから出ます。手取りはいまの給与の形と税の前提で計算。労働時間の目安は年収帯ごとの概算です。` },
@@ -159,32 +160,39 @@ ${hi ? `【時間を増やして年収を上げる】週100h で${man(hi.G / YEN
       go: ['log', 'time'] })
   }
 
-  /* ---- 6. 年収 × 投資・貯蓄 ---- */
-  if (plan && net && plan.buckets) {
+  /* ---- 6. 年収 × 投資・貯蓄：前提の積立額ではなく、記録した実績（資産の区分の月次・持株会の月次）で ---- */
+  if (plan && net) {
     const B = plan.buckets || {}
-    const inv = (Number(B.invest?.monthly) || 0) * 12 + (Number(B.invest?.bonus) || 0)
-    const espp = (Number(B.espp?.monthly) || 0) * 12 + (Number(B.espp?.bonus) || 0)
-    const dcOwn = (Number(B.dc?.monthly) || 0) * 12, dcCo = (Number(B.dc?.company) || 0) * 12
-    const own = inv + espp + dcOwn
+    const F = finReady ? investFlowsYear(S, B, Y) : null
+    const dcCo = (Number(B.dc?.company) || 0) * 12
+    const own = F ? F.invest.total + F.espp.own + F.dc.own : ((Number(B.invest?.monthly) || 0) * 12 + (Number(B.invest?.bonus) || 0) + (Number(B.espp?.monthly) || 0) * 12 + (Number(B.espp?.bonus) || 0) + (Number(B.dc?.monthly) || 0) * 12)
     const rate = own * YEN / net
     const bb = bucketBalances(S.ld_accounts, S.ld_balances)
     const keep = Number(B.cash?.keep) || 0
     const idle = keep && bb.cash > keep * 1.5 ? bb.cash - keep : 0
-    const yrs = Math.max(1, (S.profile.retire_age || 65) - (age || 45))
-    const fv = c => c * ((1.04 ** yrs - 1) / 0.04) // 年c万円を年4%で積み立てたときの退職時の額
-    const irows = [['いま', own], ['手取りの15%', net * 0.15 / YEN], ['手取りの20%', net * 0.2 / YEN]].filter(([, c], i) => i === 0 || c > own * 1.05)
     const left = spendY != null ? net - spendY - own * YEN : null
-    add({ key: 'invest', area: 'お金', title: '年収に対して、投資・積立は足りているか',
-      verdict: rate >= 0.2 ? `手取りの${pc(rate)}を積み立てていて、年収に見合った水準です。` : `積立は手取りの${pc(rate)}。${left != null ? (left > 0 ? `支出と積立のあとに年${man(left / YEN)}残っているので、それを回せば${pc((own * YEN + left) / net)}まで上げられます。` : `支出と積立で手取りを${man(-left / YEN)}超えていて、増やすには支出を削る必要があります。`) : ''}`,
-      table: { head: ['積立の水準', '年の積立', 'いまより毎月', `${S.profile.retire_age || 65}歳までの積立分（年4%）`, '支出をまかなったあと'], rows: irows.map(([k, c]) => [k, man(c), c > own ? `+${man((c - own) / 12)}` : '—', man(fv(c)), left != null ? `${man((left - (c - own) * YEN) / YEN)}/年` : '—']), note: `${yrs}年、年4%で増えると置いた概算（いまの残高の増え方は含めない）。「支出をまかなったあと」がマイナスなら、そのぶん支出を減らす必要があります。` },
+    const nisa = F?.nisa
+    const src = F ? `記録：${F.note}` : '前提の積立額（実績の記録を読み込む前）'
+    const fmtRest = x => (x.rest ? `（うち${x.restMonths}か月は前提の額）` : '')
+    add({ key: 'invest', area: 'お金', title: `${Y}年に投資に回したお金（実績）`,
+      verdict: `${Y}年は手取りの${pc(rate)}（${man(own)}）を投資に回しています${F?.invest.spot ? `。証券口座へは積立 ${man(F.invest.monthly)}・スポット ${man(F.invest.spot)}` : ''}${nisa?.used != null ? `、NISA の年間枠は ${man(nisa.used)}／${man(nisa.cap)} を使用` : ''}。`,
       sev: rate < 0.1 ? 'mid' : rate >= 0.2 ? 'good' : 'low',
-      metrics: [['手取り（年）', man(net / YEN)], ['投信の積立', `${man(inv)}/年`], ['持株会', `${man(espp)}/年`], ['DC（自分／会社）', `${man(dcOwn)}／${man(dcCo)}`], ['手取りに対する積立', pc(rate)], ['現預金', man(bb.cash)], ...(keep ? [['手元に置く額（前提）', man(keep)]] : [])],
-      comment: `手取りの${pc(rate)}を積み立てています（会社の DC 掛金は別）。一般に手取りの15〜20％が目安と言われます。${idle ? `現預金が「手元に置く額」より${man(idle)}多く、インフレに負けやすいお金が眠っています。` : ''}${espp > inv ? '積立の中心が持株会で、勤め先への集中が大きくなっています（資産ポートフォリオの項目）。' : ''}`,
-      question: `積立を増やす余地はどこにありますか（支出の見直し・眠っている現預金・賞与の使い道）？ 何のために、いつまでにいくら必要ですか？`, go: ['money'] })
-  } else if (plan && net) add({ key: 'invest', area: 'お金', title: '年収に対して、投資・積立は足りているか', sev: 'low',
-    metrics: [['手取り（年）', man(net / YEN)], ['積立の前提', '未入力']],
-    comment: '投信・持株会・DC の積立額（お金 → 将来の見通しの前提）が入っていないため、手取りに対する積立の割合を出せません。',
-    question: '毎月いくら、どこに積み立てていますか？ 前提に入れると、手取りの何％を未来に回しているかが見えます。', go: ['money'] })
+      metrics: [['手取り（年）', man(net / YEN)],
+        ['証券口座へ（積立＋スポット）', F ? `${man(F.invest.total)}${fmtRest(F.invest)}` : `${man((Number(B.invest?.monthly) || 0) * 12)}（前提）`],
+        ...(nisa?.used != null ? [['NISA の年間枠', `${man(nisa.used)}／${man(nisa.cap)}${nisa.note ? `（${nisa.note}）` : ''}`]] : []),
+        ['持株会（自分の拠出）', F ? `${man(F.espp.own)}${fmtRest(F.espp)}` : `${man((Number(B.espp?.monthly) || 0) * 12 + (Number(B.espp?.bonus) || 0))}（前提）`],
+        ...(F?.espp.incentive ? [['持株会の奨励金（会社から）', man(F.espp.incentive)]] : []),
+        ['DC（自分の掛金）', F ? man(F.dc.own) : man((Number(B.dc?.monthly) || 0) * 12)], ...(dcCo ? [['DC（会社の掛金）', man(dcCo)]] : []),
+        ['手取りに対する投資', pc(rate)], ['現預金', man(bb.cash)], ...(keep ? [['手元に置く額（前提）', man(keep)]] : [])],
+      table: F ? { head: ['行き先', '積立（毎月）', 'スポット・賞与', '合計', '出どころ'], rows: [
+        ['証券口座（NISA・特定）', man(F.invest.monthly), man(F.invest.spot), man(F.invest.total), '運用.xlsx の拠出・Moneytree の入金'],
+        ['持株会', man(F.espp.monthly), man(F.espp.bonus), man(F.espp.own), `持株会の月次${F.espp.rest ? `（${F.espp.restMonths}か月は前提）` : ''}`],
+        ['DC（自分）', man(F.dc.own), '—', man(F.dc.own), '資産の区分の DC の掛金'],
+        ['合計', man(F.invest.monthly + F.espp.monthly + F.dc.own), man(F.invest.spot + F.espp.bonus), man(own), '']],
+        note: `${src}。NISA の枠の使用は証券口座へ入れたお金と同じではありません（特定口座や旧NISA を売って NISA で買い直すと、新しいお金がなくても枠を使います）。${nisa?.used != null && nisa.used > F.invest.total ? `今年は NISA の枠（${man(nisa.used)}）が証券口座へ入れたお金（${man(F.invest.total)}）より${man(nisa.used - F.invest.total)}多く、その分は口座の中の売却・現金からの買い直しです。` : ''}` } : null,
+      comment: `${left != null ? (left > 0 ? `支出（家計の12か月）と投資のあとに、年${man(left / YEN)}が現預金に残る計算です。` : `支出と投資で手取りを${man(-left / YEN)}超えていて、現預金を取り崩しています。`) : ''}${idle ? `現預金が「手元に置く額」より${man(idle)}多くあります。` : ''}${F && F.espp.own > F.invest.total * 0.5 ? '持株会は自由に取り崩せないお金なので、使える資産の計算では分けて見ています（資産ポートフォリオの項目）。' : ''}`,
+      question: `${Y + 1}年の NISA の枠（360万円）を、何で埋めますか（毎月の積立・賞与・特定口座からの移し替え）？ 持株会の拠出は今のままにしますか？`, go: ['money', 'assets'] })
+  }
 
   /* ---- 7. 手取り × 支出の中身 ---- */
   if (book && net) {
@@ -218,11 +226,14 @@ ${hi ? `【時間を増やして年収を上げる】週100h で${man(hi.G / YEN
       const job = currentJob(S)
       const sameCo = job && sh('espp') > 0.1
       const risky = (bb.invest + bb.espp + bb.dc * 0.8) / finTot
-      add({ key: 'portfolio', area: 'お金', title: '資産ポートフォリオ：分散と、勤め先への集中',
+      const liquid = bb.cash + bb.invest, locked = bb.espp + bb.dc
+      add({ key: 'portfolio', area: 'お金', title: '資産ポートフォリオ：自由に使えるお金と、勤め先への集中',
         sev: sh('espp') > 0.3 ? 'high' : sh('espp') > 0.15 || sh('cash') > 0.5 ? 'mid' : 'good',
-        metrics: [['金融資産', man(finTot)], ['現預金', `${man(bb.cash)}（${pc(sh('cash'))}）`], ['投信', `${man(bb.invest)}（${pc(sh('invest'))}）`], ['持株会', `${man(bb.espp)}（${pc(sh('espp'))}）`], ['DC', `${man(bb.dc)}（${pc(sh('dc'))}）`], ['値動きのある資産の割合', pc(risky)], ...(fa.debt ? [['負債（住宅ローンなど）', man(fa.debt)]] : []), ...(living ? [['現預金は生活費の', `${round(bb.cash / living, 1)}か月分`]] : [])],
-        comment: `${sameCo ? `持株会が金融資産の${pc(sh('espp'))}。給料と資産の両方が同じ会社に依存しているため、会社の業績が悪いときに「収入」と「資産」が同時に傷む二重の集中です。` : ''}${sh('cash') > 0.4 ? `現預金が${pc(sh('cash'))}と厚め。生活防衛資金を超える分は、目的と期間を決めて運用に回す余地があります。` : ''}${sh('invest') > 0.3 ? '投信が分散の柱になっています。' : ''}`,
-        question: `持株会の比率は、何％までなら許容できますか？ 奨励金を得たあと、どのタイミングで分散先（投信など）に移しますか？`, go: ['money'] })
+        metrics: [['金融資産', man(finTot)], ['自由に使える（現預金＋証券）', `${man(liquid)}（${pc(liquid / finTot)}）`], ['すぐには使えない（持株会＋DC）', `${man(locked)}（${pc(locked / finTot)}）`],
+          ['現預金', `${man(bb.cash)}（${pc(sh('cash'))}）`], ['証券（NISA・特定）', `${man(bb.invest)}（${pc(sh('invest'))}）`], ['持株会', `${man(bb.espp)}（${pc(sh('espp'))}）`], ['DC（60歳まで引き出せない）', `${man(bb.dc)}（${pc(sh('dc'))}）`],
+          ...(fa.debt ? [['負債（住宅ローンなど）', man(fa.debt)]] : []), ...(living ? [['現預金は生活費の', `${round(bb.cash / living, 1)}か月分`]] : [])],
+        comment: `持株会は自由に取り崩せないお金として、使える資産から分けています。すぐに使えるのは現預金と証券の${man(liquid)}（金融資産の${pc(liquid / finTot)}）。${sameCo ? `持株会は金融資産の${pc(sh('espp'))}で、給料と同じ会社の株です。業績が悪いときに「収入」と「資産」が同時に傷む二重の集中で、しかもすぐには売れません。新しく入れるお金の行き先は、持株会の「毎月3万円：持株会か、NISA・特定か」で比べています。` : ''}${sh('cash') > 0.4 ? `現預金が${pc(sh('cash'))}と厚め。` : ''}`,
+        question: `持株会の比率は、何％までなら許容できますか？ その比率を超えたら、拠出を減らしますか？`, go: ['money', 'espp'] })
     }
   }
 
@@ -380,4 +391,36 @@ export function mergeDD(F, R) {
     evidence: x.metrics.slice(0, 3).map(([k, v]) => `${k} ${v}`).join('・'), hint: x.verdict || (x.comment || '').replace(/^【[^】]*】/, '').split('。')[0] + '。' }))
   const ord = { high: 0, mid: 1, low: 2, good: 3 }
   return [...base, ...cross].sort((a, b) => ord[a.sev] - ord[b.sev])
+}
+
+/* その年に投資に回したお金（万円）。資産の区分の月次（運用.xlsx・Moneytree の拠出）と持株会の月次の実績。
+   記録のない月は前提（plan.buckets）の毎月の額で埋めて、埋めた月数を返す */
+export function investFlowsYear(S, B = {}, Y) {
+  const n = v => Number(v) || 0
+  const AM = (S.ld_asset_months || []).filter(r => String(r.ym).slice(0, 4) === String(Y))
+  const nowM = new Date().getFullYear() === Y ? new Date().getMonth() + 1 : 12
+  const rec = b => AM.filter(r => r.bucket === b && (r.contrib != null || r.bonus != null))
+  // 証券口座：contrib＝積立、bonus＝スポット（マイナスは取り崩し）
+  const iv = rec('invest'), ivMonths = new Set(iv.map(r => String(r.ym).slice(5, 7)))
+  const ivRest = Math.max(0, nowM - ivMonths.size)
+  const invest = { monthly: iv.reduce((a, r) => a + n(r.contrib), 0) + ivRest * n(B.invest?.monthly), spot: iv.reduce((a, r) => a + n(r.bonus), 0), rest: ivRest > 0, restMonths: ivRest }
+  invest.total = invest.monthly + invest.spot
+  // 持株会：ld_espp_months（自分の拠出・賞与の拠出・奨励金）。記録の後ろの月は前提の毎月・賞与月の額
+  const EM = (S.ld_espp_months || []).filter(r => String(r.ym).slice(0, 4) === String(Y))
+  const emMonths = new Set(EM.map(r => Number(String(r.ym).slice(5, 7))))
+  const bm = String(B.espp?.bonusMonths || '6,12').split(',').map(Number)
+  let restM = 0, restB = 0
+  for (let m = 1; m <= 12; m++) if (!emMonths.has(m)) { restM += n(B.espp?.monthly); if (bm.includes(m)) restB += n(B.espp?.bonus) / bm.length }
+  const ip = n(B.espp?.incentivePct || 10) / 100
+  const espp = { monthly: EM.reduce((a, r) => a + n(r.contrib), 0) + restM, bonus: EM.reduce((a, r) => a + n(r.bonus), 0) + restB, rest: emMonths.size < 12, restMonths: 12 - emMonths.size }
+  espp.own = espp.monthly + espp.bonus
+  espp.incentive = EM.reduce((a, r) => a + n(r.incentive), 0) + (restM + restB) * ip
+  // DC：資産の区分の DC の掛金（本人）。記録のない月は前提の本人掛金
+  const dc0 = rec('dc'), dcRest = Math.max(0, 12 - dc0.length)
+  const dc = { own: dc0.reduce((a, r) => a + n(r.contrib), 0) + dcRest * n(B.dc?.monthly) }
+  // NISA の年間枠の使用（証券会社の画面の値。Moneytree では取れないので、記録したもの）
+  const nu = (S.ld_fin_settings?.[0]?.asset_plan?.nisa_use || {})[Y]
+  const nisa = nu ? { used: n(nu.used), cap: n(nu.cap || 360), note: nu.note || '' } : null
+  const note = [`証券は${Y}年${iv.length}か月分`, `持株会は${emMonths.size}か月分`, `DC は${dc0.length}か月分`].join('・')
+  return { invest, espp, dc, nisa, note }
 }

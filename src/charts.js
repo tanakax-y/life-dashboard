@@ -177,7 +177,7 @@ export function GroupedColumns({ keys, rows, height = 200, yFmt = compact, tipFm
 
 /* ---------------- 積み上げ縦棒 ----------------
    keys: [{key,label,color}], rows: [{label, values:{key:v}}] */
-export function StackedColumns({ keys, rows, height = 220, yFmt = v => `${round(v, 1)}h`, tipTitle = r => r.label, every, margin }) {
+export function StackedColumns({ keys, rows, height = 220, yFmt = v => `${round(v, 1)}h`, tipTitle = r => r.label, every, margin, legend = true }) {
   const [ref, w] = useWidth()
   const [hv, setHv] = useState(null)
   if (!rows.length) return html`<div ref=${ref} class="empty-chart">データがまだありません</div>`
@@ -191,7 +191,7 @@ export function StackedColumns({ keys, rows, height = 220, yFmt = v => `${round(
   const Y = v => M.t + (1 - v / y1) * ih
   const step = every || Math.max(1, Math.ceil(rows.length / Math.max(2, Math.floor(iw / 50))))
   return html`<div class="chart" ref=${ref}>
-    <${Legend} items=${keys.map(k => ({ label: k.label, color: k.color }))} />
+    ${legend && html`<${Legend} items=${keys.map(k => ({ label: k.label, color: k.color }))} />`}
     <div style="position:relative">
     <svg width=${w} height=${height} onMouseLeave=${() => setHv(null)}>
       ${ticks.map(t => html`<g><line x1=${M.l} x2=${w - M.r} y1=${Y(t)} y2=${Y(t)} class=${t === 0 ? 'axis0' : 'grid'} /><text x=${M.l - 6} y=${Y(t) + 4} class="tick" text-anchor="end">${yFmt(t)}</text></g>`)}

@@ -473,8 +473,10 @@ export function runBuckets(flows, init, plan, retireAge = 65, shocks = {}, retBy
     let div = 0, divCash = 0, dcPay = 0, draw = 0, sweep = 0
     // 1年分の値動き（最初の年は動かさない：いまの残高が出発点）
     if (i > 0) {
-      const over = retByT[f.t] // もしも：運用成績が変わる（期待リターンを置き換える）
+      const o = retByT[f.t] // もしも：運用成績が変わる（期待リターンを置き換える）。{ dev } なら区分ごとの利回りに、その年の上振れ・下振れを足す（1,000通りの1本を区分ごとに）
+      const dev = o != null && typeof o === 'object' ? pct(o.dev) : null, over = dev == null ? o : null
       const g = { cash: pct(B.cash.ret), invest: over != null ? pct(over) : pct(B.invest.ret), espp: over != null ? pct(over) - pct(B.espp.divYield) * (1 - DIV_TAX) : pct(B.espp.growth), dc: over != null ? pct(over) : pct(B.dc.ret) }
+      if (dev != null) for (const k of ['invest', 'espp', 'dc']) g[k] = Math.max(-0.9, g[k] + dev)
       for (const k of BUCKET_KEYS) if (st[k] > 0) { gain[k] = st[k] * g[k]; st[k] += gain[k] }
       if (st.espp > 0) { div = st.espp * pct(B.espp.divYield); const net = div * (1 - DIV_TAX); if (B.espp.reinvest !== false) { st.espp += net; gain.espp += net } else { st.cash += net; divCash = net } }
     }
