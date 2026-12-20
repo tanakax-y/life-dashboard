@@ -23,7 +23,7 @@ import { IncomeTax } from './money-income.js'
 import { Payout } from './money-payout.js'
 import { Benefits } from './money-benefits.js'
 import { Subs } from './money-subs.js'
-import { RecordModal, AccountModal, detailLines, unitText } from './money-record.js'
+import { RecordModal, AccountModal, detailLines, unitText, lineAsOf } from './money-record.js'
 import { man1 } from '../fin.js'
 
 const KIND_COLOR = { cash: 'var(--s1)', fx: 'var(--s2)', invest: 'var(--s3)', pension: 'var(--s7)', realestate: 'var(--s4)', insurance: 'var(--s5)', other: 'var(--s6)', loan: 'var(--s8)', debt: 'var(--s2)' }
@@ -111,7 +111,7 @@ function BalanceSheet({ s, sim }) {
   const seed = () => api.addMany('ld_accounts', [['普通預金', 'cash'], ['定期預金', 'cash'], ['NISA', 'invest'], ['特定口座', 'invest'], ['確定拠出年金（DC）', 'pension'], ['自宅', 'realestate'], ['住宅ローン', 'loan']].map(([name, kind]) => ({ name, kind, archived: false })))
   if (!accounts.length) return html`<${Empty} icon="🏦" title="個人のバランスシート" text="預金・投資・年金・自宅・ローンなどの科目を作り、ときどき残高を記録します。純資産の推移と、キャッシュフローの出発点になります。"
     action=${html`<div class="row-c"><button class="btn" onClick=${seed}>よく使う科目をまとめて作る</button><button class="btn ghost" onClick=${() => setAcc({ kind: 'cash' })}>1つずつ作る</button></div>`} />
-    ${acc && html`<${AccountModal} value=${acc} onClose=${() => setAcc(null)} />`}`
+    ${acc && html`<${AccountModal} value=${acc} balances=${s.ld_balances} onClose=${() => setAcc(null)} />`}`
   return html`
     <div class="stats">
       <${Stat} label="純資産" value=${man(fa.net)} delta=${prev ? man(last.net - prev.net, { sign: true }) : null} good=${prev ? last.net >= prev.net : null} sub=${prev ? `前回（${fmtDate(prev.d)}）比` : ''} />
@@ -131,7 +131,7 @@ function BalanceSheet({ s, sim }) {
     </div>
     <p class="hint">住宅ローンは「住宅ローン」のタブで返済を計算し、将来の見通しでは返済額を住宅関連費（支出）に、残高を純資産から差し引いて出します。金融資産（出発点）からは差し引いていません。</p>
     ${rec && html`<${RecordModal} s=${s} onClose=${() => setRec(false)} />`}
-    ${acc && html`<${AccountModal} value=${acc} onClose=${() => setAcc(null)} />`}`
+    ${acc && html`<${AccountModal} value=${acc} balances=${s.ld_balances} onClose=${() => setAcc(null)} />`}`
   function BsTableFn() { return html`<${Card} id="bs-table" title="科目" sub=${at ? `${snapLabel(at)}時点の残高（その日までの最新の記録）` : '最新の残高'} pad=${false} right=${html`<select class="small" value=${at} onChange=${e => setAt(e.target.value)} title="いつの断面を見るか"><option value="">いま（最新）</option>${snaps.map(d => html`<option value=${d} selected=${at === d}>${snapLabel(d)}</option>`)}</select><button class="btn small ghost" onClick=${() => setAcc({ kind: 'cash' })}><${Icon} name="plus" size="14" /> 科目</button><button class="btn small" onClick=${() => setRec(true)}>残高を記録</button>`}>
       <div class="tbl-wrap"><table class="tbl">
         <thead><tr><th>科目</th><th>種類</th><th class="num">${at ? '残高' : '最新残高'}</th><th class="num" title=${prevKey ? `${snapLabel(prevKey)}との差` : ''}>前の月との差</th><th>記録日</th><th>推移</th></tr></thead>
@@ -141,7 +141,7 @@ function BalanceSheet({ s, sim }) {
           <td class=${cls('num small', dv != null && dv !== 0 && ((dv > 0) !== neg ? 'pos' : 'neg'))}>${dv == null || Math.abs(dv) < 0.005 ? '' : (neg ? (dv > 0 ? '−' : '＋') + man(Math.abs(dv)) : man(dv, { sign: true }))}</td>
           <td class=${cls('muted', v && at && v.as_of.slice(0, 7) !== at.slice(0, 7) && 'warn')} title=${v && at && v.as_of.slice(0, 7) !== at.slice(0, 7) ? 'この月の記録がないので、それより前の最新の記録' : ''}>${v ? fmtDate(v.as_of) : ''}</td>
           <td><${Spark} values=${hist.slice(-12)} color=${KIND_COLOR[a.kind]} width=${90} height=${24} /></td></tr>
-          ${lines && open[a.id] && lines.map(l => html`<tr class="sub-line"><td><span class="ind">${l.name}</span> <small class="muted">${unitText(l, l)}</small></td><td class="muted small">${l.ccy !== 'JPY' ? `${l.ccy}建て` : ''}</td><td class="num small">${l.yen != null ? man1(l.yen) : '—'}</td><td></td><td class="muted small">${v.detail.fx?.[l.ccy] ? `1${l.ccy}＝${v.detail.fx[l.ccy]}円` : ''}</td><td></td></tr>`)}` })}</tbody>
+          ${lines && open[a.id] && lines.map(l => html`<tr class="sub-line"><td><span class="ind">${l.name}</span> <small class="muted">${unitText(l, l)}</small></td><td class="muted small">${l.ccy !== 'JPY' ? `${l.ccy}建て` : ''}</td><td class="num small">${l.yen != null ? man1(l.yen) : '—'}</td><td></td><td class="muted small">${(() => { const ld = lineAsOf(v, (v.detail.lines || []).find(x => x.id === l.id)); return ld && ld !== v.as_of ? html`<span class="warn-i" title="この内訳は前の記録の値を引き継いでいます">${fmtDate(ld)}</span><br />` : '' })()}${v.detail.fx?.[l.ccy] ? `1${l.ccy}＝${v.detail.fx[l.ccy]}円` : ''}</td><td></td></tr>`)}` })}</tbody>
       </table></div>
     <//>` }
 }

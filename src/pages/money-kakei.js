@@ -87,11 +87,13 @@ export function Kakei({ s }) {
       right=${html`<div class="month-nav small"><button class="icon-btn" disabled=${monthsIn.indexOf(dMo) <= 0} onClick=${() => setDayMo(monthsIn[monthsIn.indexOf(dMo) - 1])} aria-label="前の月"><${Icon} name="chevl" /></button><b>${dMo}月の毎日</b><button class="icon-btn" disabled=${monthsIn.indexOf(dMo) >= monthsIn.length - 1} onClick=${() => setDayMo(monthsIn[monthsIn.indexOf(dMo) + 1])} aria-label="次の月"><${Icon} name="chev" /></button></div>`}>
       <div class="spend3">
         <div><h4 class="sub-h">${dMo}月の毎日の支出 <small class="muted">合計 ${yen(dt.spent ?? 0)}・1日の中央値 ${yen(dayMed)}${dt.target ? `・目標 1日 ${yen(dt.target)}` : ''}</small></h4>
-          ${dKeys.length ? html`<${StackedColumns} keys=${dKeys} rows=${dayRows} height=${170} yFmt=${yenTick} margin=${chartM} every=${5} tipTitle=${r => `${dMo}月${r.d}日（${WD[new Date(year, dMo - 1, r.d).getDay()]}）`} />` : html`<div class="empty-chart">この月の毎日の支出はまだありません</div>`}</div>
+          ${dKeys.length ? html`<${StackedColumns} legend=${false} keys=${dKeys} rows=${dayRows} height=${170} yFmt=${yenTick} margin=${chartM} every=${5} tipTitle=${r => `${dMo}月${r.d}日（${WD[new Date(year, dMo - 1, r.d).getDay()]}）`} />` : html`<div class="empty-chart">この月の毎日の支出はまだありません</div>`}
+          <${Legend} items=${dKeys.map(k => ({ label: k.label, color: k.color }))} /></div>
         <div><h4 class="sub-h">${year}年の月ごと <small class="muted">月平均 ${yen(sp(totY / m.nMonths))}</small></h4>
-          <${StackedColumns} keys=${keys} rows=${stackRows.map(r => ({ ...r, label: r.label.replace('月', '') }))} height=${170} yFmt=${yenTick} margin=${chartM} every=${1} tipTitle=${r => `${year}年${r.label}月`} /></div>
+          <${StackedColumns} legend=${false} keys=${keys} rows=${stackRows.map(r => ({ ...r, label: r.label.replace('月', '') }))} height=${170} yFmt=${yenTick} margin=${chartM} every=${1} tipTitle=${r => `${year}年${r.label}月`} />
+          <${Legend} items=${keys.map(k => ({ label: k.label, color: k.color }))} /></div>
         <div><h4 class="sub-h">年ごと <small class="muted">${m.years[0]}〜${m.years[m.years.length - 1]}年</small></h4>
-          <${StackedColumns} legend=${false} keys=${keys} rows=${yearRows} height=${170} yFmt=${yenTick} margin=${chartM} every=${1} tipTitle=${r => `${r.y}年`} /></div>
+          <${StackedColumns} legend=${false} keys=${keys} rows=${yearRows} height=${170} yFmt=${yenTick} margin=${chartM} every=${1} tipTitle=${r => `${r.y}年`} /><div class="muted small">色は月ごとと同じ</div></div>
       </div>
     <//>
     <${Card} title="分類 × 年・月" sub="支出は正の数で表示（円）。列の見出しを押すと大きい順・小さい順に並べ替え。セルを押すと明細、分類名を押すとその年の明細。赤は月の予算超え・前年より増えた分" pad=${false}>

@@ -101,6 +101,21 @@ export function Future({ s, sim }) {
 const REP = [['p10', '下位10%'], ['p25', '下位25%'], ['p50', '中央値'], ['p75', '上位25%'], ['p90', '上位10%']]
 const IN_COLOR = { salary: 'var(--s1)', pension: 'var(--s7)', benefit: 'var(--s3)', lump: 'var(--s4)', inOther: '#9cc3ea', divCash: '#7ad1b0', company: '#b4a7f0' }
 const OUT_COLOR = { tax: '#9aa0a6', housing: '#c0846a', living: '#e8a58c', leisure: '#f3cdb3', insurance: '#b9a3d6', edu: '#86b9c9', outOther: '#d4d4d4' }
+// お金の出入りの棒（収入と運用益を上、支出と運用損を下）。list の各行は { c: colsOf, gain, cf, assets, age, year }、f は表示の倍率（いまの価値に直すとき）
+function cfChartOf(list, title, f = () => 1) {
+  const ins = CF_COLS.filter(x => x.g === 'in').map(x => ({ key: x.k, label: x.l, color: IN_COLOR[x.k] })).concat([{ key: 'divCash', label: '配当（受取）', color: IN_COLOR.divCash }, { key: 'company', label: '会社から（DC 掛金・奨励金）', color: IN_COLOR.company }, { key: 'gainUp', label: '運用益', color: 'var(--s6)' }])
+  const outs = CF_COLS.filter(x => x.g === 'out').map(x => ({ key: x.k, label: x.l, color: OUT_COLOR[x.k], neg: true })).concat([{ key: 'gainDown', label: '運用の損', color: 'var(--s8)', neg: true }])
+  const keys = [...ins, ...outs].filter(q => list.some(x => (q.key === 'gainUp' ? x.gain : q.key === 'gainDown' ? -x.gain : x.c[q.key]) > 0.5))
+  const rows = list.map(x => ({ label: `${x.age}`, title: title(x), values: Object.fromEntries(Object.entries({ ...x.c, gainUp: Math.max(0, x.gain), gainDown: Math.max(0, -x.gain) }).map(([k, v]) => [k, v * f(x)])) }))
+  const lines = [{ label: '収支（収入 − 支出）', color: 'var(--text)', marker: 'dot', values: list.map(x => x.cf * f(x)) }, { label: '金融資産の増減（収支 ＋ 運用益）', color: 'var(--s1)', marker: 'x', values: list.map((x, i) => (i ? (x.assets - list[i - 1].assets) * f(x) : null)) }]
+  return { keys, rows, lines }
+}
+const flowOf = b => {
+  const c = colsOf(b)
+  const inc = CF_COLS.filter(x => x.g === 'in').reduce((s, x) => s + (c[x.k] || 0), 0) + (c.divCash || 0) + (c.company || 0)
+  const out = CF_COLS.filter(x => x.g === 'out').reduce((s, x) => s + (c[x.k] || 0), 0)
+  return { c, inc, out, cf: inc - out }
+}
 function PathCard({ r, rows, retire }) {
   const [k, setK] = useLocal('fut.rep', 'p50')
   const [view, setView] = useLocal('fut.rep.view', 'assets')
@@ -116,10 +131,8 @@ function PathCard({ r, rows, retire }) {
   if (!rep || !bk) return null
   const m = r.mcMean / 100, vol = r.mcVol / 100
   const list = bk.map((b, i) => {
-    const c = colsOf(b), e = rows[i] || {}
-    const inc = CF_COLS.filter(x => x.g === 'in').reduce((s, x) => s + (c[x.k] || 0), 0) + (c.divCash || 0) + (c.company || 0)
-    const out = CF_COLS.filter(x => x.g === 'out').reduce((s, x) => s + (c[x.k] || 0), 0)
-    return { ...b, c, ret: rep[i]?.ret ?? null, start: i ? bk[i - 1].assets : null, inc, out, cf: inc - out, exp: e.assets, expGain: e.gain || 0, gap: b.assets - (e.assets || 0) }
+    const e = rows[i] || {}
+    return { ...b, ...flowOf(b), ret: rep[i]?.ret ?? null, start: i ? bk[i - 1].assets : null, exp: e.assets, expGain: e.gain || 0, gap: b.assets - (e.assets || 0) }
   })
   const T = list.length - 1
   const geo = T > 0 ? list.slice(1).reduce((g, x) => g * (1 + (x.ret ?? 0)), 1) ** (1 / T) - 1 : 0
@@ -135,11 +148,7 @@ function PathCard({ r, rows, retire }) {
   const brows = list.map(x => ({ label: `${x.age}`, title: `${x.year}年・${x.age}歳（運用成績 ${x.ret != null ? pc(x.ret) : '—'}）`, values: { ...Object.fromEntries(BUCKET_KEYS.map(q => [q, Math.max(0, x.by[q] || 0)])), loan: x.loanBal || 0 } }))
   const blines = [{ label: '金融資産の合計', color: 'var(--text)', marker: 'dot', values: list.map(x => x.assets) }, { label: '期待どおり（区分ごと）', color: 'var(--s2)', marker: 'x', values: list.map(x => x.exp) }]
   // お金の出入り（収入と運用益を上、支出と運用損を下）
-  const ins = CF_COLS.filter(x => x.g === 'in').map(x => ({ key: x.k, label: x.l, color: IN_COLOR[x.k] })).concat([{ key: 'divCash', label: '配当（受取）', color: IN_COLOR.divCash }, { key: 'company', label: '会社から（DC 掛金・奨励金）', color: IN_COLOR.company }, { key: 'gainUp', label: '運用益', color: 'var(--s6)' }])
-  const outs = CF_COLS.filter(x => x.g === 'out').map(x => ({ key: x.k, label: x.l, color: OUT_COLOR[x.k], neg: true })).concat([{ key: 'gainDown', label: '運用の損', color: 'var(--s8)', neg: true }])
-  const cfkeys = [...ins, ...outs].filter(q => list.some(x => (q.key === 'gainUp' ? x.gain : q.key === 'gainDown' ? -x.gain : x.c[q.key]) > 0.5))
-  const cfrows = list.map(x => ({ label: `${x.age}`, title: `${x.year}年・${x.age}歳（運用成績 ${x.ret != null ? pc(x.ret) : '—'}）`, values: { ...x.c, gainUp: Math.max(0, x.gain), gainDown: Math.max(0, -x.gain) } }))
-  const cflines = [{ label: '収支（収入 − 支出）', color: 'var(--text)', marker: 'dot', values: list.map(x => x.cf) }, { label: '金融資産の増減（収支 ＋ 運用益）', color: 'var(--s1)', marker: 'x', values: list.map((x, i) => (i ? x.assets - list[i - 1].assets : null)) }]
+  const { keys: cfkeys, rows: cfrows, lines: cflines } = cfChartOf(list, x => `${x.year}年・${x.age}歳（運用成績 ${x.ret != null ? pc(x.ret) : '—'}）`)
   return html`<${Card} title="1本の人生をのぞく（1,000通りのうちの1本）" sub="最後の年の金融資産で1,000本を並べ、その順位にあたる1本。その年の運用の上振れ・下振れを区分ごとの利回りに足して、現預金・証券・持株会・DC を年ごとに組み立て直しています。収入・支出はどの人生も同じ"
     right=${html`<${Tabs} small tabs=${REP} value=${k} onChange=${setK} />`}>
     <div class="grid g-2-1">
@@ -178,15 +187,30 @@ function PathCard({ r, rows, retire }) {
 /* 増えるか減るか：区分ごとの金融資産を積み上げ、下にローンの残高。線は純資産（金融資産 − ローン）。下の棒は1年の増減 */
 function WorthChart({ rows, adj, retire }) {
   const [range, setRange] = useLocal('fut.range', 'all')
+  const [tab, setTab] = useLocal('fut.worth.view', 'assets')
   const view = range === 'all' ? rows : rows.slice(0, Number(range) + 1)
+  // お金の出入りと運用成績（期待どおり＝毎年 区分ごとの平均の利回り）
+  const flist = view.map((r, i) => { const p = i ? view[i - 1] : null; const risky = p ? (p.by.invest || 0) + (p.by.espp || 0) + (p.by.dc || 0) : 0; const gb = r.gainBy || {}; return { ...r, ...flowOf(r), start: p ? p.assets : null, ret: p && p.assets > 0 ? r.gain / p.assets : null, retRisky: risky > 0 ? ((gb.invest || 0) + (gb.espp || 0) + (gb.dc || 0)) / risky : null, riskyShare: p && p.assets > 0 ? risky / p.assets : null } })
+  const pc = v => (v == null ? '—' : `${v >= 0 ? '+' : ''}${round(v * 100, 1)}%`)
+  const cfc = cfChartOf(flist, x => `${x.year}年・${x.age}歳`, adj)
   const keys = [...['cash', 'invest', 'espp', 'dc'].filter(k => rows.some(r => r.by?.[k] > 0.5)).map(k => ({ key: k, label: BUCKET_LABEL[k], color: BCOLOR[k] })), ...(rows.some(r => r.loanBal > 0) ? [{ key: 'loan', label: '住宅ローンの残高', color: 'var(--s8)', neg: true }] : [])]
   const bars = view.map(r => ({ ym: String(r.age), label: `${r.age}`, title: `${r.year}年・${r.age}歳`, values: { ...Object.fromEntries(Object.entries(r.by || {}).map(([k, v]) => [k, Math.max(0, v) * adj(r)])), loan: (r.loanBal || 0) * adj(r) } }))
   const lines = [{ label: '純資産（金融資産 − ローン）', color: 'var(--text)', marker: 'dot', values: view.map(r => r.worth * adj(r)) }]
   const delta = view.map((r, i) => { const p = i ? view[i - 1] : null; const dv = p ? r.worth - p.worth : null; const loanDown = p ? (p.loanBal || 0) - (r.loanBal || 0) : 0; return { x: r.age, label: `${r.age}`, value: dv == null ? 0 : dv * adj(r), r, loanDown, gain: r.gain } })
   return html`<${Card} title="資産は増えるか、減るか" sub="上：年末の金融資産を区分ごとに積み上げ、ローンの残高を下に。線は純資産。下：純資産の1年の増減（緑＝増える年、赤＝減る年）"
     right=${html`<${Tabs} small tabs=${[['10', '10年'], ['20', '20年'], ['30', '30年'], ['all', 'すべて']]} value=${range} onChange=${setRange} />`}>
-    <${Legend} items=${[...keys.map(k => ({ label: k.label, color: k.color })), { label: lines[0].label, color: 'var(--text)', kind: 'line' }]} />
-    <${BalanceBars} keys=${keys} rows=${bars} lines=${lines} height=${300} yFmt=${manTick} />
+    <${Tabs} small tabs=${[['assets', '資産の内訳'], ['cf', 'お金の出入り'], ['ret', '運用成績']]} value=${tab} onChange=${setTab} />
+    ${tab === 'assets' && html`<${Legend} items=${[...keys.map(k => ({ label: k.label, color: k.color })), { label: lines[0].label, color: 'var(--text)', kind: 'line' }]} />
+    <${BalanceBars} keys=${keys} rows=${bars} lines=${lines} height=${300} yFmt=${manTick} />`}
+    ${tab === 'cf' && html`<${Legend} items=${[...cfc.keys.map(q => ({ label: q.label, color: q.color })), ...cfc.lines.map(l => ({ label: l.label, color: l.color, kind: 'line' }))]} />
+      <${BalanceBars} keys=${cfc.keys} rows=${cfc.rows} lines=${cfc.lines} height=${300} yFmt=${manTick} />
+      <p class="hint">期待どおり（毎年 平均の利回り）の場合。上に収入（給与は額面）と運用益、下に支出（税・社保を含む）。積立（投信・持株会・DC へ）はお金の置き場所が変わるだけなので、ここには出ません。</p>`}
+    ${tab === 'ret' && html`<${Columns} height=${200} data=${flist.slice(1).map(x => ({ x: x.age, label: `${x.age}`, value: (x.ret ?? 0) * 100, x2: x }))} yFmt=${v => `${round(v, 1)}%`} color="var(--pos, #1baf7a)" negColor="var(--s8)" refX=${[{ x: retire, label: 'リタイア' }]}
+        tipFmt=${q => html`<b>${q.x2.year}年・${q.x}歳</b><div>金融資産全体の利回り <b>${pc(q.x2.ret)}</b></div><div>うち証券・持株会・DC ${pc(q.x2.retRisky)}（金融資産に占める割合 ${q.x2.riskyShare != null ? round(q.x2.riskyShare * 100, 0) + '%' : '—'}）</div><div>運用益 ${man(q.x2.gain * adj(q.x2), { sign: true })}</div>`} />
+      <h4 class="sub-h">運用益（万円）</h4>
+      <${Columns} height=${150} data=${flist.slice(1).map(x => ({ x: x.age, label: `${x.age}`, value: x.gain * adj(x), x2: x }))} yFmt=${manTick} color="var(--s6)" negColor="var(--s8)" refX=${[{ x: retire, label: 'リタイア' }]}
+        tipFmt=${q => html`<b>${q.x2.year}年・${q.x}歳</b><div>運用益 <b>${man(q.value, { sign: true })}</b></div>${Object.entries(q.x2.gainBy || {}).filter(([, v]) => Math.abs(v) >= 0.5).map(([k, v]) => html`<div class="muted">${BUCKET_LABEL[k]} ${man(v * adj(q.x2), { sign: true })}</div>`)}`} />
+      <p class="hint">期待どおりは、区分ごとの平均の利回りが毎年そのまま続く計算です。全体の利回りが年によって変わるのは、現預金（利回りが低い）と証券・持株会・DC の割合が変わるため。リタイア後に取り崩すと、証券の割合が下がって全体の利回りも下がります。運用益には持株会の配当の再投資を含みます。</p>`}
     <div style="margin-top:6px"><${Columns} height=${170} data=${delta.slice(1)} yFmt=${manTick} color="var(--pos, #1baf7a)" negColor="var(--s8)" refX=${[{ x: retire, label: 'リタイア' }]}
       tipFmt=${q => html`<b>${q.r.year}年・${q.r.age}歳</b><div>純資産の増減 <b>${man(q.value, { sign: true })}</b></div><div>収支（収入 − 支出） ${man(q.r.net + (q.r.divCash || 0), { sign: true })}</div><div>運用益（配当の再投資を含む） ${man(q.gain, { sign: true })}</div>${q.loanDown ? html`<div>ローン元金の減少 ${man(q.loanDown, { sign: true })}</div>` : ''}`} /></div>
     <h4 class="sub-h">運用益のほかで大きく動く年（退職金・一時金・ローンなど）</h4>

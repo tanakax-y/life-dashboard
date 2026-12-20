@@ -1699,6 +1699,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 .rec-name { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .rec-when { color: var(--muted); font-size: 11.5px; }
 .rec-when.warn { color: #b7791f; font-weight: 600; }
+.warn-t { color: #b7791f; font-size: 11.5px; font-weight: 600; display: block; margin-top: 2px; }
 .rec-row input { width: 100%; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border2); background: var(--surface); text-align: right; }
 .rec-row input.edited { border-color: var(--accent); background: var(--accent-weak); }
 .rec-shares { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -1742,8 +1743,17 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 .tbl.edit td.pol-name { min-width: 170px; }
 /* 家計：支出の日・月・年を横一列に */
 .spend3 { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr); gap: 14px; }
-.spend3 > div { min-width: 0; }
+.spend3 { grid-template-rows: auto auto auto; row-gap: 0; }
+.spend3 > div { min-width: 0; display: grid; grid-row: span 3; grid-template-rows: subgrid; align-content: start; }
+.spend3 > div > * { min-width: 0; }
+.spend3 .legend { margin: 6px 0 0; }
+.spend3 > div > .muted.small { margin-top: 6px; }
 .spend3 .sub-h { margin: 4px 0 2px; font-size: 13px; }
 .spend3 .sub-h small { font-weight: 400; margin-left: 4px; }
 .month-nav.small b { min-width: 6.5em; font-size: 13px; }
-@media (max-width: 900px) { .spend3 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .spend3 { grid-template-columns: minmax(0, 1fr); } .spend3 > div { margin-bottom: 14px; } }
+.bal-hist td { vertical-align: top; }
+.bal-hist .cell-in[type=date] { width: 140px; }
+.bh-lines { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
+.warn-i { color: #b7791f; }
+.bal-hist th:first-child { width: 150px; } .bal-hist th:nth-child(2) { width: 110px; } .bal-hist th:last-child { width: 32px; }
