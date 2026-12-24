@@ -8,6 +8,7 @@ import { computeSim } from '../derived.js'
 import { stripLinked } from '../policies.js'
 import { scenarioList } from '../loan.js'
 import { useBook, twr } from './money-book.js'
+import { Impact } from './money-impact.js'
 import { MonthlyCF, Checklist } from './money-monthly.js'
 import { CF_COLS, cfCol, ItemsByCol, Assumptions, otherNames, expandCols, subValue, colHead } from '../cf-src.js'
 
@@ -36,7 +37,7 @@ export function Future({ s, sim }) {
     const d = w.retire - ra0
     for (const i of p.incomes) { if (i.type === 'work' && i.to >= ra0 - 1) i.to = i.to + d; if (i.type === 'work' && i.who === 'self') i.growth = (Number(i.growth) || 0) + w.raise }
     if (p.salary && w.raise) p.salary.growth = (Number(p.salary.growth) || 0) + w.raise
-    for (const e of p.expenses) if (e.type === 'living' || e.type === 'leisure') e.amount = e.amount * (1 + w.living / 100)
+    if (w.living) for (const e of p.expenses) if (e.type === 'living' || e.type === 'leisure') { e.amount = Math.round(e.amount * (1 + w.living / 100) * 10) / 10; if (e.book) { e.auto = e.auto ?? e.amount; e.override = e.amount } }
     for (const o of p.oneoffs) if (/退職/.test(o.name)) o.age = Number(o.age) + d
     return p
   }, [w, wi, base])
@@ -69,7 +70,7 @@ export function Future({ s, sim }) {
       <${Card} title="もしも…" sub="動かすとすぐに、下の図と表まで再計算。保存するまで前提は変わりません">
         <${Slider} k="retire" label="リタイア年齢" min=${50} max=${75} step=${1} unit="歳" />
         <${Slider} k="living" label="生活費・ゆとり費を増減" min=${-30} max=${30} step=${5} unit="%" fmt=${v => (v > 0 ? '+' : '') + v + '%'} />
-        <p class="muted small range-note">前提の生活費・ゆとり費（今年 ${man(liv0)}／年＝生活費 ${man(c0.living)}・ゆとり費 ${man(c0.leisure)}）を、これから毎年 ${w.living ? `${w.living > 0 ? '+' : ''}${w.living}%（今年なら ${man(liv0 * w.living / 100, { sign: true })}／年）` : '同じ割合で'}増減します。0% が前提どおり</p>
+        <p class="muted small range-note">「前提」の支出の表にある生活費・ゆとり費の行を、全部まとめて同じ割合で増減します（今年は ${man(liv0)}／年${w.living ? `→ ${man(liv0 * (1 + w.living / 100))}` : ''}）。毎年の伸び率ではなく、どの年齢でも額の水準が ${w.living ? `${w.living > 0 ? '+' : ''}${w.living}%` : '±%'} になります。毎年の伸びはインフレ率のまま。年齢で額を変えたいとき（子どもの独立など）は<a href="#/money/plan">前提</a>の支出の表で行を分けます</p>
         <${Slider} k="raise" label="本人の昇給率（上乗せ）" min=${-2} max=${3} step=${0.5} unit="%" fmt=${v => (v > 0 ? '+' : '') + v + '%/年'} />
         <${Slider} k="ret" label="期待リターン" min=${0} max=${8} step=${0.5} unit="%/年" fmt=${v => `${v}%/年${plan.buckets && v !== base.returnMean ? `（区分ごとに ${v > base.returnMean ? '+' : ''}${round(v - base.returnMean, 1)}%）` : ''}`} />
         <${Slider} k="vol" label="変動の大きさ（標準偏差）" min=${0} max=${25} step=${1} unit="%" />
@@ -87,6 +88,7 @@ export function Future({ s, sim }) {
           tipFmt=${x => { const q = b.find(y => y.age === x); const dd = rows.find(y => y.age === x); return html`<b>${x}歳（${q.year}年）</b><div>上位10%: ${man(q.p90)}</div><div>中央値: <b>${man(q.p50)}</b></div><div>下位10%: ${man(q.p10)}</div><div class="muted">期待どおり: ${man(dd?.assets)}</div>` }} />
       <//>
     </div>
+    ${(changed || loanSc) && html`<${Impact} a=${sim.det} b=${d} retire=${w.retire} title="動かした条件で、どこがどう変わったか" note="左が保存済みの前提、右がいまのスライダー・もしもの出来事での計算（期待どおりの場合）。「この条件を前提に保存」で右が前提になります" />`}
     <${PathCard} r=${r} rows=${rows} retire=${w.retire} />
     <${WorthChart} rows=${rows} adj=${adj} retire=${w.retire} />
     <${MonthlyCF} r=${r} plan=${plan} />
@@ -238,7 +240,7 @@ const COLS = [
   { g: '現預金へ', k: 'draw', l: '取り崩し', t: '現預金が足りない年に、投信・持株会・DC から取り崩した額' },
   { g: '年末の資産', k: 'bCash', l: '現預金', always: true }, { g: '年末の資産', k: 'bInvest', l: '投信', always: true }, { g: '年末の資産', k: 'bEspp', l: '持株会' }, { g: '年末の資産', k: 'bDc', l: 'DC' }, { g: '年末の資産', k: 'loanBal', l: 'ローン残高', neg: true }, { g: '年末の資産', k: 'worth', l: '純資産', b: true, always: true },
 ]
-function colsOf(r) {
+export function colsOf(r) {
   const o = Object.fromEntries(CF_COLS.map(c => [c.k, 0]))
   let company = 0
   for (const i of r.items || []) { const k = cfCol(i); if (k) o[k] += i.v; else company += i.v }
@@ -390,24 +392,26 @@ export function BucketsCard({ s, p, upd, sim }) {
   const set = (k, f) => v => upd(n => { n.buckets[k] = { ...D[k], ...(n.buckets[k] || {}), [f]: v } })
   const ra = s.profile.retire_age || 65
   const row = (k, ret, extra) => { const r = real(k); return html`<tr>
-    <td><b>${BUCKET_LABEL[k]}</b></td><td class="num">${man(sim.init?.[k] || 0)}</td>
-    <td class="num small muted">${k !== 'cash' && (r.y3 != null || r.all != null) ? html`${pctS(r.y3)}<br />${pctS(r.all)}` : '—'}</td>
-    <td>${ret}</td><td class="small">${extra}</td></tr>` }
-  const u = t => html`<small class="muted">${t}</small>`
-  return html`<${Card} title="区分ごとの前提" sub=${`利回りは年率・万円。実績は「資産の区分」の記録から入出金を除いて出した年率（上：3年、下：全期間）。想定は自分で決めてください。積立・掛金は現預金からの移し替え。現預金が足りなくなったら 投信 → 持株会 → DC の順に取り崩します`} pad=${false}>
-    <div class="tbl-wrap"><table class="tbl edit small">
-      <thead><tr><th>区分</th><th class="num">いま</th><th class="num">実績</th><th>想定の利回り</th><th>積立・その他</th></tr></thead>
+    <td><b>${BUCKET_LABEL[k]}</b></td><td class="num nowrap">${man(sim.init?.[k] || 0)}</td>
+    <td class="num small muted nowrap">${k !== 'cash' && (r.y3 != null || r.all != null) ? html`3年 ${pctS(r.y3)}<br />全期間 ${pctS(r.all)}` : '—'}</td>
+    <td><div class="fset">${ret}</div></td><td><div class="fset">${extra}</div></td></tr>` }
+  // ラベル・入力・単位を1つのまとまりにして、折り返してもばらけないように
+  const F = (label, input, unit) => html`<span class="fld">${label && html`<span class="fld-l">${label}</span>`}${input}${unit && html`<span class="fld-u">${unit}</span>`}</span>`
+  const N = (k, f, o = {}) => NI(B[k][f], set(k, f), { w: o.w || 58, step: o.step, ph: o.ph })
+  return html`<${Card} title="区分ごとの前提" sub=${`利回りは年率・金額は万円。実績は「資産の区分」の記録から入出金を除いて出した年率。想定の利回りは自分で決めてください。積立・掛金は現預金からの移し替え。現預金が足りなくなったら 投信 → 持株会 → DC の順に取り崩します`} pad=${false}>
+    <div class="tbl-wrap"><table class="tbl edit small bk-tbl">
+      <thead><tr><th>区分</th><th class="num">いま</th><th class="num">実績の利回り</th><th>想定の利回り</th><th>積立・その他</th></tr></thead>
       <tbody>
-        ${row('cash', html`${NI(B.cash.ret, set('cash', 'ret'), { step: 0.1, w: 60 })}${u('%')}`, html`手元に残す額 ${NI(B.cash.keep, set('cash', 'keep'), { w: 80, ph: '移さない' })}${u('万円（超えた分は毎年投信へ。空欄なら移さない）')}`)}
-        ${row('invest', html`${NI(B.invest.ret, set('invest', 'ret'), { step: 0.1, w: 60 })}${u('%')} 変動 ${NI(B.invest.vol, set('invest', 'vol'), { step: 1, w: 50 })}${u('%')}`,
-          html`毎月 ${NI(B.invest.monthly, set('invest', 'monthly'), { step: 0.5, w: 60 })}${u('万円')} ＋年 ${NI(B.invest.bonus, set('invest', 'bonus'), { w: 60 })}${u('万円')} ${NI(B.invest.until, set('invest', 'until'), { w: 50, ph: String(ra - 1) })}${u('歳まで')}`)}
-        ${row('espp', html`株価 ${NI(B.espp.growth, set('espp', 'growth'), { step: 0.1, w: 56 })}${u('%')} ＋配当 ${NI(B.espp.divYield, set('espp', 'divYield'), { step: 0.1, w: 56 })}${u('%')} 変動 ${NI(B.espp.vol, set('espp', 'vol'), { w: 50 })}${u('%')}`,
-          html`毎月 ${NI(B.espp.monthly, set('espp', 'monthly'), { step: 0.1, w: 56 })}${u('万円')} ＋賞与月 計 ${NI(B.espp.bonus, set('espp', 'bonus'), { step: 0.5, w: 56 })}${u('万円/年')} 奨励金 ${NI(B.espp.incentivePct, set('espp', 'incentivePct'), { step: 1, w: 50 })}${u('%')} ${NI(B.espp.until, set('espp', 'until'), { w: 50, ph: String(ra - 1) })}${u('歳まで')}
-            <label class="check" style="display:inline-flex;margin-left:6px"><input type="checkbox" checked=${B.espp.reinvest !== false} onChange=${e => set('espp', 'reinvest')(e.target.checked)} /> 配当を再投資（税 20.315% を引いて）</label>`)}
-        ${row('dc', html`${NI(B.dc.ret, set('dc', 'ret'), { step: 0.1, w: 60 })}${u('%')} 変動 ${NI(B.dc.vol, set('dc', 'vol'), { w: 50 })}${u('%')}`,
-          html`自分 ${NI(B.dc.monthly, set('dc', 'monthly'), { step: 0.1, w: 56 })}${u('万円/月')} 会社 ${NI(B.dc.company, set('dc', 'company'), { step: 0.1, w: 56 })}${u('万円/月')} ${NI(B.dc.until, set('dc', 'until'), { w: 50 })}${u('歳まで')}
-            受け取り <select class="cell-in" style="width:auto" value=${B.dc.payout} onChange=${e => set('dc', 'payout')(e.target.value)}>${[['lump', '一時金'], ['annuity', '年金']].map(([k2, l]) => html`<option value=${k2} selected=${B.dc.payout === k2}>${l}</option>`)}</select>
-            ${NI(B.dc.payoutAge, set('dc', 'payoutAge'), { w: 50 })}${u('歳から')}${B.dc.payout === 'annuity' && html` ${NI(B.dc.years, set('dc', 'years'), { w: 44 })}${u('年')}`}`)}
+        ${row('cash', F('', N('cash', 'ret', { step: 0.1 }), '%'), html`${F('手元に残す額', N('cash', 'keep', { w: 72, ph: '移さない' }), '万円')}<span class="muted small">超えた分は毎年 投信へ（空欄なら移さない）</span>`)}
+        ${row('invest', html`${F('', N('invest', 'ret', { step: 0.1 }), '%')}${F('変動', N('invest', 'vol'), '%')}`,
+          html`${F('毎月', N('invest', 'monthly', { step: 0.5 }), '万円')}${F('＋年に', N('invest', 'bonus'), '万円')}${F('', N('invest', 'until', { w: 50, ph: String(ra - 1) }), '歳まで')}`)}
+        ${row('espp', html`${F('株価', N('espp', 'growth', { step: 0.1 }), '%')}${F('＋配当', N('espp', 'divYield', { step: 0.1 }), '%')}${F('変動', N('espp', 'vol'), '%')}`,
+          html`${F('毎月', N('espp', 'monthly', { step: 0.1 }), '万円')}${F('＋賞与月 計', N('espp', 'bonus', { step: 0.5 }), '万円/年')}${F('奨励金', N('espp', 'incentivePct', { w: 50 }), '%')}${F('', N('espp', 'until', { w: 50, ph: String(ra - 1) }), '歳まで')}
+            <label class="fld"><input type="checkbox" checked=${B.espp.reinvest !== false} onChange=${e => set('espp', 'reinvest')(e.target.checked)} /><span>配当を再投資（税 20.315% を引いて）</span></label>`)}
+        ${row('dc', html`${F('', N('dc', 'ret', { step: 0.1 }), '%')}${F('変動', N('dc', 'vol'), '%')}`,
+          html`${F('自分', N('dc', 'monthly', { step: 0.1 }), '万円/月')}${F('会社', N('dc', 'company', { step: 0.1 }), '万円/月')}${F('', N('dc', 'until', { w: 50 }), '歳まで')}
+            ${F('受け取り', html`<select class="cell-in" value=${B.dc.payout} onChange=${e => set('dc', 'payout')(e.target.value)}>${[['lump', '一時金'], ['annuity', '年金']].map(([k2, l]) => html`<option value=${k2} selected=${B.dc.payout === k2}>${l}</option>`)}</select>`, '')}
+            ${F('', N('dc', 'payoutAge', { w: 50 }), '歳から')}${B.dc.payout === 'annuity' && F('', N('dc', 'years', { w: 44 }), '年')}`)}
       </tbody></table></div>
     <div class="card-f"><span class="muted small">1,000通りの計算は、区分の利回り・変動を残高で重みづけした合計で行います（区分どうしは同じ向きに動くとして単純化）。</span><span style="flex:1"></span><button class="btn small ghost" onClick=${() => { if (confirm('区分ごとの前提をやめて、ひとまとめの期待リターンで計算しますか？')) upd(n => { delete n.buckets }) }}>ひとまとめに戻す</button></div>
   <//>`

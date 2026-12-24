@@ -1,0 +1,88 @@
+// お金・前提：前提の地図（どの数字がどこから来て、見通しのどこに効くか）と、支出の表（自動の値と手で直す値を分ける）
+import { html, useState, uuid, man } from '../lib.js'
+import { Card, go } from '../ui.js'
+import { Icon } from '../icons.js'
+import { BalanceBars, manTick } from '../charts.js'
+import { EXPENSE_TYPES } from '../sim.js'
+import { CF_COLS, cfCol } from '../cf-src.js'
+
+// 見通しの計算で、どの数字をどこで入れるか。where の tab はお金ボードのタブ
+const MAP = [
+  { what: '本人の給与', where: [['salary', '年収シート'], ['income', '収入と税']], how: '額面から社会保険料・所得税・住民税を計算して引く。この前提の「収入」の表の「本人・勤労」の行は使わない', key: 'salary' },
+  { what: 'パートナー・その他の収入', where: [['plan', 'この前提：収入']], how: '手取りの年額。伸び率で毎年増える' },
+  { what: '年金・退職金・DC の受け取り', where: [['payout', '老後の受け取り']], how: '受け取り方（一時金・年金・何歳から）を選ぶと、年ごとに入る' },
+  { what: '生活費・ゆとり費', where: [['plan', 'この前提：支出']], how: '年額。インフレ連動の行はインフレ率で毎年増える。年齢で額を変えるなら行を分ける（「分ける」ボタン）。家計の実績から行を作ることもできる', key: 'living' },
+  { what: '住宅', where: [['loan', '住宅ローン'], ['plan', 'この前提：住宅関連費']], how: 'ローンの返済予定表と、管理費・固定資産税などの表' },
+  { what: '保険', where: [['benefits', '給付と保険']], how: '「リスク・保険」に登録した契約の保険料と受け取り' },
+  { what: '教育費', where: [['plan', 'この前提：教育費']], how: '子どもの進路から、学年ごとに自動で入る' },
+  { what: '運用（利回り・積立）', where: [['plan', 'この前提：区分ごとの前提']], how: '現預金・投信・持株会・DC を別々の利回りで伸ばす' },
+  { what: 'もしもの出来事', where: [['future', '将来の見通し']], how: '失業・病気・相続など。将来の見通しの下で足す' },
+]
+
+export function PlanMap({ salOn }) {
+  return html`<details class="card plan-map">
+    <summary><b>この前提と、ほかのタブとの関係</b><span class="muted small">　前提は、将来の見通しの計算のもとになる「保存された数字」です。開くと、どの数字をどこで入れるかの一覧</span></summary>
+    <div class="plan-map-b">
+      <ol class="plan-flow">
+        <li><b>前提（このタブ）</b>：収入・支出・運用の数字を入れて「保存」。保存した数字で、将来の見通しを計算します。</li>
+        <li><b>将来の見通しの「もしも…」</b>：前提の上に一時的に上乗せして試すだけ（例：生活費・ゆとり費 +10% は、下の支出の表の生活費・ゆとり費の行を全部まとめて1.1倍）。前提は変わりません。</li>
+        <li>「この条件を前提に保存」を押したときだけ、スライダーの分が前提の数字に書き込まれ、スライダーは0に戻ります。</li>
+      </ol>
+      <table class="tbl small"><thead><tr><th>何の数字</th><th>どこで入れる</th><th>見通しでの使われ方</th></tr></thead>
+        <tbody>${MAP.map(m => html`<tr><td><b>${m.what}</b></td>
+          <td>${m.where.map(([t, l]) => (t === 'plan' ? html`<span class="tag-here">${l}</span>` : html`<a href=${`#/money/${t}`} onClick=${e => { e.preventDefault(); go('money', t) }}>${l} →</a>`))}</td>
+          <td class="small">${m.how}${m.key === 'salary' && !salOn ? html` <span class="muted">（いまは月給・賞与が入っていないので、収入の表の手取りを使っています）</span>` : ''}</td></tr>`)}</tbody></table>
+    </div>
+  </details>`
+}
+
+// 生活費・ゆとり費の年齢ごとの形（保存前の前提で計算）
+export function LivingShape({ rows, retire }) {
+  const keys = [{ key: 'living', label: '生活費', color: '#e8a58c' }, { key: 'leisure', label: 'ゆとり費', color: '#f3cdb3' }]
+  const brows = rows.map(r => { const v = { living: 0, leisure: 0 }; for (const i of r.items || []) { const k = cfCol(i); if (k === 'living' || k === 'leisure') v[k] += i.v } return { label: `${r.age}歳`, title: `${r.age}歳（${r.year}年）${r.age === retire ? '・リタイア' : ''}`, values: v } })
+  return html`<div class="liv-shape"><div class="imp-h">この表から計算した、年齢ごとの生活費・ゆとり費（インフレ込み・万円/年）</div><${BalanceBars} keys=${keys} rows=${brows} height=${170} yFmt=${manTick} /></div>`
+}
+
+const num = v => (v === '' || v == null ? null : Number(v))
+const autoOf = e => (e.book ? Number(e.auto ?? e.amount) : null)
+
+export function ExpenseTable({ p, upd, age, rows, retire }) {
+  const [hint, setHint] = useState(false)
+  const set = (i, f) => upd(n => f(n.expenses[i]))
+  const NI = (v, on, { w = 72, ph = '', step = 1 } = {}) => html`<input class="cell-in num" type="number" step=${step} style=${{ width: `${w}px` }} placeholder=${ph} value=${v ?? ''} onInput=${e => on(num(e.target.value))} />`
+  const split = i => {
+    const e = p.expenses[i]
+    const a = num(prompt(`「${e.name}」を年齢で2行に分けます。何歳から別の金額にしますか？（${e.from}〜${e.to}歳のあいだ）`, String(Math.min(e.to, Math.max(e.from + 1, retire || e.from + 10)))))
+    if (a == null || !(a > e.from && a <= e.to)) return
+    upd(n => { const x = n.expenses[i]; const c = { ...JSON.parse(JSON.stringify(x)), id: uuid(), from: a }; x.to = a - 1; n.expenses.splice(i + 1, 0, c) })
+  }
+  const total = p.expenses.filter(e => (e.type === 'living' || e.type === 'leisure') && age >= e.from && age <= e.to).reduce((s, e) => s + Number(e.amount || 0), 0)
+  return html`<${Card} title="支出（万円/年・いまのお金の価値で）" sub=${`いまの年齢 ${age}歳で入っている生活費・ゆとり費 ${Math.round(total)}万円/年。インフレ連動の行は、この額からインフレ率で毎年増えます。教育費・住宅ローン・保険・未来年表の出来事の費用は別の表から自動で入るので、ここには入れない`} pad=${false}
+      right=${html`<button class="btn small ghost" onClick=${() => setHint(!hint)}>${hint ? '閉じる' : '使い方'}</button>`}>
+    ${hint && html`<div class="hint-box">
+      <p><b>黄色い欄が入力欄</b>、白い数字は自動で入った値です。家計の実績から作った行は「実績から」に自動の額が入り、その右の欄に数字を入れるとそちらを使います（空欄に戻すと自動の額）。</p>
+      <p><b>年齢で額を変える</b>：行の「分ける」で同じ項目を2行にして、何歳から何歳までを分けます。例：子どもが独立したら食費を減らす → 「生活費：食費」を分けて、独立後の行の額を下げる。</p>
+      <p><b>将来の見通しの「生活費・ゆとり費を増減」</b>は、この表の生活費・ゆとり費の行を全部まとめて同じ割合で増減して試すものです（毎年の伸び率ではなく、額の水準）。</p>
+    </div>`}
+    <${LivingShape} rows=${rows} retire=${retire} />
+    <div class="tbl-wrap"><table class="tbl edit exp-tbl">
+      <thead><tr><th>名前</th><th>種類</th><th class="num">実績から<br /><small>（自動）</small></th><th class="num">使う額<br /><small>（入力・直す）</small></th><th class="num">何歳から</th><th class="num">何歳まで</th><th style="text-align:center">インフレ<br />連動</th><th>出どころ</th><th></th></tr></thead>
+      <tbody>${p.expenses.map((x, i) => { const au = autoOf(x), over = x.book && x.override != null; return html`<tr class=${age > x.to ? 'muted' : ''}>
+        <td><input class="cell-in" value=${x.name} onInput=${e => set(i, o => { o.name = e.target.value })} /></td>
+        <td><select class="cell-in" value=${x.type} onChange=${e => set(i, o => { o.type = e.target.value })}>${Object.entries(EXPENSE_TYPES).map(([k, l]) => html`<option value=${k} selected=${x.type === k}>${l}</option>`)}</select></td>
+        <td class="num">${x.book ? html`<span class=${over ? 'auto-v struck' : 'auto-v'}>${au}</span>` : html`<span class="muted">—</span>`}</td>
+        <td class="num">${x.book
+          ? NI(x.override, v => set(i, o => { o.auto = autoOf(o); o.override = v; o.amount = v ?? o.auto }), { ph: String(au) })
+          : NI(x.amount, v => set(i, o => { o.amount = v ?? 0 }))}</td>
+        <td class="num">${NI(x.from, v => set(i, o => { o.from = v ?? 0 }), { w: 56 })}</td>
+        <td class="num">${NI(x.to, v => set(i, o => { o.to = v ?? 0 }), { w: 56 })}</td>
+        <td style="text-align:center"><input type="checkbox" checked=${x.inflate} onChange=${e => set(i, o => { o.inflate = e.target.checked })} /></td>
+        <td class="small muted src-c" title=${x.note || ''}>${x.book ? `家計の実績${x.note ? `（${x.note}）` : ''}` : '手入力'}</td>
+        <td class="nowrap"><button class="btn tiny ghost" title="同じ項目を年齢で2行に分ける" onClick=${() => split(i)}>分ける</button><button class="icon-btn" onClick=${() => upd(n => { n.expenses.splice(i, 1) })} aria-label="削除">✕</button></td></tr>` })}</tbody>
+    </table></div>
+    <div class="card-f"><button class="btn small soft" onClick=${() => upd(n => { n.expenses.push({ id: uuid(), name: '支出', type: 'other', amount: 0, from: age, to: age + 10, inflate: true }) })}><${Icon} name="plus" size="14" /> 支出を追加</button>
+      <span class="muted small">年齢は本人の年齢。終わった行（いまの年齢より前）は薄く表示</span></div>
+  <//>`
+}
+
+export { CF_COLS, man }

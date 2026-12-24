@@ -1776,3 +1776,55 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 .sal-tbl .sal-gross { background: color-mix(in oklab, var(--accent) 6%, transparent); }
 .sal-tbl th.gs-h { white-space: normal; min-width: 80px; max-width: 110px; line-height: 1.25; vertical-align: bottom; }
 .sal-tbl tr.now td.sticky-c { background: color-mix(in oklab, var(--accent) 10%, var(--surface)); }
+
+/* ---- 入力欄と自動の値を見分ける（お金ボード共通）：黄色い欄＝入力、白地の数字＝自動・計算 ---- */
+:root { --inp: color-mix(in oklab, #f2d43a 14%, var(--surface)); --inp-b: color-mix(in oklab, #c9a800 30%, transparent); }
+.tbl.edit input.cell-in, .fld input.cell-in, .tbl.edit textarea.cell-in { background: var(--inp); border-color: var(--inp-b); }
+.tbl.edit input.cell-in:focus, .fld input.cell-in:focus { background: var(--surface); border-color: var(--accent); }
+.tbl.edit select.cell-in { border-color: var(--border2); background: var(--surface); }
+.tbl.edit input.cell-in::placeholder { color: var(--text2); font-style: italic; opacity: .75; }
+.auto-v { font-variant-numeric: tabular-nums; color: var(--text2); }
+.auto-v.struck { text-decoration: line-through; color: var(--muted); }
+.good-t { color: var(--good-ink); } .bad-t { color: var(--critical); }
+
+/* 区分ごとの前提：ラベル・入力・単位を1つのまとまりに */
+.fset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.fld { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12.5px; }
+.fld-l { color: var(--text2); }
+.fld-u { color: var(--muted); font-size: 11.5px; }
+.tbl.edit .fld .cell-in.num { display: inline-block; margin: 0; }
+.tbl.edit .fld select.cell-in { width: auto; min-width: 0; }
+.bk-tbl td { vertical-align: middle; padding-top: 8px; padding-bottom: 8px; }
+.bk-tbl td:nth-child(4) { min-width: 210px; }
+.nowrap { white-space: nowrap; }
+
+/* 前提の地図 */
+.plan-map { padding: 0; margin-bottom: 14px; }
+.plan-map > summary { cursor: pointer; padding: 12px 16px; list-style: none; }
+.plan-map > summary::before { content: '▸ '; color: var(--muted); }
+.plan-map[open] > summary::before { content: '▾ '; }
+.plan-map-b { padding: 0 16px 14px; }
+.plan-flow { margin: 0 0 10px 18px; padding: 0; font-size: 13px; line-height: 1.7; }
+.tag-here { display: inline-block; padding: 1px 7px; border-radius: 6px; background: var(--accent-weak); color: var(--accent-ink); font-size: 12px; margin-right: 4px; }
+.plan-map td a { margin-right: 8px; white-space: nowrap; }
+
+/* 使っていない行 */
+.row-off td { opacity: .55; }
+.row-off td:first-child { opacity: 1; }
+.row-off td:first-child .cell-in { opacity: .55; text-decoration: line-through; }
+.off-note { font-size: 11.5px; color: var(--serious); padding: 0 8px 2px; }
+
+/* 支出の表 */
+.exp-tbl .src-c { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hint-box { margin: 0 16px 10px; padding: 10px 14px; border-radius: 10px; background: var(--surface2); font-size: 12.5px; line-height: 1.7; }
+.hint-box p { margin: 0 0 4px; }
+.liv-shape { padding: 0 16px 8px; }
+.btn.tiny { padding: 2px 8px; font-size: 11.5px; margin-right: 4px; }
+
+/* 変えると、どこがどう変わるか */
+.imp-cols { display: grid; grid-template-columns: minmax(220px, 1fr) 2fr; gap: 16px; padding: 0 16px 10px; }
+@media (max-width: 900px) { .imp-cols { grid-template-columns: 1fr; } }
+.imp-h { font-size: 12px; color: var(--text2); font-weight: 600; margin: 4px 0 6px; }
+.imp-tbl td.num { white-space: nowrap; }
+.imp-ret td { background: var(--accent-weak); }
+.note-line { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; background: var(--surface2); font-size: 12.5px; color: var(--text2); }

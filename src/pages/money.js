@@ -9,6 +9,9 @@ import { KIND_LABEL } from '../analysis.js'
 import { useSim, computeSim, currentPlan } from '../derived.js'
 import { stripLinked } from '../policies.js'
 import { LivingFromBook } from './money-living.js'
+import { PlanMap, ExpenseTable } from './money-plan-parts.js'
+import { Impact } from './money-impact.js'
+import { salaryMode } from '../flows-plus.js'
 import { PeopleIssues } from './common.js'
 import { useFin } from '../store.js'
 import { Kakei, Daily, TxBrowser } from './money-kakei.js'
@@ -286,6 +289,8 @@ function PlanEditor({ s, sim }) {
   const T = (o, k, get) => html`<input class="cell-in" value=${o[k]} onInput=${e => upd(n => { get(n)[k] = e.target.value })} />`
   return html`
     <div class="savebar ${dirty ? 'on' : ''}"><span>${dirty ? '未保存の変更があります' : sim.plan.sample ? 'いまはサンプル値です。下の数字を自分の値に直して「保存」' : '保存済み'}</span><span class="muted small">試算：${preview.det.dep ? `${preview.det.dep}歳で資産が尽きる` : `${preview.det.endAge}歳時点の資産 ${man(preview.det.endAssets)}`}・リタイア時 ${man(preview.det.atRetire)}</span><span style="flex:1"></span>${dirty && html`<button class="btn ghost small" onClick=${discard}>変更を捨てる</button>`}<button class="btn ghost small" onClick=${reset}>初期値に戻す</button><button class="btn small" disabled=${!dirty} onClick=${save}>保存</button></div>
+    <${PlanMap} salOn=${salaryMode(p)} />
+    ${dirty && html`<${Impact} a=${sim.det} b=${preview.det} retire=${s.profile.retire_age || 65} title="保存していない変更で、見通しがどう変わるか" note="左が保存済みの前提、右がいま画面で直している前提での計算。保存すると、将来の見通しが右の値になります" />`}
     <div class="grid g-3">
       <${Card} title="基本">
         <div class="form">
@@ -303,31 +308,20 @@ function PlanEditor({ s, sim }) {
         <${EduUnits} p=${p} upd=${upd} />
       <//>
     </div>
-    <${Card} title="収入（手取り・万円/年）" sub=${`年齢は本人の年齢（いま ${age}歳）。伸び率は毎年の増加率`} pad=${false}>
+    <${Card} title="収入（手取り・万円/年）" sub=${`年齢は本人の年齢（いま ${age}歳）。伸び率は毎年の増加率。${salaryMode(p) ? '本人の給与は年収シートの額面から計算するので、ここではパートナー・その他の収入を入れる' : ''}`} pad=${false}>
       <div class="tbl-wrap"><table class="tbl edit">
         <thead><tr><th>名前</th><th>誰の</th><th>種類</th><th class="num">金額</th><th class="num">何歳から</th><th class="num">何歳まで</th><th class="num">伸び率%</th><th></th></tr></thead>
-        <tbody>${p.incomes.map((x, i) => html`<tr>
-          <td>${T(x, 'name', n => n.incomes[i])}</td>
+        <tbody>${p.incomes.map((x, i) => { const off = salaryMode(p) && x.who === 'self' && x.type === 'work'; return html`<tr class=${off ? 'row-off' : ''} title=${off ? '本人の給与は「年収シート」の額面から計算しているので、この行は見通しに使っていません' : ''}>
+          <td>${T(x, 'name', n => n.incomes[i])}${off && html`<div class="off-note">使っていません：本人の給与は<a href="#/money/salary">年収シート</a>の額面から計算</div>`}</td>
           <td><select class="cell-in" value=${x.who} onChange=${e => upd(n => { n.incomes[i].who = e.target.value })}>${[['self', '本人'], ['partner', 'パートナー'], ['other', 'その他']].map(([k, l]) => html`<option value=${k} selected=${x.who === k}>${l}</option>`)}</select></td>
           <td><select class="cell-in" value=${x.type} onChange=${e => upd(n => { n.incomes[i].type = e.target.value })}>${[['work', '勤労'], ['pension', '年金'], ['other', 'その他']].map(([k, l]) => html`<option value=${k} selected=${x.type === k}>${l}</option>`)}</select></td>
           <td>${N(x, 'amount', { get: n => n.incomes[i] })}</td><td>${N(x, 'from', { get: n => n.incomes[i] })}</td><td>${N(x, 'to', { get: n => n.incomes[i] })}</td><td>${N(x, 'growth', { get: n => n.incomes[i], step: 0.1 })}</td>
-          <td><button class="icon-btn" onClick=${() => upd(n => { n.incomes.splice(i, 1) })} aria-label="削除">✕</button></td></tr>`)}</tbody>
+          <td><button class="icon-btn" onClick=${() => upd(n => { n.incomes.splice(i, 1) })} aria-label="削除">✕</button></td></tr>` })}</tbody>
       </table></div>
       <div class="card-f"><button class="btn small soft" onClick=${() => upd(n => { n.incomes.push({ id: uuid(), name: '収入', who: 'self', type: 'other', amount: 0, from: age, to: age + 10, growth: 0 }) })}><${Icon} name="plus" size="14" /> 収入を追加</button></div>
     <//>
+    <${ExpenseTable} p=${p} upd=${upd} age=${age} rows=${preview.det.rows} retire=${s.profile.retire_age || 65} />
     <${LivingFromBook} s=${s} p=${p} upd=${upd} age=${age} />
-    <${Card} title="支出（万円/年）" sub="インフレ連動にした項目は、インフレ率で毎年増えます。教育費・未来の出来事の費用は自動で入るので、ここには入れない" pad=${false}>
-      <div class="tbl-wrap"><table class="tbl edit">
-        <thead><tr><th>名前</th><th>種類</th><th class="num">金額</th><th class="num">何歳から</th><th class="num">何歳まで</th><th style="text-align:center">インフレ連動</th><th></th></tr></thead>
-        <tbody>${p.expenses.map((x, i) => html`<tr>
-          <td>${T(x, 'name', n => n.expenses[i])}</td>
-          <td><select class="cell-in" value=${x.type} onChange=${e => upd(n => { n.expenses[i].type = e.target.value })}>${Object.entries(EXPENSE_TYPES).map(([k, l]) => html`<option value=${k} selected=${x.type === k}>${l}</option>`)}</select></td>
-          <td>${N(x, 'amount', { get: n => n.expenses[i] })}</td><td>${N(x, 'from', { get: n => n.expenses[i] })}</td><td>${N(x, 'to', { get: n => n.expenses[i] })}</td>
-          <td><input type="checkbox" checked=${x.inflate} onChange=${e => upd(n => { n.expenses[i].inflate = e.target.checked })} /></td>
-          <td><button class="icon-btn" onClick=${() => upd(n => { n.expenses.splice(i, 1) })} aria-label="削除">✕</button></td></tr>`)}</tbody>
-      </table></div>
-      <div class="card-f"><button class="btn small soft" onClick=${() => upd(n => { n.expenses.push({ id: uuid(), name: '支出', type: 'other', amount: 0, from: age, to: age + 10, inflate: true }) })}><${Icon} name="plus" size="14" /> 支出を追加</button></div>
-    <//>
     <${HousingCard} s=${s} p=${p} upd=${upd} sim=${preview} age=${age} />
     <${BucketsCard} s=${s} p=${p} upd=${upd} sim=${preview} />
     <${Card} title="一時的な収入・支出（万円）" sub="退職金・相続・保険の満期（＋）、住宅の頭金など（−）。未来年表の出来事の費用は自動で入ります" pad=${false}>
