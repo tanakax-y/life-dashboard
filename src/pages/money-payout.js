@@ -80,8 +80,8 @@ export function Payout({ s, sim }) {
       </div>
       <p class="hint" style="padding:0 16px">税・社会保険料は受け取りにかかる分（給与のある年は増えた税だけ、給与のない年は国民健康保険・介護保険料も）。一時金は退職所得（勤続年数の控除・1/2課税）で、同じ年はまとめて、DC の一時金のあと10年以内の退職金・退職金のあと20年以内の DC は控除を調整します。</p>
     <//>
-    ${trial ? html`<${Impact} a=${sim.det} b=${trial.det} retire=${s.profile.retire_age || 65} title=${`「${sel.pat.name}」を見通しに使うと、将来のお金がどう変わるか`}
-        note=${`左が見通しでいま使っている「${(pats.find(p => p.id === usedId) || {}).name}」、右が表で選んでいる「${sel.pat.name}」。年金・一時金・税・社会保険料の差が、年ごとの収支と金融資産にどう効くかを、将来の見通しと同じ計算で出しています。右端の「見通しに使う」を選ぶと、将来の見通しがこの受け取り方になります`} />`
+    ${trial ? html`<${Impact} aLabel=${`見通しでいま使っている「${(pats.find(p => p.id === usedId) || {}).name}」`} bLabel=${`表で選んだ「${sel.pat.name}」`} a=${sim.det} b=${trial.det} retire=${s.profile.retire_age || 65} title=${`「${sel.pat.name}」を見通しに使うと、将来のお金がどう変わるか`}
+        note=${`年金・一時金・税・社会保険料の差が、年ごとの収支と金融資産にどう効くかを、将来の見通しと同じ計算で出しています。右端の「見通しに使う」を選ぶと、将来の見通しがこの受け取り方になります`} />`
       : html`<div class="note-line">将来の見通しでは、いま表で選んでいる「${sel.pat.name}」を使っています。ほかの行を押すと、その受け取り方にしたときに将来のお金（年ごとの収支・金融資産）がどう変わるかが、ここに出ます。</div>`}
     ${(() => { const ages = sel.rows.map(x => x.age), a0 = Math.min(...ages), a1 = Math.max(...ages)
       return html`<${Card} title=${view === 'ahead' ? '基準との差（その年齢までの手取りの累計）と、毎年受け取る額' : 'その年齢までの手取りの累計と、毎年受け取る額'} sub="上の線と下の棒は同じ横軸（本人の年齢）。線は累計：繰下げの線は、受け取らない間は基準より下がり、受け取り始めると戻ってきます。0を上に越える年齢より長生きすると、そのパターンのほうが得。棒はその年齢の1年間に受け取る額（税・社会保険料を引く前）" right=${html`<${Tabs} small tabs=${[['ahead', '基準との差'], ['cum', '累計']]} value=${view} onChange=${setView} />`}>

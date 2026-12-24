@@ -96,7 +96,7 @@ export function Future({ s, sim }) {
           tipFmt=${x => { const q = b.find(y => y.age === x); const dd = rows.find(y => y.age === x); return html`<b>${x}歳（${q.year}年）</b><div>上位10%: ${man(q.p90)}</div><div>中央値: <b>${man(q.p50)}</b></div><div>下位10%: ${man(q.p10)}</div><div class="muted">想定どおり: ${man(dd?.assets)}</div>` }} />
       <//>
     </div>
-    ${(changed || loanSc) && html`<${Impact} a=${sim.det} b=${d} retire=${w.retire} title="動かした条件で、どこがどう変わったか" note="左が保存済みの前提、右がいまのスライダー・もしもの出来事での計算（想定どおりの場合）。「この条件で保存」で右が前提になります" />`}
+    ${(changed || loanSc) && html`<${Impact} aLabel="保存済みの前提" bLabel="いまのスライダー・もしもの出来事" a=${sim.det} b=${d} retire=${w.retire} title="動かした条件で、どこがどう変わったか" note="「この条件で保存」で「後」が前提になります" />`}
     <${PathCard} r=${r} rows=${rows} retire=${w.retire} />
     <${WorthChart} rows=${rows} adj=${adj} retire=${w.retire} />
     <${MonthlyCF} r=${r} plan=${plan} />

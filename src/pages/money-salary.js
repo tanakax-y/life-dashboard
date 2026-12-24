@@ -106,7 +106,7 @@ export function SalarySheet({ s, sim }) {
       ${nxt && html`<${Stat} label=${`${Y + 1}年の見込み`} value=${`${fx(nxt.gross)}万円`} sub=${`${nxt.proj ? `${Y}年から昇給率 ${growth}%/年で` : '入れた額'}・手取り ${man(nxt.net)}万（${pc(nxt.netRate)}）`} />`}
       ${retCur && html`<${Stat} label=${`退職金（${cur.age}歳で辞めた場合）`} value=${`${man(retCur.total)}万円`} sub=${`${retCur.shown ? '提示額' : '表からの見込み'}・うち年金 ${man(retCur.annuity)}万・一時金 ${man(retCur.lump)}万`} />`}
     </div>`}
-    ${trial && html`<${Impact} a=${sim.det} b=${trial.det} retire=${s.profile.retire_age || 65} title="保存していない変更で、将来の見通しがどう変わるか" note="左が保存済みの年収シート、右がいま直している年収シートで計算した将来の見通し（給与・賞与・税・社会保険料・年金の見込み・退職金）。「保存する」で右が見通しになります" />`}
+    ${trial && html`<${Impact} aLabel="保存済みの年収シート" bLabel="いま直している年収シート" a=${sim.det} b=${trial.det} retire=${s.profile.retire_age || 65} title="保存していない変更で、将来の見通しがどう変わるか" note="「保存する」で「後」が見通しになります" />`}
     ${cur?.needsReturn && html`<div class="card setup"><div><b>${Y}年は給与が2,000万円を超えるので、年末調整はありません</b><p class="sub">${Y + 1}年3月15日までに確定申告をして、所得税の差額を納めるか還付を受けます（ふるさと納税・住宅ローン控除も申告で）。下の所得税は、年の税額の見積もりです。</p></div></div>`}
 
     ${view === 'pay' && html`<${Card} title="年収と手取り" sub="万円。黄色が入れるところ（空のときの薄い数字は、計算した値・見込み）。斜体の年は、最後に入れた年から昇給率で伸ばした見込み。手取りは、源泉徴収票のある年は票の数字（住民税は見積もり）、ない年は計算です（ふるさと納税は入れていません）" pad=${false}>

@@ -109,14 +109,14 @@ function LoanView({ loan, s, sim, onEdit }) {
       <p class="hint">「見通しに使う」で選んだシナリオの返済額が、将来の見通しの住宅関連費に入ります。「当初の想定」は借入時の金利が完済まで続いた場合で、「利息の総額」の下の数字はそれとの差（利上げで増えた利息）です。利息は 残高×年利÷12（円未満切り捨て）で計算しているため、銀行の返済予定表と数円ずれることがあります。</p>
     <//>
     ${sim && !Array.isArray(sim.plan.housing) ? html`<div class="note-line">いまの将来の見通しは、住宅ローンの返済を使っていません（${Ref('plan')}の支出の表の「住居費」で計算）。返済額を見通しに入れるには、前提の「住宅関連費」で「住宅関連費の表に切り替える」を押します。</div>`
-      : trial ? html`<${Impact} a=${sim.det} b=${trial.det} retire=${ra} title=${`「${pickSc.sc.name}」を見通しに使うと、将来のお金がどう変わるか`} note=${`左が見通しでいま使っている「${(results.find(r => r.sc.id === usedId) || results[0]).sc.name}」、右が表で選んでいる「${pickSc.sc.name}」。返済額の差は支出の「住宅」に入ります。右端の「見通しに使う」を選ぶと、将来の見通しがこのシナリオになります`} />`
+      : trial ? html`<${Impact} aLabel=${`見通しでいま使っている「${(results.find(r => r.sc.id === usedId) || results[0]).sc.name}」`} bLabel=${`表で選んだ「${pickSc.sc.name}」`} a=${sim.det} b=${trial.det} retire=${ra} title=${`「${pickSc.sc.name}」を見通しに使うと、将来のお金がどう変わるか`} note=${`返済額の差は支出の「住宅」に入ります。右端の「見通しに使う」を選ぶと、将来の見通しがこのシナリオになります`} />`
       : html`<div class="note-line">将来の見通しでは「${(results.find(r => r.sc.id === usedId) || results[0]).sc.name}」の返済額を、支出の「住宅」に入れています（${Ref('future')}）。表のほかの行を押すと、そのシナリオにしたときに将来のお金（年ごとの収支・金融資産）がどう変わるかがここに出ます。</div>`}
     <${ScenarioEditor} loan=${loan} save=${save} lastRate=${lastRate} nextReview=${nextReview} />
     <div class="grid g-2">
       <${History} loan=${loan} save=${save} />
       <${Prepays} loan=${loan} save=${save} />
     </div>
-    ${noPre && Array.isArray(sim.plan.housing) && html`<${Impact} a=${noPre.det} b=${sim.det} retire=${ra} title="繰上返済を入れると、将来のお金がどう変わるか" note="左が繰上返済なし、右がいま入れている繰上返済ありの計算（見通しに使っているシナリオで）。繰上返済の年は支出の「住宅」が増え、そのあとは返済が減ります。繰上返済は見通しにそのまま入っています" />`}
+    ${noPre && Array.isArray(sim.plan.housing) && html`<${Impact} aLabel="繰上返済なし" bLabel="いま入れている繰上返済あり" a=${noPre.det} b=${sim.det} retire=${ra} title="繰上返済を入れると、将来のお金がどう変わるか" note="繰上返済の年は支出の「住宅」が増え、そのあとは返済が減ります。繰上返済は見通しにそのまま入っています" />`}
     <${ScheduleTable} results=${results} sel=${tableSc} setSel=${setTableSc} today=${today} />`
 }
 

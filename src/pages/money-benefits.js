@@ -43,7 +43,7 @@ export function Benefits({ s, sim }) {
       <${Stat} label="18歳までの合計（これから）" value=${`${W(yrs.reduce((x, y) => x + byYear[y].income + byYear[y].saving, 0), 0)}万円`} sub="制度が今のまま続いた場合" />
     </div>
     ${dirty ? html`<div class="savebar on"><span>保存していない変更があります</span><span style="flex:1"></span><button class="btn ghost small" onClick=${resetCfg}>元に戻す</button><button class="btn small" onClick=${saveCfg}>保存</button></div>
-      <${Impact} a=${sim.det} b=${trial.det} retire=${s.profile.retire_age || 65} title="保存していない変更で、将来のお金がどう変わるか" note="左が保存済みの制度の設定、右がいま画面で直している設定での計算。入金は収入の「給付」に、無償化・助成で払わずに済む額は「教育」の支出を減らす形で効きます。「保存」で右が見通しになります" />`
+      <${Impact} aLabel="保存済みの制度の設定" bLabel="いま画面で直している設定" a=${sim.det} b=${trial.det} retire=${s.profile.retire_age || 65} title="保存していない変更で、将来のお金がどう変わるか" note="入金は収入の「給付」に、無償化・助成で払わずに済む額は「教育」の支出を減らす形で効きます。「保存」で「後」が見通しになります" />`
       : html`<div class="note-line">制度のチェックや額を変えると、保存する前に、将来のお金（年ごとの収支・金融資産）がどう変わるかがここに出ます。入金は${Ref('future')}の収入の「給付」の列に、払わずに済む額は「教育」の支出から引いて入っています。</div>`}
     <div class="grid g-2">
       <${Card} title="制度の一覧" sub="使う制度にチェック。額は1人あたり（月ごとの制度は月額、年ごとの制度は年額）。種類は2つ：「入金」はお金が振り込まれる制度、「払わずに済む」は無償化・助成で、本来払うはずの教育費・医療費が減る制度（お金は入らないが、出ていくお金が減る）" pad=${false}>
@@ -100,7 +100,7 @@ export function Policies({ s, sim }) {
   // 記録の値（読むだけ）か、ここで入れる値か
   const recCell = (p, k, txt, input) => (linked && isRec(p, k) ? html`<span class="auto-v" title="リスク・保険の記録から">${txt}</span>${p.overridden?.[k] != null ? html`<div class="muted small" title="前の版でここに入れていた値。いまは記録の値を使っています">（前の入力 ${p.overridden[k]} は使っていません）</div>` : ''}` : input)
   const where = p => [p.premium ? '保険料→見通しの「保険」の列' : '', p.annAmount ? '年金→「年金」の列（雑所得で税）' : '', p.lumpAmount ? '満期金→その年の収入（一時所得で税）' : ''].filter(Boolean)
-  return html`${trial && html`<${Impact} a=${sim.det} b=${trial.det} retire=${s.profile.retire_age || 65} title="保険の表の保存していない変更で、将来のお金がどう変わるか" note="左が保存済み、右がいま直している保険の表での計算。保険料は支出の「保険」、年金・満期金は収入に入ります。「保存」で右が見通しになります" />`}<${Card} title="保険（保険料・年金・満期金）" sub=${linked
+  return html`${trial && html`<${Impact} aLabel="保存済みの保険の表" bLabel="いま直している保険の表" a=${sim.det} b=${trial.det} retire=${s.profile.retire_age || 65} title="保険の表の保存していない変更で、将来のお金がどう変わるか" note="保険料は支出の「保険」、年金・満期金は収入に入ります。「保存」で「後」が見通しになります" />`}<${Card} title="保険（保険料・年金・満期金）" sub=${linked
       ? html`<b>契約は${Ref('risk')}の記録から</b>（名前・保険料・年金の額・受け取り始める年齢と年数・払込が終わる日。白地の値）。${ChangeAt('risk')}　黄色い欄は、記録にない見通しの前提（何歳まで払うか〈記録に払込の終わりがないとき〉・年払いの月・控除の区分・満期金・見通しに入れるか）。団体保険・共済会・企業年金は退職（${s.profile.retire_age || 65}歳）で払い終わる前提。今年の保険料 ${W(now.premium, 1)}万円`
       : html`保険料は将来の見通しの支出に、年金・満期金は収入に入ります。${Ref('risk')}に契約を登録すると、そちらを使います。今年の保険料 ${W(now.premium, 1)}万円`} pad=${false}
     right=${html`${!linked && html`<span class="small muted">1ドル</span>${ni(fx, v => { setFx(v); setDirty(true) }, 60)}<span class="small muted">円</span>`}${dirty && html`<button class="btn small" onClick=${save}>保存</button>`}${!linked && html`<button class="btn small ghost" onClick=${() => { setP(ps => [...ps, { id: uuid(), name: '', kind: 'annuity', currency: 'JPY', premium: null, mode: 'month', startYm: null, payUntil: 60, ded: 'pensionNew' }]); setDirty(true) }}>契約を足す</button>`}`}>

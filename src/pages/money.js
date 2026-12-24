@@ -291,7 +291,7 @@ function PlanEditor({ s, sim }) {
   return html`
     <div class="savebar ${dirty ? 'on' : ''}"><span>${dirty ? '未保存の変更があります' : sim.plan.sample ? 'いまはサンプル値です。下の数字を自分の値に直して「保存」' : '保存済み'}</span><span class="muted small">試算：${preview.det.dep ? `${preview.det.dep}歳で資産が尽きる` : `${preview.det.endAge}歳時点の資産 ${man(preview.det.endAssets)}`}・リタイア時 ${man(preview.det.atRetire)}</span><span style="flex:1"></span>${dirty && html`<button class="btn ghost small" onClick=${discard}>変更を捨てる</button>`}<button class="btn ghost small" onClick=${reset}>初期値に戻す</button><button class="btn small" disabled=${!dirty} onClick=${save}>保存</button></div>
     <${PlanMap} salOn=${salaryMode(p)} />
-    ${dirty && html`<${Impact} a=${sim.det} b=${preview.det} retire=${s.profile.retire_age || 65} title="保存していない変更で、見通しがどう変わるか" note="左が保存済みの前提、右がいま画面で直している前提での計算。保存すると、将来の見通しが右の値になります" />`}
+    ${dirty && html`<${Impact} aLabel="保存済みの前提" bLabel="いま画面で直している前提" a=${sim.det} b=${preview.det} retire=${s.profile.retire_age || 65} title="保存していない変更で、見通しがどう変わるか" note="保存すると、将来の見通しが「後」の値になります" />`}
     <div class="grid g-3">
       <${Card} title="基本">
         <div class="form">
