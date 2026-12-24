@@ -1837,3 +1837,7 @@ a.ref-go:hover { filter: brightness(.96); }
 .retire-note { display: grid; gap: 2px; margin: -2px 0 10px; padding: 8px 10px; border-radius: 8px; background: var(--surface2); }
 .save-list { margin-top: 10px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border2); }
 .save-list ul { margin: 4px 0 4px 18px; padding: 0; line-height: 1.7; }
+.loan-cmp tr.picked td { background: color-mix(in oklab, var(--accent) 10%, var(--surface)); }
+.loan-cmp tr.picked td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.tbl.edit.inl td { white-space: nowrap; }
+.tbl.edit.inl .cell-in.num { display: inline-block; width: 110px; margin-right: 4px; }

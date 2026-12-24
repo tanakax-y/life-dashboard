@@ -64,7 +64,7 @@ export function Money({ sub }) {
     ${t === 'salary' && html`<${SalarySheet} s=${s} sim=${sim} />`}
     ${t === 'payout' && html`<${Payout} s=${s} sim=${sim} />`}
     ${t === 'benefits' && html`<${Benefits} s=${s} sim=${sim} />`}
-    ${t === 'loan' && html`<${LoanTab} s=${s} />`}
+    ${t === 'loan' && html`<${LoanTab} s=${s} sim=${sim} />`}
     ${t === 'plan' && html`<${PlanEditor} s=${s} sim=${sim} />`}
     ${fin && !finReady && (s.finError ? html`<div class="card errbox"><b>家計のデータを読み込めませんでした</b><p>${s.finError}</p></div>` : html`<div class="loading">家計のデータを読み込み中…</div>`)}
     ${fin && finReady && t === 'kakei' && html`<${Kakei} s=${s} />`}

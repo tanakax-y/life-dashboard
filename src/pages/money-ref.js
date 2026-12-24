@@ -4,7 +4,7 @@ import { html } from '../lib.js'
 const TABS = {
   risk: ['リスク・保険', '#/risk/ins'], income: ['収入と税', '#/money/income'], salary: ['年収シート', '#/money/salary'],
   payout: ['老後の受け取り', '#/money/payout'], plan: ['前提', '#/money/plan'], book: ['資産の区分', '#/money/assets'],
-  loan: ['住宅ローン', '#/money/loan'], benefits: ['給付と保険', '#/money/benefits'], future: ['将来の見通し', '#/money/future'],
+  loan: ['住宅ローン', '#/money/loan'], benefits: ['子育ての給付', '#/money/benefits'], future: ['将来の見通し', '#/money/future'],
   kakei: ['家計', '#/money/kakei'], import: ['取り込み', '#/money/import'], espp: ['持株会', '#/money/espp'], dc: ['DC', '#/money/dc'],
   bs: ['バランスシート', '#/money/bs'], settings: ['設定', '#/settings'],
 }
