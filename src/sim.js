@@ -561,7 +561,8 @@ export function runMonteCarlo(flows, initial, meanPct, volPct, n = 1000, seed = 
     const p = order[Math.floor(pq * (n - 1))]
     reps[k] = flows.map((f, i) => ({ age: f.age, year: f.year, t: f.t, ret: i ? rets[i][p] : null, assets: paths[i][p], net: f.net }))
   }
-  return { bands, reps, success: ok / n, n, failMedianAge: failAges.length ? failAges[Math.floor(failAges.length / 2)] : null, failP10Age: failAges.length ? failAges[Math.floor(failAges.length * .1)] : null }
+  // rets：年ごと・人生ごとの運用成績（現金の持ち方を試すカードで、同じ1,000通りの相場を使い回す）
+  return { bands, reps, rets, meanPct, volPct, success: ok / n, n, failMedianAge: failAges.length ? failAges[Math.floor(failAges.length / 2)] : null, failP10Age: failAges.length ? failAges[Math.floor(failAges.length * .1)] : null }
 }
 
 export function summarize(rows, retireAge) {

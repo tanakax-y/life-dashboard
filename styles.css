@@ -1846,3 +1846,11 @@ a.ref-go:hover { filter: brightness(.96); }
 .imp-ab i.ab-b { border-top: 2px solid var(--s1); }
 .imp-c { white-space: nowrap; line-height: 1.35; }
 .imp-tbl td { vertical-align: top; }
+.rsv-ctl { padding: 0 16px 8px; }
+.rsv-tbl td.rsv-best { background: color-mix(in oklab, var(--s3) 16%, var(--surface)); }
+.rsv-tbl tr.rsv-base td { background: var(--surface2); }
+.rsv-read { margin: 10px 16px; padding: 10px 14px; border-radius: 10px; background: var(--surface2); line-height: 1.7; }
+.rsv-grid { padding: 0 16px 8px; }
+.rsv-grid .tbl { width: auto; }
+.rsv-cell { min-width: 84px; }
+.rsv-grid .imp-h select { display: inline-block; width: auto; margin: 0 4px; padding: 2px 6px; }

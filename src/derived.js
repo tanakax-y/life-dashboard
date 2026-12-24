@@ -66,7 +66,11 @@ export function computeSim(s, plan, opts = {}) {
   const mean = plan.buckets ? BUCKET_KEYS.reduce((x, k) => x + retOf[k] * Math.max(0, init[k]) / T0, 0) : plan.returnMean ?? 3
   const vol = plan.buckets ? BUCKET_KEYS.reduce((x, k) => x + volOf[k] * Math.max(0, init[k]) / T0, 0) : plan.returnVol ?? 10
   const mc = opts.mc === false ? null : runMonteCarlo(flows, initial, mean, vol, opts.n || 1000, 42, mk.shocks, mk.ret)
-  return { plan, initial, init, fa, ctx, flows, loans, mcMean: mean, mcVol: vol, det: { rows, ...summarize(rows, ra) }, mc }
+  // 現金を除いた運用資産（投信・持株会・DC）だけの利回り・変動（資産価格の指数・現金の持ち方を試すカードで使う）
+  const R0 = BUCKET_KEYS.filter(k => k !== 'cash').reduce((x, k) => x + Math.max(0, init[k]), 0)
+  const riskMean = plan.buckets && R0 > 0 ? BUCKET_KEYS.filter(k => k !== 'cash').reduce((x, k) => x + retOf[k] * Math.max(0, init[k]) / R0, 0) : plan.returnMean ?? 3
+  const riskVol = plan.buckets && R0 > 0 ? BUCKET_KEYS.filter(k => k !== 'cash').reduce((x, k) => x + volOf[k] * Math.max(0, init[k]) / R0, 0) : plan.returnVol ?? 10
+  return { plan, initial, init, fa, ctx, flows, loans, mcMean: mean, mcVol: vol, riskMean, riskVol, cashRet: plan.buckets ? retOf.cash : 0, det: { rows, ...summarize(rows, ra) }, mc }
 }
 
 export function useSim(s) {

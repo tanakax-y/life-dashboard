@@ -10,6 +10,7 @@ import { stripLinked } from '../policies.js'
 import { scenarioList } from '../loan.js'
 import { useBook, twr } from './money-book.js'
 import { Impact } from './money-impact.js'
+import { ReserveCard, PriceIndex } from './money-reserve.js'
 import { retirementAt } from '../pension.js'
 import { salaryEndYm } from '../income.js'
 import { W } from './money-income.js'
@@ -98,6 +99,7 @@ export function Future({ s, sim }) {
     </div>
     ${(changed || loanSc) && html`<${Impact} aLabel="保存済みの前提" bLabel="いまのスライダー・もしもの出来事" a=${sim.det} b=${d} retire=${w.retire} title="動かした条件で、どこがどう変わったか" note="「この条件で保存」で「後」が前提になります" />`}
     <${PathCard} r=${r} rows=${rows} retire=${w.retire} />
+    <${ReserveCard} key=${`${r.riskMean}|${r.riskVol}`} r=${r} plan=${plan} />
     <${WorthChart} rows=${rows} adj=${adj} retire=${w.retire} />
     <${MonthlyCF} r=${r} plan=${plan} />
     <${FlowTable} s=${s} r=${r} rows=${rows} adj=${adj} retire=${w.retire} plan=${plan} />
@@ -190,7 +192,8 @@ function PathCard({ r, rows, retire }) {
     right=${html`<${Tabs} small tabs=${REP} value=${k} onChange=${setK} />`}>
     <div class="grid g-2-1">
       <div>
-        <${Tabs} small tabs=${[['assets', '資産の内訳'], ['cf', 'お金の出入り'], ['ret', '運用成績']]} value=${view} onChange=${setView} />
+        <${Tabs} small tabs=${[['assets', '資産の内訳'], ['cf', 'お金の出入り'], ['ret', '運用成績'], ['price', '資産価格']]} value=${view} onChange=${setView} />
+        ${view === 'price' && html`<${PriceIndex} r=${r} rep=${rep} />`}
         ${view === 'assets' && html`<${Legend} items=${[...bkeys.map(q => ({ label: q.label, color: q.color })), { label: '金融資産の合計', color: 'var(--text)', kind: 'line' }, { label: '想定どおり（毎年 想定の利回りちょうど）', color: 'var(--s2)', kind: 'line' }]} />
           <${BalanceBars} keys=${bkeys} rows=${brows} lines=${blines} height=${280} yFmt=${manTick} />`}
         ${view === 'cf' && html`<${Legend} items=${[...cfkeys.map(q => ({ label: q.label, color: q.color })), ...cflines.map(l => ({ label: l.label, color: l.color, kind: 'line' }))]} />
