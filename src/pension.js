@@ -126,7 +126,8 @@ export function payoutRows(plan, ctx, pat, { dcValueAt = () => 0, endAge } = {})
   const partner = people.find(p => p.relation === 'partner'), pby = yearOf(partner?.birthday)
   const P = plan.pension || {}, R = plan.retirement || {}
   const pen = estimatePension(plan, profile)
-  const leave = Number(R.age) || Math.min(profile?.retire_age || 65, 60)
+  // 会社を辞める年齢：老後の受け取りの「受け取る年齢」。リタイア年齢がそれより早ければ、リタイア年齢で辞めて受け取る
+  const leave = Math.min(Number(R.age) || 60, profile?.retire_age || 65)
   const ret = retirementAt(R, leave)
   const extra = (Number(R.extraLump) || 0) * YEN
   const joinYm = R.joinYm || P.joinYm || ymOf(by + 22, 4)

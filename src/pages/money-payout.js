@@ -127,7 +127,7 @@ function PayoutModal({ sim, s, onClose }) {
         </tbody></table><button class="link small" onClick=${() => up(setP, n => { (n.history ||= []).push({ year: new Date().getFullYear() - 1 }) })}>＋ 年を足す</button>
         <div class="hint">記録のない年は${Ref('salary')}の額面を使います。</div></div>
       <div class="field full"><b>退職金</b><div class="hint">${Number(R.age) || 60}歳で ${W(ra.total, 0)}万（一時金 ${W(ra.lump, 0)}・年金部分 ${W(ra.annuity, 0)}）${R.extraLump ? `＋補填金 ${R.extraLump}万` : ''}</div></div>
-      ${row('受け取る年齢', ni(R.age, v => up(setR, n => { n.age = v }), { step: 1, ph: '60' }))}
+      ${row('受け取る年齢（会社を辞める年齢）', ni(R.age, v => up(setR, n => { n.age = v }), { step: 1, ph: '60' }), html`リタイア年齢（${s.profile?.retire_age || 65}歳・${Ref('settings')}）がこれより早いときは、リタイア年齢で辞めて受け取ります`)}
       ${row('勤続の始まり', html`<input type="month" value=${R.joinYm || ''} onInput=${e => up(setR, n => { n.joinYm = e.target.value || null })} />`)}
       ${row('DC に入った月', html`<input type="month" value=${R.dcJoinYm || ''} onInput=${e => up(setR, n => { n.dcJoinYm = e.target.value || null })} />`, 'DC の一時金の勤続年数（加入期間）')}
       ${row('補填金などの別の一時金（万円）', ni(R.extraLump, v => up(setR, n => { n.extraLump = v })), '退職のときに受け取り、退職所得に含める')}

@@ -9,6 +9,8 @@ import { CF_COLS, cfCol } from '../cf-src.js'
 // 見通しの計算で、どの数字をどこで入れるか。where の tab はお金ボードのタブ
 const MAP = [
   { what: '本人の給与', where: [['salary', '年収シート'], ['income', '収入と税']], how: '額面から社会保険料・所得税・住民税を計算して引く。この前提の「収入」の表の「本人・勤労」の行は使わない', key: 'salary' },
+  { what: 'リタイア年齢（給与が止まる年齢）', where: [['#/settings', '設定'], ['future', '将来の見通し：もしも']], how: 'この年齢の誕生月で給与が止まる。将来の見通しのスライダーで試して「この条件で保存」すると設定に入る' },
+  { what: '退職金（いくら・何歳で受け取るか）', where: [['salary', '年収シート'], ['payout', '老後の受け取り']], how: '提示額の表は年収シートと老後の受け取りで共通。会社を辞める年齢は老後の受け取りの「受け取る年齢」。リタイア年齢がそれより早ければ、リタイア年齢で受け取る' },
   { what: 'パートナー・その他の収入', where: [['plan', 'この前提：収入']], how: '手取りの年額。伸び率で毎年増える' },
   { what: '年金・退職金・DC の受け取り', where: [['payout', '老後の受け取り']], how: '受け取り方（一時金・年金・何歳から）を選ぶと、年ごとに入る' },
   { what: '生活費・ゆとり費', where: [['plan', 'この前提：支出']], how: '年額。インフレ連動の行はインフレ率で毎年増える。年齢で額を変えるなら行を分ける（「分ける」ボタン）。家計の実績から行を作ることもできる', key: 'living' },
@@ -30,7 +32,7 @@ export function PlanMap({ salOn }) {
       </ol>
       <table class="tbl small"><thead><tr><th>何の数字</th><th>どこで入れる</th><th>見通しでの使われ方</th></tr></thead>
         <tbody>${MAP.map(m => html`<tr><td><b>${m.what}</b></td>
-          <td>${m.where.map(([t, l]) => (t === 'plan' ? html`<span class="tag-here">${l}</span>` : html`<a href=${`#/money/${t}`} onClick=${e => { e.preventDefault(); go('money', t) }}>${l} →</a>`))}</td>
+          <td>${m.where.map(([t, l]) => (t === 'plan' ? html`<span class="tag-here">${l}</span>` : html`<a href=${t.startsWith('#') ? t : `#/money/${t}`}>${l} →</a>`))}</td>
           <td class="small">${m.how}${m.key === 'salary' && !salOn ? html` <span class="muted">（いまは月給・賞与が入っていないので、収入の表の手取りを使っています）</span>` : ''}</td></tr>`)}</tbody></table>
     </div>
   </details>`

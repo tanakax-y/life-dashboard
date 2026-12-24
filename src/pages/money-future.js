@@ -10,6 +10,9 @@ import { stripLinked } from '../policies.js'
 import { scenarioList } from '../loan.js'
 import { useBook, twr } from './money-book.js'
 import { Impact } from './money-impact.js'
+import { retirementAt } from '../pension.js'
+import { salaryEndYm } from '../income.js'
+import { W } from './money-income.js'
 import { MonthlyCF, Checklist } from './money-monthly.js'
 import { CF_COLS, cfCol, ItemsByCol, Assumptions, otherNames, expandCols, subValue, colHead } from '../cf-src.js'
 
@@ -40,6 +43,8 @@ export function Future({ s, sim }) {
     if (p.salary && w.raise) p.salary.growth = (Number(p.salary.growth) || 0) + w.raise
     if (w.living) for (const e of p.expenses) if (e.type === 'living' || e.type === 'leisure') { e.amount = Math.round(e.amount * (1 + w.living / 100) * 10) / 10; if (e.book) { e.auto = e.auto ?? e.amount; e.override = e.amount } }
     for (const o of p.oneoffs) if (/退職/.test(o.name)) o.age = Number(o.age) + d
+    // 給与をやめる月を前提で決めているときは、同じだけずらす
+    if (d && p.salary?.endYm) p.salary.endYm = `${Number(p.salary.endYm.slice(0, 4)) + d}${p.salary.endYm.slice(4)}`
     return p
   }, [w, wi, base])
   const r = useMemo(() => computeSim({ ...s, profile: { ...s.profile, retire_age: w.retire } }, plan, { loanScenario: loanSc || undefined }), [plan, loanSc, s.ld_people, s.ld_events, s.ld_trips, s.ld_accounts, s.ld_balances, s.ld_loans])
@@ -70,8 +75,9 @@ export function Future({ s, sim }) {
     <div class="grid g-1-2">
       <${Card} title="もしも…" sub="動かすとすぐに、下の図と表まで再計算。保存するまで前提は変わりません">
         <${Slider} k="retire" label="リタイア年齢" min=${50} max=${75} step=${1} unit="歳" />
+        <${RetireNote} s=${s} base=${base} plan=${plan} retire=${w.retire} ra0=${ra0} />
         <${Slider} k="living" label="生活費・ゆとり費を増減" min=${-30} max=${30} step=${5} unit="%" fmt=${v => (v > 0 ? '+' : '') + v + '%'} />
-        <p class="muted small range-note">${Ref('plan')}の支出の表にある生活費・ゆとり費の行を、全部まとめて同じ割合で増減します（今年は ${man(liv0)}／年${w.living ? `→ ${man(liv0 * (1 + w.living / 100))}` : ''}）。毎年の伸び率ではなく、どの年齢でも額の水準が ${w.living ? `${w.living > 0 ? '+' : ''}${w.living}%` : '±%'} になります。毎年の伸びはインフレ率のまま。年齢で額を変えたいとき（子どもの独立など）は、前提の支出の表で行を分けます（${ChangeAt('plan')}）</p>
+        <p class="muted small range-note">${Ref('plan')}の支出の表にある生活費・ゆとり費の行を、全部まとめて同じ割合で増減します（今年は ${man(liv0)}／年${w.living ? `→ ${man(liv0 * (1 + w.living / 100))}` : ''}）。毎年の伸び率ではなく、どの年齢でも額の水準が ${w.living ? `${w.living > 0 ? '+' : ''}${w.living}%` : '±%'} になります。毎年の伸びはインフレ率のまま。年齢で額を変えたいとき（子どもの独立など）は、${Ref('plan')}の支出の表で行を分けます</p>
         <${Slider} k="raise" label="本人の昇給率（上乗せ）" min=${-2} max=${3} step=${0.5} unit="%" fmt=${v => (v > 0 ? '+' : '') + v + '%/年'} />
         <${Slider} k="ret" label="想定の利回り" min=${0} max=${8} step=${0.5} unit="%/年" fmt=${v => `${v}%/年${plan.buckets && v !== base.returnMean ? `（区分ごとに ${v > base.returnMean ? '+' : ''}${round(v - base.returnMean, 1)}%）` : ''}`} />
         <${Slider} k="vol" label="変動の大きさ（標準偏差）" min=${0} max=${25} step=${1} unit="%" />
@@ -79,7 +85,8 @@ export function Future({ s, sim }) {
         ${loans.length > 0 && html`<div class="range-row"><span>住宅ローンの金利</span><select value=${curLoanSc} onChange=${e => setLoanSc(e.target.value)}>${loanList.map(x => html`<option value=${x.id} selected=${x.id === curLoanSc}>${x.name}</option>`)}</select><b></b></div>`}
         <div class="row-end" style="margin-top:10px">${(changed || loanSc) && html`<button class="btn ghost small" onClick=${() => { setW({ retire: ra0, living: 0, ret: base.returnMean, vol: base.returnVol, infl: base.inflation, raise: 0 }); setWi(JSON.parse(JSON.stringify(base.whatifs || []))); setLoanSc('') }}>元に戻す</button>`}<span style="flex:1"></span>
           ${loanSc && loans[0] && loanSc !== loans[0].scenario_id && html`<button class="btn small ghost" onClick=${() => { api.update('ld_loans', loans[0].id, { scenario_id: loanSc }); setLoanSc('') }}>この金利を使う</button>`}
-          <button class="btn small" disabled=${!changed} onClick=${savePlan}>この条件を前提に保存</button></div>
+          <button class="btn small" disabled=${!changed} onClick=${savePlan}>この条件で保存</button></div>
+        ${changed && html`<${SaveList} w=${w} base=${base} ra0=${ra0} wiChanged=${wiChanged} plan=${plan} />`}
         ${!Array.isArray(plan.housing) && html`<p class="hint">住宅ローンの返済を見通しに入れるには、${Ref('plan')}の住宅関連費で「住宅ローン返済」の行を使います。</p>`}
       <//>
       <${Card} title="1,000通りの未来の金融資産" sub=${`毎年の運用成績が、想定の利回り（${round(r.mcMean, 2)}%。区分ごとの利回りを残高で重みづけ）を中心に、変動（標準偏差 ${round(r.mcVol, 1)}%）の幅でランダムに上下する1,000本の人生。収入・支出はどの人生も同じで、違うのは運用成績だけ。青い線（中央値）は1,000本を金額順に並べた真ん中、オレンジの点線（想定どおり）は毎年 想定の利回りちょうどで運用できた1本。中央値が点線より下になる理由は下の「1本の人生をのぞく」で`}>
@@ -89,13 +96,40 @@ export function Future({ s, sim }) {
           tipFmt=${x => { const q = b.find(y => y.age === x); const dd = rows.find(y => y.age === x); return html`<b>${x}歳（${q.year}年）</b><div>上位10%: ${man(q.p90)}</div><div>中央値: <b>${man(q.p50)}</b></div><div>下位10%: ${man(q.p10)}</div><div class="muted">想定どおり: ${man(dd?.assets)}</div>` }} />
       <//>
     </div>
-    ${(changed || loanSc) && html`<${Impact} a=${sim.det} b=${d} retire=${w.retire} title="動かした条件で、どこがどう変わったか" note="左が保存済みの前提、右がいまのスライダー・もしもの出来事での計算（想定どおりの場合）。「この条件を前提に保存」で右が前提になります" />`}
+    ${(changed || loanSc) && html`<${Impact} a=${sim.det} b=${d} retire=${w.retire} title="動かした条件で、どこがどう変わったか" note="左が保存済みの前提、右がいまのスライダー・もしもの出来事での計算（想定どおりの場合）。「この条件で保存」で右が前提になります" />`}
     <${PathCard} r=${r} rows=${rows} retire=${w.retire} />
     <${WorthChart} rows=${rows} adj=${adj} retire=${w.retire} />
     <${MonthlyCF} r=${r} plan=${plan} />
     <${FlowTable} s=${s} r=${r} rows=${rows} adj=${adj} retire=${w.retire} plan=${plan} />
     <${Checklist} sim=${sim} plan=${base} />
     <${WhatIfEvents} s=${s} wi=${wi} setWi=${setWi} r=${r} base=${sim} />`
+}
+
+// リタイア年齢のスライダーで、何がどう変わるか
+function RetireNote({ s, base, plan, retire, ra0 }) {
+  const R = plan.retirement || {}
+  const prof = { ...s.profile, retire_age: retire }
+  const end = salaryEndYm(plan, prof)
+  const leave = Math.min(Number(R.age) || 60, retire)
+  const hasRet = !!R.table?.length
+  const ret = hasRet ? retirementAt(R, leave) : null
+  return html`<div class="muted small range-note retire-note">
+    <div><b>給与</b>：${end ? `${end.replace('-', '年')}月まで` : `${retire}歳まで`}（${Ref('salary')}の額面${retire > leave && hasRet ? `。${leave}〜${retire}歳の給与も年収シートの見込みのまま` : ''}）</div>
+    ${hasRet && html`<div><b>退職金</b>：${leave}歳で受け取る ${W(ret.total, 0)}万円${leave < (Number(R.age) || 60) ? html`（${Ref('payout')}の「受け取る年齢」${Number(R.age) || 60}歳より前に辞めるので、辞める年齢の額）` : html`（${Ref('payout')}の「受け取る年齢」。リタイア年齢がそれより早いときだけ、リタイア年齢で受け取る）`}</div>`}
+    <div><b>公的年金</b>：働く年数が変わると厚生年金の額が変わる。受け取り始める年齢は${Ref('payout')}で選んだまま</div>
+  </div>`
+}
+// 「この条件で保存」で、どこの何が書き換わるか
+function SaveList({ w, base, ra0, wiChanged, plan }) {
+  const L = []
+  if (w.retire !== ra0) L.push(html`${Ref('settings')}のリタイア年齢：${ra0} → ${w.retire}歳`)
+  if (w.living) L.push(html`${Ref('plan')}の支出の表：生活費・ゆとり費の行をすべて ${w.living > 0 ? '+' : ''}${w.living}%`)
+  if (w.raise) L.push(html`${Ref('salary')}の昇給率：${base.salary?.growth ?? 0} → ${round((Number(base.salary?.growth) || 0) + w.raise, 1)}%/年`)
+  if (w.ret !== base.returnMean) L.push(html`${Ref('plan')}の想定の利回り：${base.returnMean} → ${w.ret}%${base.buckets ? '（区分ごとの利回りにも同じ差）' : ''}`)
+  if (w.vol !== base.returnVol) L.push(html`${Ref('plan')}の変動：${base.returnVol} → ${w.vol}%`)
+  if (w.infl !== base.inflation) L.push(html`${Ref('plan')}のインフレ率：${base.inflation} → ${w.infl}%`)
+  if (wiChanged) L.push(html`もしもの出来事（このページの下）`)
+  return html`<div class="save-list small"><b>保存すると書き換わるもの</b><ul>${L.map(x => html`<li>${x}</li>`)}</ul><span class="muted">保存すると、スライダーは0（前提どおり）に戻ります</span></div>`
 }
 
 /* 1,000通りから1本を取り出して、年ごとの運用成績・収支・資産の内訳を見る。
