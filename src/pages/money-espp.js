@@ -1,6 +1,7 @@
 // お金：持株会（拠出・奨励金・株数・平均取得単価・時価・配当・税・再投資）。月ごとの記録は ld_espp_months（金額は万円、株価・1株配当は円）
 // 実績のあとは、月ごとに試算する（掛金・奨励金で買い付け、基準日の株数×1株配当の配当を税引後で翌月に再投資、株式分割は効力の月に株数を増やす）
 import { html, useState, useMemo, useEffect, useRef, cls, round, rng, gauss, ageAt } from '../lib.js'
+import { Ref, ChangeAt } from './money-ref.js'
 import { incomeYear } from '../income.js'
 import { currentPlan } from '../derived.js'
 import { api } from '../store.js'
@@ -442,7 +443,7 @@ function EsppVsCard({ s, rows, cfg }) {
         ${S('muI', '指数の期待リターン', 2, 9, 0.5, v => `${v}%/年`)}
         ${S('rho', '持株と指数の連動（相関）', 0, 0.9, 0.1, v => round(v, 1))}
         ${S('years', '入れ続ける年数', 1, 30, 1, v => `${v}年`)}
-        <p class="muted small">株価の実績（分割で直した月末）：${st10 ? `直近10年 年率 ${round(st10.cagr * 100, 1)}%・変動 ${round(st10.vol * 100, 1)}%` : ''}${stAll ? `／${ymLabel(stAll.from)}から 年率 ${round(stAll.cagr * 100, 1)}%・変動 ${round(stAll.vol * 100, 1)}%` : ''}。過去の上昇は将来の期待リターンの根拠になりにくいので、既定は「指数と同じ期待リターン」です。指数の期待リターンの既定は「資産の区分」の証券の計画（${ap.invest?.rate != null ? `年 ${ap.invest.rate}%` : '未設定なら 5%'}）。</p>
+        <p class="muted small">株価の実績（分割で直した月末）：${st10 ? `直近10年 年率 ${round(st10.cagr * 100, 1)}%・変動 ${round(st10.vol * 100, 1)}%` : ''}${stAll ? `／${ymLabel(stAll.from)}から 年率 ${round(stAll.cagr * 100, 1)}%・変動 ${round(stAll.vol * 100, 1)}%` : ''}。過去の上昇は将来の期待リターンの根拠になりにくいので、既定は「指数と同じ期待リターン」です。指数の期待リターンの既定は${Ref('book')}の証券の計画（${ap.invest?.rate != null ? `年 ${ap.invest.rate}%` : '未設定なら 5%'}）。</p>
       </div>
     </div>
     <p class="hint">この比較に入っていないこと：① 持株会は「自由に切り崩せない」前提（引き出して売れるなら、奨励金をもらってすぐ分散するのがいちばん有利）。② 給与と同じ会社への集中（会社の業績が悪いとき、収入と資産が同時に傷む）。③ 奨励金に社会保険料がかかる場合は、手取りがさらに少し減る。④ 持株会の事務手数料・投信の信託報酬。</p>

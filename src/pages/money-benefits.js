@@ -1,5 +1,6 @@
 // お金：子育ての給付（国・東京都・江東区）を子どもの誕生日から月ごとに出し、家計の明細の入金と照らす。保険の契約の表（保険料・年金・満期金）は老後の受け取りのタブに
 import { html, useState, useMemo, uuid, cls } from '../lib.js'
+import { Ref, ChangeAt } from './money-ref.js'
 import { Card, Stat, Tabs, useLocal, go } from '../ui.js'
 import { StackedColumns } from '../charts.js'
 import { BENEFITS, benefitCfg, benefitFlows, benefitsByYear } from '../benefits.js'
@@ -43,7 +44,7 @@ export function Benefits({ s, sim }) {
             <td class="num"><input class="cell-in num" type="number" style="width:84px" value=${plan.benefits?.[b.id]?.amount ?? ''} placeholder=${String(b.amount)} onChange=${e => setCfg(b.id, { amount: e.target.value === '' ? null : Number(e.target.value) })} /></td>
             <td class="small">${b.note} <a href=${b.url} target="_blank" rel="noopener">出典</a></td></tr>` })}</tbody>
         </table></div>
-        <p class="hint" style="padding:0 16px">確かめた日：2026年12月。制度は年度ごとに変わるため、4月に見直してください。扶養控除（16歳から）は「収入と税」で計算しています。</p>
+        <p class="hint" style="padding:0 16px">確かめた日：2026年12月。制度は年度ごとに変わるため、4月に見直してください。扶養控除（16歳から）は${Ref('income')}で計算しています。</p>
       <//>
       <${Card} title="入金の予定と記録" sub=${finReady ? '過去12か月は家計の明細の入金と照らしています（同じ月に名前の合う入金があれば「入金あり」）' : '家計の明細を読み込むと、入金の記録と照らします'} pad=${false}>
         <div class="tbl-wrap" style="max-height:460px"><table class="tbl small">
@@ -84,13 +85,12 @@ export function Policies({ s, sim }) {
   const ni = (v, on, w = 76, step = 'any', ph) => html`<input class="cell-in num" type="number" step=${step} placeholder=${ph ?? ''} style=${{ width: `${w}px` }} value=${v ?? ''} onInput=${e => on(e.target.value === '' ? null : Number(e.target.value))} />`
   const sel = (v, on, opts) => html`<select class="cell-in" style="width:auto" value=${v || ''} onChange=${e => on(e.target.value)}>${Object.entries(opts).map(([k, l]) => html`<option value=${k} selected=${v === k}>${l}</option>`)}</select>`
   const yearly = p => (Number(p.premium) || 0) * (p.mode === 'year' ? 1 : 12) * (p.currency === 'USD' ? fx : 1)
-  const toRisk = html`<button class="link small" onClick=${() => go('risk', 'ins')}>リスク・保険で直す</button>`
   // 記録の値（読むだけ）か、ここで入れる値か
-  const recCell = (p, k, txt, input) => (linked && isRec(p, k) ? html`<span title="「リスク・保険」の記録の値">${txt}</span>${p.overridden?.[k] != null ? html`<div class="muted small" title="前の版でここに入れていた値。いまは記録の値を使っています">（前の入力 ${p.overridden[k]} は使っていません）</div>` : ''}` : input)
+  const recCell = (p, k, txt, input) => (linked && isRec(p, k) ? html`<span class="auto-v" title="リスク・保険の記録から">${txt}</span>${p.overridden?.[k] != null ? html`<div class="muted small" title="前の版でここに入れていた値。いまは記録の値を使っています">（前の入力 ${p.overridden[k]} は使っていません）</div>` : ''}` : input)
   const where = p => [p.premium ? '保険料→見通しの「保険」の列' : '', p.annAmount ? '年金→「年金」の列（雑所得で税）' : '', p.lumpAmount ? '満期金→その年の収入（一時所得で税）' : ''].filter(Boolean)
   return html`<${Card} title="保険（保険料・年金・満期金）" sub=${linked
-      ? html`契約は「リスク・保険」に登録したものを使います。<b>名前・保険料・年金の額・受け取り始める年齢と年数・払込が終わる日は「リスク・保険」の記録</b>から読むだけで、ここでは直しません（${toRisk}）。ここで決めるのは、記録にない見通しの前提（何歳まで払うか〈記録に払込の終わりがないとき〉・年払いの月・控除の区分・満期金・見通しに入れるか）だけです。団体保険・共済会・企業年金は退職（${s.profile.retire_age || 65}歳）で払い終わる前提。今年の保険料 ${W(now.premium, 1)}万円`
-      : `保険料は将来の見通しの支出に、年金・満期金は収入に入ります。「リスク・保険」に契約を登録すると、そちらを使います。今年の保険料 ${W(now.premium, 1)}万円`} pad=${false}
+      ? html`<b>契約は${Ref('risk')}の記録から</b>（名前・保険料・年金の額・受け取り始める年齢と年数・払込が終わる日。白地の値）。${ChangeAt('risk')}　黄色い欄は、記録にない見通しの前提（何歳まで払うか〈記録に払込の終わりがないとき〉・年払いの月・控除の区分・満期金・見通しに入れるか）。団体保険・共済会・企業年金は退職（${s.profile.retire_age || 65}歳）で払い終わる前提。今年の保険料 ${W(now.premium, 1)}万円`
+      : html`保険料は将来の見通しの支出に、年金・満期金は収入に入ります。${Ref('risk')}に契約を登録すると、そちらを使います。今年の保険料 ${W(now.premium, 1)}万円`} pad=${false}
     right=${html`${!linked && html`<span class="small muted">1ドル</span>${ni(fx, v => { setFx(v); setDirty(true) }, 60)}<span class="small muted">円</span>`}${dirty && html`<button class="btn small" onClick=${save}>保存</button>`}${!linked && html`<button class="btn small ghost" onClick=${() => { setP(ps => [...ps, { id: uuid(), name: '', kind: 'annuity', currency: 'JPY', premium: null, mode: 'month', startYm: null, payUntil: 60, ded: 'pensionNew' }]); setDirty(true) }}>契約を足す</button>`}`}>
     <div class="tbl-wrap"><table class="tbl small edit">
       <thead><tr>${linked && html`<th>入れる</th>`}<th>契約</th><th class="num">保険料</th><th class="num">年あたり</th><th class="num">何歳まで払う<br /><small>（本人の年齢）</small></th><th class="num">年払いの月</th><th>控除の区分</th><th class="num">年金：何歳から</th><th class="num">何年</th><th class="num">年額（円）</th><th class="num">満期金：何歳</th><th class="num">額（円）</th><th>見通しのどこに入るか</th>${!linked && html`<th></th>`}</tr></thead>

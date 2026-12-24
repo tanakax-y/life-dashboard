@@ -1,5 +1,6 @@
 // お金・前提：生活費・ゆとり費を家計の実績（直近12か月）から作る
 import { html, useState, useMemo, uuid, cls } from '../lib.js'
+import { Ref, ChangeAt } from './money-ref.js'
 import { Card, Stat } from '../ui.js'
 import { bookByCategory, defaultDest, linesFromBook, LIVING_DEST } from '../living.js'
 
@@ -33,7 +34,7 @@ export function LivingFromBook({ s, p, upd, age }) {
   const manual = hasBook ? (p.expenses || []).filter(e => (e.type === 'living' || e.type === 'leisure') && !e.book) : []
   const [open, setOpen] = useState(!p.livingBook?.appliedAt)
   const T = '家計の実績から、生活費・ゆとり費の行を作る'
-  if (!book.rows.length) return html`<${Card} title=${T}><p class="muted small">家計の明細がまだありません（「家計」「取り込み」で入れると、ここから生活費を作れます）。</p><//>`
+  if (!book.rows.length) return html`<${Card} title=${T}><p class="muted small">家計の明細がまだありません（${Ref('kakei')}・${Ref('import')}で入れると、ここから生活費を作れます）。</p><//>`
   return html`<${Card} title=${T} sub=${`家計の明細の ${book.from}〜${book.to}（${months}か月${months !== 12 ? '・年額に換算' : ''}）を分類ごとに合計して、上の支出の表に「生活費：食費」のような行として入れます。${p.livingBook?.appliedAt ? `最後に入れたのは ${p.livingBook.appliedAt}（${p.livingBook.from}〜${p.livingBook.to} の実績）。` : 'まだ入れていません。'}`} pad=${false}
     right=${html`<select class="small" value=${months} onChange=${e => setMonths(Number(e.target.value))}>${[6, 12, 24].map(m => html`<option value=${m} selected=${m === months}>直近${m}か月</option>`)}</select><button class="btn small ghost" onClick=${() => setOpen(!open)}>${open ? '分類の表を閉じる' : '分類の表を開く'}</button>`}>
     <div class="stats" style="padding:0 16px 8px">

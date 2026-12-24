@@ -1,6 +1,7 @@
 // お金：老後の受け取り。公的年金（繰上げ・繰下げ・加給・在職老齢）・退職金（一時金／年金）・DC（一時金／年金）・年金型保険を、
 // 受け取り方のパターンごとに年ごとの手取りにして比べる。選んだパターンを将来の見通しで使う
 import { html, useState, useMemo, round, uuid, cls } from '../lib.js'
+import { Ref, ChangeAt } from './money-ref.js'
 import { Card, Stat, Tabs, Modal, useLocal } from '../ui.js'
 import { LineChart, StackedColumns } from '../charts.js'
 import { estimatePension, retirementAt, patternList, comparePatterns, startFactor, KAKYU_DEFAULT, BASIC_FULL } from '../pension.js'
@@ -47,7 +48,7 @@ export function Payout({ s, sim }) {
     <div class="stats">
       <${Stat} label="公的年金（本人・65歳から受け取るときの年額）" value=${Wu(pen.basic + pen.kosei)} sub=${`基礎 ${W(pen.basic)}・厚生 ${W(pen.kosei)}${plan.pension?.override?.kosei != null && plan.pension.override.kosei !== '' ? '（定期便）' : `（推計・加入 ${Math.round(pen.months / 12)}年）`}`} />
       <${Stat} label=${`退職金（${sel.leave}歳で辞めるときの総額）`} value=${Wu(sel.ret.total + sel.extra)} sub=${`一時金 ${W(sel.ret.lump)}・年金部分 ${W(sel.ret.annuity)}${sel.extra ? `・補填金 ${W(sel.extra)}` : ''}`} />
-      <${Stat} label=${`DC（${sel.dcAge}歳時点の残高の見込み）`} value=${Wu(sel.dcVal)} sub=${sel.dcVal ? '将来の見通しの DC の試算から' : '「前提」の区分ごとの前提で DC を入れると出ます'} />
+      <${Stat} label=${`DC（${sel.dcAge}歳時点の残高の見込み）`} value=${Wu(sel.dcVal)} sub=${sel.dcVal ? html`${Ref('plan')}の区分ごとの前提（DC）で試算　${ChangeAt('plan')}` : html`${Ref('plan')}の区分ごとの前提で DC を入れると出ます`} />
       <${Stat} label=${`手取りがいちばん多い受け取り方（${end}歳まで）`} value=${best !== res[0] ? `+${Wu(best.diff)}` : Wu(best.total.net)} sub=${`${best.pat.name}${best !== res[0] ? `（基準との差。合計 ${Wu(best.total.net)}）` : ''}`} />
     </div>
     <${Card} title="受け取り方を比べる" sub=${`1行が1つの受け取り方です。左側（設定）で「何歳から受け取り始めるか」「一時金か年金か」を決めると、右側に ${end}歳までの合計（万円・額面と手取り）が出ます。いちばん上の行が比べる基準。行を押すと、下の図と表がその受け取り方になります`} pad=${false}
@@ -124,7 +125,7 @@ function PayoutModal({ sim, s, onClose }) {
         <table class="tbl edit small"><thead><tr><th>年</th><th class="num">給与</th><th class="num">賞与</th><th></th></tr></thead><tbody>
           ${(P.history || []).map((h, i) => html`<tr><td>${ni(h.year, v => up(setP, n => { n.history[i].year = v }), { step: 1, w: 64 })}</td><td>${ni(h.pay, v => up(setP, n => { n.history[i].pay = v }))}</td><td>${ni(h.bonus, v => up(setP, n => { n.history[i].bonus = v }))}</td><td><button class="icon-btn" onClick=${() => up(setP, n => { n.history.splice(i, 1) })}>✕</button></td></tr>`)}
         </tbody></table><button class="link small" onClick=${() => up(setP, n => { (n.history ||= []).push({ year: new Date().getFullYear() - 1 }) })}>＋ 年を足す</button>
-        <div class="hint">記録のない年は「収入と税」の額面を使います。</div></div>
+        <div class="hint">記録のない年は${Ref('salary')}の額面を使います。</div></div>
       <div class="field full"><b>退職金</b><div class="hint">${Number(R.age) || 60}歳で ${W(ra.total, 0)}万（一時金 ${W(ra.lump, 0)}・年金部分 ${W(ra.annuity, 0)}）${R.extraLump ? `＋補填金 ${R.extraLump}万` : ''}</div></div>
       ${row('受け取る年齢', ni(R.age, v => up(setR, n => { n.age = v }), { step: 1, ph: '60' }))}
       ${row('勤続の始まり', html`<input type="month" value=${R.joinYm || ''} onInput=${e => up(setR, n => { n.joinYm = e.target.value || null })} />`)}

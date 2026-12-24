@@ -1,5 +1,6 @@
 // お金：将来の見通し（キャッシュフロー＋シミュレーション）。区分ごとの資産・住宅ローン・もしもの出来事を一つの画面で
 import { html, useState, useMemo, man, pct, round, uuid, cls, ageAt, keyToDate, birthdayIssue } from '../lib.js'
+import { Ref, ChangeAt } from './money-ref.js'
 import { api } from '../store.js'
 import { Card, Stat, Tabs, Empty, useLocal, go } from '../ui.js'
 import { LineChart, Columns, BalanceBars, Legend, manTick } from '../charts.js'
@@ -79,7 +80,7 @@ export function Future({ s, sim }) {
         <div class="row-end" style="margin-top:10px">${(changed || loanSc) && html`<button class="btn ghost small" onClick=${() => { setW({ retire: ra0, living: 0, ret: base.returnMean, vol: base.returnVol, infl: base.inflation, raise: 0 }); setWi(JSON.parse(JSON.stringify(base.whatifs || []))); setLoanSc('') }}>元に戻す</button>`}<span style="flex:1"></span>
           ${loanSc && loans[0] && loanSc !== loans[0].scenario_id && html`<button class="btn small ghost" onClick=${() => { api.update('ld_loans', loans[0].id, { scenario_id: loanSc }); setLoanSc('') }}>この金利を使う</button>`}
           <button class="btn small" disabled=${!changed} onClick=${savePlan}>この条件を前提に保存</button></div>
-        ${!Array.isArray(plan.housing) && html`<p class="hint">住宅ローンの返済を見通しに入れるには、「前提」の住宅関連費で「住宅ローン返済」の行を使います。</p>`}
+        ${!Array.isArray(plan.housing) && html`<p class="hint">住宅ローンの返済を見通しに入れるには、${Ref('plan')}の住宅関連費で「住宅ローン返済」の行を使います。</p>`}
       <//>
       <${Card} title="1,000通りの未来の金融資産" sub=${`毎年の運用成績がランダムに上下する1,000本の人生（平均 ${round(r.mcMean, 2)}%・標準偏差 ${round(r.mcVol, 1)}%。区分の利回りを残高で重みづけ）。収入・支出はどの人生も同じで、違うのは運用成績だけ。点線との差の中身は下の「1本の人生をのぞく」で`}>
         <${LineChart} height=${300} xFmt=${ageFmt} yFmt=${manTick} refX=${[{ x: w.retire, label: 'リタイア' }]}
@@ -347,16 +348,16 @@ export function HousingCard({ s, p, upd, sim, age }) {
     n.housing = rows
   })
   if (!Array.isArray(p.housing)) return html`<${Card} title="住宅関連費" sub="住宅ローンの返済・管理費・トランクルーム・固定資産税などを1つの表に">
-    <p class="small">いまは下の支出の表の「住居費」${old.length ? `（${old.map(e => `${e.name} ${man(e.amount)}/年`).join('・')}）` : ''}で計算しています。表に切り替えると、住宅ローンは${loans.length ? '「住宅ローン」のタブで選んだ金利のシナリオの返済額が年ごとに入ります' : '「住宅ローン」のタブに登録すれば返済額が年ごとに入ります'}。</p>
+    <p class="small">いまは下の支出の表の「住居費」${old.length ? `（${old.map(e => `${e.name} ${man(e.amount)}/年`).join('・')}）` : ''}で計算しています。表に切り替えると、住宅ローンは${Ref('loan')}${loans.length ? 'で選んだ金利のシナリオの返済額が年ごとに入ります' : 'に登録すれば返済額が年ごとに入ります'}。</p>
     <div class="row-end"><button class="btn small" onClick=${toTable}>住宅関連費の表に切り替える</button></div>
   <//>`
   const H = p.housing
   const total = H.reduce((x, h) => x + (h.kind === 'loan' ? loanThisYear : age >= Number(h.from ?? 0) && age <= Number(h.to ?? 200) ? Number(h.amount) || 0 : 0), 0)
-  return html`<${Card} title="住宅関連費（万円）" sub=${`ローンの返済額は「住宅ローン」のタブの計算から自動で入ります。ほかは月額で入れると年額にします。今年の合計 ${man(total)}（月 ${man(total / 12)}）。支出の表の「住居費」の行は計算に入りません`} pad=${false}>
+  return html`<${Card} title="住宅関連費（万円）" sub=${html`ローンの返済額は${Ref('loan')}の計算から（${ChangeAt('loan')}）。ほかは月額で入れると年額にします。今年の合計 ${man(total)}（月 ${man(total / 12)}）。支出の表の「住居費」の行は計算に入りません`} pad=${false}>
     <div class="tbl-wrap"><table class="tbl edit">
       <thead><tr><th>名前</th><th>種類</th><th class="num">月額</th><th class="num">年額</th><th class="num">何歳から</th><th class="num">何歳まで</th><th style="text-align:center">インフレ連動</th><th></th></tr></thead>
       <tbody>${H.map((h, i) => h.kind === 'loan' ? html`<tr><td><input class="cell-in" value=${h.name || ''} onInput=${e => upd(n => { n.housing[i].name = e.target.value })} /></td><td>${HOUSING_KINDS.loan}</td>
-          <td colspan="5" class="small">${loans.length ? html`「住宅ローン」のタブの計算（${scName || '据え置き'}）。今年 ${man(loanThisYear)}（月 ${man(loanThisYear / 12)}）、完済まで年ごとに変わります` : html`<span class="muted">住宅ローンが未登録です。</span> <button class="link" onClick=${() => go('money', 'loan')}>住宅ローンを登録</button>`}</td>
+          <td colspan="5" class="small">${loans.length ? html`${Ref('loan')}の計算から（${scName || '据え置き'}）。今年 ${man(loanThisYear)}（月 ${man(loanThisYear / 12)}）、完済まで年ごとに変わります　${ChangeAt('loan')}` : html`<span class="muted">住宅ローンが未登録です。</span> <button class="link" onClick=${() => go('money', 'loan')}>住宅ローンを登録</button>`}</td>
           <td><button class="icon-btn" onClick=${() => upd(n => { n.housing.splice(i, 1) })} aria-label="削除">✕</button></td></tr>`
         : html`<tr><td><input class="cell-in" value=${h.name || ''} onInput=${e => upd(n => { n.housing[i].name = e.target.value })} /></td>
           <td><select class="cell-in" value=${h.kind} onChange=${e => upd(n => { n.housing[i].kind = e.target.value })}>${Object.entries(HOUSING_KINDS).filter(([k]) => k !== 'loan').map(([k, l]) => html`<option value=${k} selected=${h.kind === k}>${l}</option>`)}</select></td>
@@ -398,7 +399,7 @@ export function BucketsCard({ s, p, upd, sim }) {
   // ラベル・入力・単位を1つのまとまりにして、折り返してもばらけないように
   const F = (label, input, unit) => html`<span class="fld">${label && html`<span class="fld-l">${label}</span>`}${input}${unit && html`<span class="fld-u">${unit}</span>`}</span>`
   const N = (k, f, o = {}) => NI(B[k][f], set(k, f), { w: o.w || 58, step: o.step, ph: o.ph })
-  return html`<${Card} title="区分ごとの前提" sub=${`利回りは年率・金額は万円。実績は「資産の区分」の記録から入出金を除いて出した年率。想定の利回りは自分で決めてください。積立・掛金は現預金からの移し替え。現預金が足りなくなったら 投信 → 持株会 → DC の順に取り崩します`} pad=${false}>
+  return html`<${Card} title="区分ごとの前提" sub=${html`利回りは年率・金額は万円。実績は${Ref('book')}の記録から入出金を除いて出した年率。想定の利回りは自分で決めてください。積立・掛金は現預金からの移し替え。現預金が足りなくなったら 投信 → 持株会 → DC の順に取り崩します`} pad=${false}>
     <div class="tbl-wrap"><table class="tbl edit small bk-tbl">
       <thead><tr><th>区分</th><th class="num">いま</th><th class="num">実績の利回り</th><th>想定の利回り</th><th>積立・その他</th></tr></thead>
       <tbody>

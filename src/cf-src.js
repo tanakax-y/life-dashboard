@@ -3,7 +3,7 @@ import { html } from './lib.js'
 
 // 列：収入は現金で入るものだけ。会社の DC 掛金・持株会の奨励金は現金を通らないので別（積立の列）
 export const CF_COLS = [
-  { k: 'salary', l: '給与（額面）', g: 'in', t: '本人の給与の額面（賞与を含む）。「収入と税」の月給・賞与から' },
+  { k: 'salary', l: '給与（額面）', g: 'in', t: '本人の給与の額面（賞与を含む）。年収シートの月給・賞与から' },
   { k: 'pension', l: '年金', g: 'in', t: '公的年金（本人・パートナー）・退職金の年金・DC の年金・保険の年金。「老後の受け取り」で選んだ受け取り方から' },
   { k: 'benefit', l: '給付', g: 'in', t: '児童手当・018サポート（子どもの誕生日から。月ごとは入金の月）' },
   { k: 'lump', l: '一時金', g: 'in', t: '退職金・DC の一時金（税を引いたあと）' },
@@ -36,7 +36,7 @@ export function srcOf(it, plan, { year, monthly } = {}) {
   const lb = plan.livingBook
   const y0 = plan.salary?.bonusYear || new Date().getFullYear()
   if (it.into) return { src: '会社の掛金・奨励金（現金を通らず、DC・持株会に入る）' }
-  if (it.self) return { src: '「収入と税」の月給・賞与', kari: year > y0 && Number(plan.salary?.growth) ? `昇給 年${plan.salary.growth}%の仮定` : null }
+  if (it.self) return { src: '年収シートの月給・賞与', kari: year > y0 && Number(plan.salary?.growth) ? `昇給 年${plan.salary.growth}%の仮定` : null }
   if (it.selfTax) return { src: '額面から計算（今の税制・料率）' }
   if (/^ふるさと納税/.test(it.name)) return { src: `前提の寄附額 年${plan.tax?.furusatoDefault ?? '—'}万（翌年の住民税で戻る）` }
   if (it.src === 'payout') return { src: '「老後の受け取り」で選んだ受け取り方' }

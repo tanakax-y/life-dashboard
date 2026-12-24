@@ -1,5 +1,6 @@
 // お金：個人のバランスシート・将来キャッシュフロー・モンテカルロ（ツインが1,000通りの未来を生きる）・前提の編集
 import { html, useState, useMemo, useEffect, todayKey, fmtDate, keyToDate, man, pct, round, uuid, cls, ageAt, sum, birthdayIssue, isExpected } from '../lib.js'
+import { Ref, ChangeAt } from './money-ref.js'
 import { useStore, api } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, Modal, useLocal, go, Stat } from '../ui.js'
 import { Icon } from '../icons.js'
@@ -134,7 +135,7 @@ function BalanceSheet({ s, sim }) {
         <p class="muted small" style="margin-top:8px">負債 ${man(debtAt)}・純資産 ${man(totAt - debtAt)}</p>
       <//>
     </div>
-    <p class="hint">住宅ローンは「住宅ローン」のタブで返済を計算し、将来の見通しでは返済額を住宅関連費（支出）に、残高を純資産から差し引いて出します。金融資産（出発点）からは差し引いていません。</p>
+    <p class="hint">住宅ローンは${Ref('loan')}で返済を計算し、将来の見通しでは返済額を住宅関連費（支出）に、残高を純資産から差し引いて出します。金融資産（出発点）からは差し引いていません。</p>
     ${rec && html`<${RecordModal} s=${s} onClose=${() => setRec(false)} />`}
     ${acc && html`<${AccountModal} value=${acc} balances=${s.ld_balances} onClose=${() => setAcc(null)} />`}`
   function BsTableFn() { return html`<${Card} id="bs-table" title="科目" sub=${at ? `${snapLabel(at)}時点の残高（その日までの最新の記録）` : '最新の残高'} pad=${false} right=${html`<select class="small" value=${at} onChange=${e => setAt(e.target.value)} title="いつの断面を見るか"><option value="">いま（最新）</option>${snaps.map(d => html`<option value=${d} selected=${at === d}>${snapLabel(d)}</option>`)}</select><button class="btn small ghost" onClick=${() => setAcc({ kind: 'cash' })}><${Icon} name="plus" size="14" /> 科目</button><button class="btn small" onClick=${() => setRec(true)}>残高を記録</button>`}>
