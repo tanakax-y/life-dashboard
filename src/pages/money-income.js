@@ -158,7 +158,8 @@ function IncomeModal({ sim, s, onClose }) {
   return html`<${Modal} title="額面・控除" wide onClose=${onClose} footer=${html`<span style="flex:1"></span><button class="btn ghost" onClick=${onClose}>キャンセル</button><button class="btn" onClick=${save}>保存</button>`}>
     <p class="hint" style="margin:0 0 10px">それぞれの値の右の印で、出どころを分けられます：<b>書類・実績</b>（給与明細・源泉徴収票・保険の証券など）、<b>推定（根拠あり）</b>（書類から逆算した・Claude が根拠を示して見積もった値。根拠をメモに）、<b>仮の値</b>（あとで確かめる）。印は「収入と税」の上にも一覧で出ます。</p>
     <div class="form">
-      ${S.sheet && html`<div class="field full"><div class="card setup"><div><b>月の額面と賞与は${Ref('salary')}から</b><p class="sub">${ChangeAt('salary')}　（下の表をここで変えても、年収シートを保存すると年収シートの値に戻ります）</p></div></div></div>`}
+      ${S.sheet ? html`<div class="field full"><div class="card setup"><div><b>月の額面・賞与・昇給率は${Ref('salary')}から</b>
+        <p class="sub">いまの月の額面 ${(S.periods || []).length ? `${S.periods[S.periods.length - 1].monthly}万円（${S.periods[S.periods.length - 1].from}から）` : '—'}・賞与 ${(S.bonuses || []).map(b => `${b.month}月 ${b.amount}万円`).join('・') || '—'}（${S.bonusYear || Y}年）・昇給率 ${S.growth ?? 0}%/年。それより後の年は、この昇給率で伸ばします。　${ChangeAt('salary')}</p></div></div></div>` : html`
       <div class="field full">${lab('月の額面（万円）', 'salary.periods')}
         <table class="tbl edit small"><thead><tr><th>いつから</th><th class="num">月の額面</th><th></th></tr></thead><tbody>
           ${(S.periods || []).map((p, i) => html`<tr><td><input class="cell-in" type="month" value=${p.from} onInput=${e => upS(n => { n.periods[i].from = e.target.value })} /></td><td>${ni(p.monthly, v => upS(n => { n.periods[i].monthly = v }))}</td><td><button class="icon-btn" onClick=${() => upS(n => { n.periods.splice(i, 1) })}>✕</button></td></tr>`)}
@@ -171,7 +172,7 @@ function IncomeModal({ sim, s, onClose }) {
         </tbody></table>
         <button class="link small" onClick=${() => upS(n => { (n.bonuses ||= []).push({ month: 12, amount: 100 }) })}>＋ 賞与を足す</button></div>
       ${row('賞与の額の年', ni(S.bonusYear, v => upS(n => { n.bonusYear = v }), { step: 1, ph: String(Y) }), 'この年より後は昇給率で伸ばします', 'salary.bonusYear')}
-      ${row('昇給率（%/年）', ni(S.growth, v => upS(n => { n.growth = v }), { step: 0.1 }), '', 'salary.growth')}
+      ${row('昇給率（%/年）', ni(S.growth, v => upS(n => { n.growth = v }), { step: 0.1 }), '', 'salary.growth')}`}
       ${row('そのほかの課税される手当（万円/年）', ni(S.extra, v => upS(n => { n.extra = v })), '', 'salary.extra')}
       ${row('給与が終わる月', html`<input type="month" value=${S.endYm || ''} onInput=${e => upS(n => { n.endYm = e.target.value || null })} />`, `空欄なら退職する年齢（${s.profile.retire_age || 65}歳）の誕生月`, 'salary.endYm')}
       <div class="field full">${lab('社会保険料の料率（本人負担・%）', 'tax.rates')}

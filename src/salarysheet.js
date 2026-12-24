@@ -52,7 +52,8 @@ export function syncSalary(plan, rows) {
   if (periods.length) S.periods = periods
   const bys = Object.keys(bonusByYear).map(Number)
   if (bys.length) { const by = Math.max(...bys); S.bonusByYear = bonusByYear; S.bonusYear = by; S.bonuses = bonusByYear[by].map(b => ({ ...b })) }
-  const hist = rows.filter(r => num(r.g?.pay) != null).map(r => ({ year: r.year, pay: num(r.g.pay), social: num(r.g.social), withheld: num(r.g.withheld) })).sort((a, b) => a.year - b.year)
+  // 実績は、源泉徴収税額まで入っている年だけ（見込みで支払金額だけ入れた年は入れない）
+  const hist = rows.filter(r => num(r.g?.pay) != null && num(r.g?.withheld) != null).map(r => ({ year: r.year, pay: num(r.g.pay), social: num(r.g.social), withheld: num(r.g.withheld) })).sort((a, b) => a.year - b.year)
   if (hist.length) S.history = hist
   return S
 }
@@ -73,11 +74,15 @@ export function gensenTax(g, year, people = 0) {
   const total = num(g.after) ?? 0, ded = num(g.ded) ?? 0, social = num(g.social) ?? 0
   const lifeK = num(g.lifeK) ?? 0, quakeK = num(g.quakeK) ?? 0, housing = num(g.housing) ?? 0
   const taxable = floorTo(Math.max(0, total - ded), 1000)
-  const raw = incomeTaxRaw(taxable)
-  const hIt = Math.min(raw, housing)
+  // 2006年分までは旧税率（10・20・30・37%）と定率減税（1999〜2005年 20%・上限25万円、2006年 10%・上限12.5万円）
+  const OLD = [[3300000, 0.1, 0], [9000000, 0.2, 330000], [18000000, 0.3, 1230000], [Infinity, 0.37, 2490000]]
+  const ob = OLD.find(x => taxable <= x[0])
+  const raw = year <= 2006 ? Math.max(0, taxable * ob[1] - ob[2]) : incomeTaxRaw(taxable)
+  const teiritsu = year <= 2006 && year >= 1999 ? Math.min(raw * (year === 2006 ? 0.1 : 0.2), year === 2006 ? 125000 : 250000) : 0
+  const hIt = Math.min(raw - teiritsu, housing)
   const teigaku = year === 2024 && total <= 18050000 ? 30000 * (1 + people) : 0
-  // 復興特別所得税は2013年分から（2012年までは所得税だけ。2006年までの定率減税・旧税率は入れていない）
-  const itCalc = floorTo(Math.max(0, raw - hIt - teigaku) * (year >= 2013 ? 1 + FUKKO : 1), 100)
+  // 復興特別所得税は2013年分から（2012年までは所得税だけ）
+  const itCalc = floorTo(Math.max(0, raw - teiritsu - hIt - teigaku) * (year >= 2013 ? 1 + FUKKO : 1), 100)
   const prem = ['lifeNew', 'lifeOld', 'medical', 'penNew', 'penOld'].some(k => num(g[k]))
   const lifeJ = prem ? lifeInsKojo({ generalNew: num(g.lifeNew), generalOld: num(g.lifeOld), medical: num(g.medical), pensionNew: num(g.penNew), pensionOld: num(g.penOld) })[1] : Math.round(lifeK * 7 / 12)
   const quakeJ = Math.min(Math.floor(quakeK / 2), 25000)
@@ -129,7 +134,7 @@ export function sheetYears(plan, ctx, rows, years) {
     }
     const base = tax ? (tax.actual ? tax.pay : gross * YEN) : 0
     const net = tax ? base - tax.social - tax.incomeTax - tax.resident : null
-    const rt = age != null && (R.table || []).length ? { ...retirementAt(R, age), shown: !!tbl[age] } : null
+    const rt = age != null && (R.table || []).length ? { ...retirementAt(R, age), shown: !!tbl[age] && !tbl[age].est, est: !!tbl[age]?.est } : null
     out.push({
       year: y, wareki: wareki(y), yrs: joinY ? y - joinY + 1 : null, age, row, proj, projB, m, pay, L: c?.L ?? null, summer, winterEst: c?.winterEst ?? null, winter, winterDiff: c?.winterDiff ?? null,
       bonus: (summer || 0) + (winter || 0), gross, dGross: prevGross ? gross - prevGross : null, gRate: prevGross ? gross / prevGross - 1 : null,

@@ -81,7 +81,7 @@ const cls2 = (g, v) => (g === 'out' ? (v < 0 ? 'pos' : 'neg') : g === 'in' ? 'po
 export function assumptionsOf(plan, ctx = {}) {
   const out = []
   const { profile } = ctx
-  if (Number(plan.salary?.growth)) out.push({ l: `昇給 年${plan.salary.growth}%`, where: '収入と税', d: `${plan.salary?.bonusYear || '今'}年の月給・賞与から毎年この率で増える` })
+  if (Number(plan.salary?.growth)) out.push({ l: `昇給 年${plan.salary.growth}%`, where: '年収シート', d: `${plan.salary?.bonusYear || '今'}年の月給・賞与から毎年この率で増える` })
   const ra = profile?.retire_age
   if (ra) out.push({ l: `給与は${ra - 1}歳まで今の額のまま`, where: '収入と税', d: `${plan.retirement?.age ? `退職金は${plan.retirement.age}歳で受け取り、` : ''}再雇用などで給与が下がる分は入っていない` })
   if (Number(plan.inflation)) out.push({ l: `物価 年${plan.inflation}%`, where: '前提', d: '生活費・ゆとり費・管理費などが毎年この率で増える' })

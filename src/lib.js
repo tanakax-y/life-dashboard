@@ -1,5 +1,23 @@
 // 共通ユーティリティ（ビルド不要：Preact + htm を CDN から読む。LifeLog と同じ版）
-export { html, render, useState, useEffect, useRef, useMemo, useCallback, useLayoutEffect } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js'
+import { html as rawHtml, h, useState as useStateP } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js'
+export { render, useState, useEffect, useRef, useMemo, useCallback, useLayoutEffect } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js'
+
+// 数字の入力欄（type="number"）：打っている間は、打った文字をそのまま残す。
+// 画面は入力のたびに描き直され、そのとき値（数字）を書き戻すと「21.」が「21」になったり、カーソルが先頭へ飛んだりして、
+// バックスペースで消せない・カーソルを動かせないことになる。入力中は打った文字を表示し、欄を離れたら保存された値に戻す
+function NumIn(p) {
+  const [txt, setTxt] = useStateP(null)
+  const { value, onInput, onBlur, ...rest } = p
+  return h('input', { ...rest, value: txt ?? value, onInput: e => { setTxt(e.target.value); onInput && onInput(e) }, onBlur: e => { setTxt(null); onBlur && onBlur(e) } })
+}
+const fixNum = v => {
+  if (Array.isArray(v)) { for (const x of v) fixNum(x); return }
+  if (!v || typeof v !== 'object' || !v.props || v.__nf) return
+  v.__nf = 1
+  if (v.type === 'input' && v.props.type === 'number') v.type = NumIn
+  if (v.props.children) fixNum(v.props.children)
+}
+export const html = (...a) => { const r = rawHtml(...a); fixNum(r); return r }
 
 export const uuid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID()
   : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16) }))

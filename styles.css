@@ -1854,3 +1854,8 @@ a.ref-go:hover { filter: brightness(.96); }
 .rsv-grid .tbl { width: auto; }
 .rsv-cell { min-width: 84px; }
 .rsv-grid .imp-h select { display: inline-block; width: auto; margin: 0 4px; padding: 2px 6px; }
+.sal-tbl .sal-in.est { font-style: italic; color: var(--text2); }
+.sal-tbl td.i { font-style: italic; }
+.sal-tbl .sal-pos { width: 96px; }
+.sal-tbl .sal-grade { width: 116px; }
+.sal-tbl .sal-pos { width: 110px; }

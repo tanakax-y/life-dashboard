@@ -62,13 +62,13 @@ export function SalarySheet({ s, sim }) {
   const setCell = (year, k, v) => upRow(year, r => { r[k] = v === '' ? null : isNaN(Number(v)) ? v : Number(v) })
   const setG = (year, k, v) => upRow(year, r => { r.g = { ...(r.g || {}), [k]: num(v) } })
   const setRetCell = (age, k, v) => {
-    setRet(t => { const n = t.map(x => ({ ...x })); let e = n.find(x => Number(x.age) === age); if (!e) { e = { age }; n.push(e) } e[k] = num(v); return n.filter(x => num(x.total) != null || num(x.annuity) != null).sort((a, b) => a.age - b.age) })
+    setRet(t => { const n = t.map(x => ({ ...x })); let e = n.find(x => Number(x.age) === age); if (!e) { e = { age }; n.push(e) } e[k] = num(v); delete e.est; return n.filter(x => num(x.total) != null || num(x.annuity) != null).sort((a, b) => a.age - b.age) })
     setDirty(true)
   }
   const save = () => {
     savePlan(sim, p => {
       p.salary = { ...syncSalary({ ...p, salary: { ...(p.salary || {}), growth: num(growth) ?? 0 } }, rows), sheet: { rows: clean(rows) } }
-      p.retirement = { ...(p.retirement || {}), table: ret.filter(t => num(t.total) != null).map(t => ({ age: Number(t.age), total: num(t.total), annuity: num(t.annuity) ?? 0 })) }
+      p.retirement = { ...(p.retirement || {}), table: ret.filter(t => num(t.total) != null).map(t => ({ age: Number(t.age), total: num(t.total), annuity: num(t.annuity) ?? 0, ...(t.est ? { est: true } : {}) })) }
       p.pension = { ...(p.pension || {}), history: pensionHistory(p.pension?.history || [], rows) }
     })
     setDirty(false)
@@ -78,7 +78,7 @@ export function SalarySheet({ s, sim }) {
     if (!dirty) return null
     const p = JSON.parse(JSON.stringify(plan))
     p.salary = { ...syncSalary({ ...p, salary: { ...(p.salary || {}), growth: num(growth) ?? 0 } }, rows), sheet: { rows: clean(rows) } }
-    p.retirement = { ...(p.retirement || {}), table: ret.filter(t => num(t.total) != null).map(t => ({ age: Number(t.age), total: num(t.total), annuity: num(t.annuity) ?? 0 })) }
+    p.retirement = { ...(p.retirement || {}), table: ret.filter(t => num(t.total) != null).map(t => ({ age: Number(t.age), total: num(t.total), annuity: num(t.annuity) ?? 0, ...(t.est ? { est: true } : {}) })) }
     p.pension = { ...(p.pension || {}), history: pensionHistory(p.pension?.history || [], rows) }
     return computeSim(s, p, { mc: false })
   }, [dirty, rows, ret, growth, plan])
@@ -112,8 +112,8 @@ export function SalarySheet({ s, sim }) {
     ${view === 'pay' && html`<${Card} title="年収と手取り" sub="万円。黄色が入れるところ（空のときの薄い数字は、計算した値・見込み）。斜体の年は、最後に入れた年から昇給率で伸ばした見込み。手取りは、源泉徴収票のある年は票の数字（住民税は見積もり）、ない年は計算です（ふるさと納税は入れていません）" pad=${false}>
       <div class="tbl-wrap sal-wrap"><table class="tbl small sal-tbl">
         <thead>
-          <tr><th class="sticky-c"></th><th colspan="3"></th><th colspan="4" class="grp">月給（DC を除く）</th><th colspan="8" class="grp">賞与</th><th colspan="3" class="grp">年収</th><th colspan="6" class="grp">手取りの試算</th><th colspan="3" class="grp">退職金（提示額）</th><th></th></tr>
-          <tr><th class="sticky-c">年</th><th>和暦</th><th class="num">勤続</th><th class="num">年齢</th>
+          <tr><th class="sticky-c"></th><th colspan="5"></th><th colspan="4" class="grp">月給（DC を除く）</th><th colspan="8" class="grp">賞与</th><th colspan="3" class="grp">年収</th><th colspan="6" class="grp">手取りの試算</th><th colspan="3" class="grp">退職金（提示額）</th><th></th></tr>
+          <tr><th class="sticky-c">年</th><th>和暦</th><th class="num">勤続</th><th class="num">年齢</th><th>所属・役職</th><th>等級</th>
             <th class="num">1〜3月</th><th class="num">4〜6月</th><th class="num">7〜12月</th><th class="num">年計</th>
             <th class="num" title="夏に示される1年分の賞与">年額</th><th class="num">夏 ベース</th><th class="num">夏 加算</th><th class="num" title="空ならベース＋加算">夏 合計</th><th class="num" title="年額の半分">冬 見込</th><th class="num">冬 実績</th><th class="num">冬 差</th><th class="num">賞与 計</th>
             <th class="num">年収</th><th class="num">前年差</th><th class="num">前年比</th>
@@ -128,6 +128,7 @@ export function SalarySheet({ s, sim }) {
           const ch = chMap[y]
           return html`<tr key=${y} class=${cls(y === Y && 'now', r.proj && 'proj', y === endY && 'retire')}>
             <td class="sticky-c b">${y}</td><td class="muted">${r.wareki}</td><td class="num muted">${r.yrs > 0 ? r.yrs : ''}</td><td class="num">${r.age}</td>
+            <td><input class="cell-in sal-memo sal-pos" value=${row.pos || ''} onInput=${e => setCell(y, 'pos', e.target.value)} /></td><td><input class="cell-in sal-memo sal-grade" value=${row.grade || ''} onInput=${e => setCell(y, 'grade', e.target.value)} /></td>
             ${['m1', 'm4', 'm7'].map((k, i) => html`<td>${inp(y, k, row[k], r.proj ? (r.gross > 0 ? r.m[i] : null) : ch?.m?.[i])}</td>`)}
             <td class="num b">${r.pay ? fx(r.pay) : ''}</td>
             <td>${inp(y, 'bonusYear', row.bonusYear, null)}</td><td>${inp(y, 'sBase', row.sBase, null)}</td><td>${inp(y, 'sAdd', row.sAdd, null)}</td>
@@ -143,9 +144,9 @@ export function SalarySheet({ s, sim }) {
             <td class=${cls('num b', !t?.actual && 'muted')} title=${t?.actual ? '源泉徴収票の支払金額 − 社会保険料 − 源泉徴収税額 − 住民税（見積もり）' : '年収 − 社会保険料 − 所得税 − 住民税（計算）'}>${r.net != null ? man(r.net) : ''}</td>
             <td class="num small">${r.netRate != null ? pc(r.netRate) : ''}</td>
             <td class="num small muted">${t && r.gross ? pc(t.marginal * (y >= 2013 ? 1.021 : 1) + 0.1, 0) : ''}</td>
-            <td>${showRet ? html`<input class=${cls('cell-in num sal-in', te?.total != null && 'has')} type="number" step="any" style="width:64px" value=${te?.total ?? ''} placeholder=${fx(r.ret.total / 10000, 0)} onInput=${e => setRetCell(r.age, 'total', e.target.value)} />` : ''}</td>
-            <td>${showRet ? html`<input class=${cls('cell-in num sal-in', te?.annuity != null && 'has')} type="number" step="any" style="width:58px" value=${te?.annuity ?? ''} placeholder=${fx(r.ret.annuity / 10000, 0)} onInput=${e => setRetCell(r.age, 'annuity', e.target.value)} />` : ''}</td>
-            <td class=${cls('num', !r.ret?.shown && 'muted')}>${showRet ? fx(r.ret.lump / 10000, 0) : ''}</td>
+            <td>${showRet ? html`<input class=${cls('cell-in num sal-in', te?.total != null && 'has', te?.est && 'est')} title=${te?.est ? 'エクセルで見込み（斜体）だった額' : ''} type="number" step="any" style="width:64px" value=${te?.total ?? ''} placeholder=${fx(r.ret.total / 10000, 0)} onInput=${e => setRetCell(r.age, 'total', e.target.value)} />` : ''}</td>
+            <td>${showRet ? html`<input class=${cls('cell-in num sal-in', te?.annuity != null && 'has', te?.est && 'est')} type="number" step="any" style="width:58px" value=${te?.annuity ?? ''} placeholder=${fx(r.ret.annuity / 10000, 0)} onInput=${e => setRetCell(r.age, 'annuity', e.target.value)} />` : ''}</td>
+            <td class=${cls('num', !r.ret?.shown && 'muted', r.ret?.est && 'i')}>${showRet ? fx(r.ret.lump / 10000, 0) : ''}</td>
             <td><input class="cell-in sal-memo" value=${row.memo || ''} placeholder=${past ? '' : ''} onInput=${e => setCell(y, 'memo', e.target.value)} /></td>
           </tr>`
         })}</tbody>
