@@ -414,11 +414,11 @@ export function buildFlows(plan, ctx, mod = {}) {
 /* ---- もしもの出来事（時期つき）----
    plan.whatifs: [{ id, on, type, name, from(本人の年齢), years, who, pct, add, amount }]
    type：income（勤労収入が pct% に）・expense（生活費・ゆとり費が pct% に／毎年 add 万円を足す）・oneoff（from 歳に amount 万円）
-         crash（from 歳に運用資産が pct% 変わる。例 -30）・return（from 歳から years 年、期待リターンを pct%/年に） */
+         crash（from 歳に運用資産が pct% 変わる。例 -30）・return（from 歳から years 年、想定の利回りを pct%/年に） */
 export const WHATIF_TYPES = { income: '収入が変わる', expense: '支出が変わる・増える', oneoff: '一時的な収入・支出', crash: '資産が急に下がる（暴落）', return: '運用成績が変わる' }
 // その年齢で効いている出来事（一時的な収支はその年齢だけ、ほかは from 歳から years 年間）
 export const activeWhatifs = (plan, age) => (plan.whatifs || []).filter(w => w.on !== false && (w.type === 'oneoff' || w.type === 'crash' ? Number(w.from) === age : age >= Number(w.from) && age < Number(w.from) + Math.max(1, Number(w.years) || 1)))
-// 暴落（年 t → 掛ける率）と、期間ごとの期待リターン（年 t → %）
+// 暴落（年 t → 掛ける率）と、期間ごとの想定の利回り（年 t → %）
 export function whatifMarket(plan, flows) {
   const shocks = {}, ret = {}
   for (const w of (plan.whatifs || []).filter(x => x.on !== false)) {
@@ -430,7 +430,7 @@ export function whatifMarket(plan, flows) {
   return { shocks, ret }
 }
 
-/* ---- 決定論（期待リターン一定）での資産推移 ---- */
+/* ---- 決定論（想定の利回り一定）での資産推移 ---- */
 export function runDeterministic(flows, initial, meanPct, shocks = {}, retByT = {}) {
   let a = initial
   return flows.map((f, i) => {
@@ -473,7 +473,7 @@ export function runBuckets(flows, init, plan, retireAge = 65, shocks = {}, retBy
     let div = 0, divCash = 0, dcPay = 0, draw = 0, sweep = 0
     // 1年分の値動き（最初の年は動かさない：いまの残高が出発点）
     if (i > 0) {
-      const o = retByT[f.t] // もしも：運用成績が変わる（期待リターンを置き換える）。{ dev } なら区分ごとの利回りに、その年の上振れ・下振れを足す（1,000通りの1本を区分ごとに）
+      const o = retByT[f.t] // もしも：運用成績が変わる（想定の利回りを置き換える）。{ dev } なら区分ごとの利回りに、その年の上振れ・下振れを足す（1,000通りの1本を区分ごとに）
       const dev = o != null && typeof o === 'object' ? pct(o.dev) : null, over = dev == null ? o : null
       const g = { cash: pct(B.cash.ret), invest: over != null ? pct(over) : pct(B.invest.ret), espp: over != null ? pct(over) - pct(B.espp.divYield) * (1 - DIV_TAX) : pct(B.espp.growth), dc: over != null ? pct(over) : pct(B.dc.ret) }
       if (dev != null) for (const k of ['invest', 'espp', 'dc']) g[k] = Math.max(-0.9, g[k] + dev)

@@ -297,7 +297,7 @@ function PlanEditor({ s, sim }) {
         <div class="form">
           <div class="field"><label>シミュレーションの終わり</label><div class="inp-u"><input type="number" value=${p.endAge} onInput=${e => upd(n => { n.endAge = Number(e.target.value) })} /><span>歳</span></div></div>
           <div class="field"><label>インフレ率</label><div class="inp-u"><input type="number" step="0.1" value=${p.inflation} onInput=${e => upd(n => { n.inflation = Number(e.target.value) })} /><span>%/年</span></div></div>
-          <div class="field"><label>期待リターン（運用資産全体${p.buckets ? '。区分ごとの前提があればそちらを使う' : ''}）</label><div class="inp-u"><input type="number" step="0.1" value=${p.returnMean} onInput=${e => upd(n => { n.returnMean = Number(e.target.value) })} /><span>%/年</span></div></div>
+          <div class="field"><label>想定の利回り（運用資産全体${p.buckets ? '。区分ごとの前提があればそちらを使う' : ''}）</label><div class="inp-u"><input type="number" step="0.1" value=${p.returnMean} onInput=${e => upd(n => { n.returnMean = Number(e.target.value) })} /><span>%/年</span></div></div>
           <div class="field"><label>変動の大きさ（標準偏差）</label><div class="inp-u"><input type="number" step="0.5" value=${p.returnVol} onInput=${e => upd(n => { n.returnVol = Number(e.target.value) })} /><span>%</span></div></div>
           <div class="field full"><label>出発点の金融資産</label><div class="inp-u"><input type="number" placeholder=${`空欄ならバランスシートから（いま ${man(sim.fa.fin)}）`} value=${p.initialAssets ?? ''} onInput=${e => upd(n => { n.initialAssets = e.target.value === '' ? null : Number(e.target.value) })} /><span>万円</span></div></div>
           <label class="check full"><input type="checkbox" checked=${p.includeEvents} onChange=${e => upd(n => { n.includeEvents = e.target.checked })} /> 未来年表の出来事の「費用」を支出に入れる</label>

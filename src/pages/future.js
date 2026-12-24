@@ -137,7 +137,7 @@ export function Timeline({ s, onEdit, onTrip }) {
         </tbody>
       </table>
     </div></div>
-    <p class="hint">${past ? '上にスクロールすると過去の年です。' : ''}${showMoney ? html`今年からの年間収支・年末資産は「お金・CF」の前提（期待リターン一定）で試算した値、過去の年の年末資産はバランスシートに記録した残高（実績）です。${sim.plan.sample ? '前提はまだサンプル値です。' : ''} <button class="link" onClick=${() => go('money', 'plan')}>前提を見る</button>` : ''}</p>
+    <p class="hint">${past ? '上にスクロールすると過去の年です。' : ''}${showMoney ? html`今年からの年間収支・年末資産は「お金・CF」の前提（想定の利回り一定）で試算した値、過去の年の年末資産はバランスシートに記録した残高（実績）です。${sim.plan.sample ? '前提はまだサンプル値です。' : ''} <button class="link" onClick=${() => go('money', 'plan')}>前提を見る</button>` : ''}</p>
     ${personEdit && html`<${PersonModal} value=${personEdit} onClose=${() => setPersonEdit(null)} />`}
     ${colsOpen && html`<${ColumnsModal} s=${s} sec=${sec} setSec=${setSec} onClose=${() => setColsOpen(false)} />`}
     ${unlock && html`<${UnlockModal} box=${st.tl_secret} onOpen=${v => { setSec(v); setUnlock(false) }} onClose=${() => setUnlock(false)} />`}

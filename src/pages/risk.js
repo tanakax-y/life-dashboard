@@ -321,7 +321,7 @@ function Stress({ s }) {
   const colorOf = id => `var(--s${pick[id] || 1})`
   if (!s.profile.birthday) return html`<${Empty} text="誕生日を設定すると、ストレステストができます。" action=${html`<button class="btn soft" onClick=${() => go('settings')}>設定へ</button>`} />`
   return html`
-    <p class="sub" style="margin:4px 0 12px">「もし◯◯が起きたら」を、いまのキャッシュフローの前提にぶつけて、資産がどこまで耐えられるかを見ます（期待リターン一定・公的保障などは含めない保守的な試算）。</p>
+    <p class="sub" style="margin:4px 0 12px">「もし◯◯が起きたら」を、いまのキャッシュフローの前提にぶつけて、資産がどこまで耐えられるかを見ます（想定の利回り一定・公的保障などは含めない保守的な試算）。</p>
     <${Card} title="資産残高の推移（シナリオ比較）" sub="表の行をクリックして、グラフに出すシナリオを選ぶ（最大4つ）">
       <${LineChart} height=${280} xFmt=${v => `${v}歳`} yFmt=${manTick} refX=${[{ x: ra, label: 'リタイア' }]}
         series=${shown.map(r => ({ name: r.sc.name, color: colorOf(r.sc.id), dash: r.sc.id === 'base' ? '' : '', points: r.rows.map(x => ({ x: x.age, y: x.assets })) }))}
