@@ -20,6 +20,7 @@ import { Espp } from './money-espp.js'
 import { Dc } from './money-dc.js'
 import { AssetBook } from './money-book.js'
 import { IncomeTax } from './money-income.js'
+import { SalarySheet } from './money-salary.js'
 import { Payout } from './money-payout.js'
 import { Benefits } from './money-benefits.js'
 import { Subs } from './money-subs.js'
@@ -34,7 +35,7 @@ const manAxis = manTick
 const FIN_TABS = ['kakei', 'tx', 'daily', 'subs', 'assets', 'espp', 'dc', 'import']
 // 2段のタブ：いまの記録／これからの見通し。前の「キャッシュフロー」「シミュレーション」は「将来の見通し」に
 const TAB_NOW = [['bs', 'バランスシート'], ['kakei', '家計'], ['tx', '明細'], ['daily', '毎日の支出'], ['subs', 'サブスク'], ['assets', '資産の区分'], ['espp', '持株会'], ['dc', 'DC'], ['import', '取り込み']]
-const TAB_FUT = [['future', '将来の見通し'], ['income', '収入と税'], ['payout', '老後の受け取り'], ['benefits', '子育ての給付'], ['loan', '住宅ローン'], ['plan', '前提']]
+const TAB_FUT = [['future', '将来の見通し'], ['income', '収入と税'], ['salary', '年収シート'], ['payout', '老後の受け取り'], ['benefits', '子育ての給付'], ['loan', '住宅ローン'], ['plan', '前提']]
 const TAB_ALIAS = { cf: 'future', mc: 'future' }
 export function Money({ sub }) {
   const s = useStore()
@@ -56,6 +57,7 @@ export function Money({ sub }) {
     ${t === 'bs' && html`<${BalanceSheet} s=${s} sim=${sim} />`}
     ${t === 'future' && html`<${Future} s=${s} sim=${sim} />`}
     ${t === 'income' && html`<${IncomeTax} s=${s} sim=${sim} />`}
+    ${t === 'salary' && html`<${SalarySheet} s=${s} sim=${sim} />`}
     ${t === 'payout' && html`<${Payout} s=${s} sim=${sim} />`}
     ${t === 'benefits' && html`<${Benefits} s=${s} sim=${sim} />`}
     ${t === 'loan' && html`<${LoanTab} s=${s} />`}

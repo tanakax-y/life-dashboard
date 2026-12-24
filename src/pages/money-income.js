@@ -31,7 +31,7 @@ export function IncomeTax({ s, sim }) {
   const cur = sel
   const sw = useMemo(() => { const g = []; for (let v = 400; v <= 4000; v += 100) g.push(v * 10000); return sweep(plan, ctx, cur.year, g) }, [plan, ctx, cur.year])
   const hist = Object.fromEntries((plan.salary?.history || []).map(h => [Number(h.year), h]))
-  const histRows = (plan.salary?.history || []).map(h => { const r = incomeYear({ ...plan, salary: { ...(plan.salary || {}), periods: [{ from: `${h.year}-01`, monthly: Number(h.pay) / 12 / 10000 }], bonuses: [], extra: 0, growth: 0, endYm: null } }, ctx, Number(h.year)); return { h, r, socialCalc: r.si.total } }).sort((a, b) => b.h.year - a.h.year)
+  const histRows = (plan.salary?.history || []).map(h => { const r = incomeYear({ ...plan, salary: { ...(plan.salary || {}), periods: [{ from: `${h.year}-01`, monthly: Number(h.pay) / 12 / 10000 }], bonuses: [], bonusByYear: null, extra: 0, growth: 0, endYm: null } }, ctx, Number(h.year)); return { h, r, socialCalc: r.si.total } }).sort((a, b) => b.h.year - a.h.year).slice(0, 3)
   const end = salaryEndYm(plan, s.profile)
   const nr = cur.gross ? cur.netOwn / cur.gross : 0
   if (!plan.salary) return html`<${Card} title="収入と税" sub="月の額面と賞与を入れると、社会保険料・所得税・住民税・手取りを年ごと・月ごとに出します">
@@ -68,7 +68,7 @@ export function IncomeTax({ s, sim }) {
           <td>${h.year}</td><td class="num">${W(h.pay)}</td><td class="num">${W(h.social)}</td><td class="num muted">${W(r.si.total)}</td><td class="num">${W(h.withheld)}</td><td class="num">${W(r2.tax.incomeTax)}</td>
           <td class=${cls('num', Math.abs(d) > Number(h.withheld) * 0.03 && 'neg')}>${d >= 0 ? '+' : ''}${W(d, 2)}</td></tr>` })}</tbody>
       </table></div>
-      <p class="hint" style="padding:0 16px">計算の社会保険料は、支払額を12か月に均して出した目安です（賞与の上限などで実績とずれます）。2024年分は定額減税（1人3万円）を引いています。</p>
+      <p class="hint" style="padding:0 16px">直近3年。いまの前提（控除・料率）で支払額から計算した額との差なので、控除が年によって違うとずれます。計算の社会保険料は、支払額を12か月に均して出した目安です（賞与の上限などで実績とずれます）。2024年分は定額減税（1人3万円）を引いています。すべての年を票の数字どおりに検算するには「年収シート」の「源泉徴収票」へ。</p>
     <//>`}
     <p class="hint">税・社会保険料は2026年12月時点の制度（基礎控除62万・給与所得控除の上限195万・子ども・子育て支援金・厚生年金の上限の引き上げ）で計算した目安です。給与が2,000万円を超える年は年末調整がないため、確定申告（3月）で差額を納めるか還付を受けます。</p>
     ${open && html`<${IncomeModal} sim=${sim} s=${s} onClose=${() => setOpen(false)} />`}`
@@ -157,6 +157,7 @@ function IncomeModal({ sim, s, onClose }) {
   return html`<${Modal} title="額面・控除" wide onClose=${onClose} footer=${html`<span style="flex:1"></span><button class="btn ghost" onClick=${onClose}>キャンセル</button><button class="btn" onClick=${save}>保存</button>`}>
     <p class="hint" style="margin:0 0 10px">それぞれの値の右の印で、出どころを分けられます：<b>書類・実績</b>（給与明細・源泉徴収票・保険の証券など）、<b>推定（根拠あり）</b>（書類から逆算した・Claude が根拠を示して見積もった値。根拠をメモに）、<b>仮の値</b>（あとで確かめる）。印は「収入と税」の上にも一覧で出ます。</p>
     <div class="form">
+      ${S.sheet && html`<div class="field full"><div class="card setup"><div><b>月の額面と賞与は「年収シート」から入っています</b><p class="sub">年ごとの月給・賞与は年収シートで直してください。ここで直しても、年収シートを保存すると置き換わります。</p></div></div></div>`}
       <div class="field full">${lab('月の額面（万円）', 'salary.periods')}
         <table class="tbl edit small"><thead><tr><th>いつから</th><th class="num">月の額面</th><th></th></tr></thead><tbody>
           ${(S.periods || []).map((p, i) => html`<tr><td><input class="cell-in" type="month" value=${p.from} onInput=${e => upS(n => { n.periods[i].from = e.target.value })} /></td><td>${ni(p.monthly, v => upS(n => { n.periods[i].monthly = v }))}</td><td><button class="icon-btn" onClick=${() => upS(n => { n.periods.splice(i, 1) })}>✕</button></td></tr>`)}
