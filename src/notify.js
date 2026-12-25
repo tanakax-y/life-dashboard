@@ -261,7 +261,9 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
   }
 
   const order = { stale: 0, new: 1, info: 2 }
-  return out.sort((a, b) => order[a.kind] - order[b.kind] || (a.days ?? 0) - (b.days ?? 0))
+  // 更新ありは届いた時刻の新しい順、もうすぐは近い順
+  const t = n => { const x = n.at ? Date.parse(n.at.length > 10 ? n.at : n.at + 'T00:00:00') : NaN; return isNaN(x) ? 0 : x }
+  return out.sort((a, b) => order[a.kind] - order[b.kind] || (a.kind === 'new' ? t(b) - t(a) : (a.days ?? 0) - (b.days ?? 0)))
 }
 
 /* ---------- 画面全体で使うフック ---------- */
