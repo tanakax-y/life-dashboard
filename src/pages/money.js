@@ -322,7 +322,7 @@ function PlanEditor({ s, sim }) {
       </table></div>
       <div class="card-f"><button class="btn small soft" onClick=${() => upd(n => { n.incomes.push({ id: uuid(), name: '収入', who: 'self', type: 'other', amount: 0, from: age, to: age + 10, growth: 0 }) })}><${Icon} name="plus" size="14" /> 収入を追加</button></div>
     <//>
-    <${ExpenseTable} p=${p} upd=${upd} age=${age} rows=${preview.det.rows} retire=${s.profile.retire_age || 65} />
+    <${ExpenseTable} s=${s} p=${p} upd=${upd} age=${age} rows=${preview.det.rows} retire=${s.profile.retire_age || 65} />
     <${LivingFromBook} s=${s} p=${p} upd=${upd} age=${age} />
     <${HousingCard} s=${s} p=${p} upd=${upd} sim=${preview} age=${age} />
     <${BucketsCard} s=${s} p=${p} upd=${upd} sim=${preview} />

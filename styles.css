@@ -1875,3 +1875,5 @@ input:disabled, select:disabled, textarea:disabled,
 }
 .tbl .use-c { text-align: center; position: sticky; left: 0; background: var(--surface); z-index: 1; }
 .tbl tr.now .use-c { background: inherit; }
+.back-act { display: block; margin: 2px auto 0; white-space: nowrap; }
+.tiny { font-size: 10.5px; }
