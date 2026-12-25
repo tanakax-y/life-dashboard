@@ -7,6 +7,7 @@ import { LineChart, StackedColumns } from '../charts.js'
 import { estimatePension, retirementAt, patternList, comparePatterns, startFactor, KAKYU_DEFAULT, BASIC_FULL } from '../pension.js'
 import { W, savePlan } from './money-income.js'
 import { Impact } from './money-impact.js'
+import { FlowTable } from './money-future.js'
 import { computeSim } from '../derived.js'
 import { Policies } from './money-benefits.js'
 
@@ -54,10 +55,11 @@ export function Payout({ s, sim }) {
     <${Card} title="受け取り方を比べる" sub=${`1行が1つの受け取り方です。左側（設定）で「何歳から受け取り始めるか」「一時金か年金か」を決めると、右側に ${end}歳までの合計（万円・額面と手取り）が出ます。いちばん上の行が比べる基準。行を押すと、下の図と表がその受け取り方になります`} pad=${false}
       right=${html`${dirty && html`<button class="btn small" onClick=${save}>保存</button>`}<button class="btn small ghost" onClick=${() => { setPats(ps => [...ps, { ...ps[0], id: uuid(), name: `自分のパターン${ps.length - 3}` }]); setDirty(true) }}>パターンを足す</button>`}>
       <div class="tbl-wrap"><table class="tbl small edit">
-        <thead><tr><th rowspan="2">受け取り方</th><th class="grp" colspan="5">設定：いつ・どう受け取るか</th><th class="grp" colspan="7">${end}歳までの合計（万円）</th><th rowspan="2">見通しに<br />使う</th><th rowspan="2"></th></tr>
+        <thead><tr><th rowspan="2" class="use-c" title="将来の見通しで使う受け取り方">見通しに<br />使う</th><th rowspan="2">受け取り方</th><th class="grp" colspan="5">設定：いつ・どう受け取るか</th><th class="grp" colspan="7">${end}歳までの合計（万円）</th><th rowspan="2"></th></tr>
           <tr><th class="num" title="老齢基礎年金を受け取り始める年齢。65歳より早いと1か月 −0.4%、遅いと +0.7%">基礎年金<br /><small>何歳から</small></th><th class="num" title="老齢厚生年金を受け取り始める年齢">厚生年金<br /><small>何歳から</small></th><th class="num">パートナーの年金<br /><small>何歳から（相手の年齢）</small></th><th title="退職金のうち年金で受け取れる部分を、一時金でもらうか、年金で何年かに分けてもらうか">退職金の年金部分<br /><small>一時金か年金か</small></th><th title="DC の残高を何歳で、一時金か年金（何年）で受け取るか">DC<br /><small>いつ・どう</small></th>
           <th class="num" title="公的年金・退職金・DC・保険を受け取る額の合計（税引前）">受け取る額<br /><small>額面</small></th><th class="num">税</th><th class="num" title="税のうち、退職金・DC を一時金で受け取るときの税（退職所得）。内訳は表の下">うち一時金<br /><small>の税</small></th><th class="num" title="国民健康保険・介護保険料（給与のない年）">社会保険料</th><th class="num">手取り</th><th class="num" title="基準の行との手取りの差">基準との差</th><th title="長生きするほど得になる受け取り方（繰下げなど）が、基準の累計を追い越す年齢">基準を追い越す<br />年齢</th></tr></thead>
         <tbody>${res.map((r, i) => { const p = r.pat; return html`<tr class=${cls(p.id === selId && 'now')} onClick=${() => setSelId(p.id)}>
+          <td class="use-c"><input type="radio" name="payout-use" checked=${usedId === p.id} onChange=${() => setUse(p.id)} title="将来の見通しで、この受け取り方を使う" /></td>
           <td class="nowrap"><i class="sw" style=${{ background: COLORS[i % COLORS.length] }}></i><input class="cell-in" style="width:190px" value=${p.name} onInput=${e => upd(i, 'name', e.target.value)} /></td>
           <td class="num nowrap">${num(p.selfBasic, v => upd(i, 'selfBasic', v), { step: 0.5, w: 52 })}${fTxt(p.selfBasic) && html` <small class="muted">${fTxt(p.selfBasic)}</small>`}</td>
           <td class="num nowrap">${num(p.selfKosei, v => upd(i, 'selfKosei', v), { step: 0.5, w: 52 })}${fTxt(p.selfKosei) && html` <small class="muted">${fTxt(p.selfKosei)}</small>`}</td>
@@ -67,11 +69,18 @@ export function Payout({ s, sim }) {
           <td class="num">${W(r.total.gross, 0)}</td><td class="num muted">${W(r.total.tax, 0)}</td><td class="num muted">${W(r.lumps.reduce((a, l) => a + l.tax, 0), 0)}</td><td class="num muted">${W(r.total.premium, 0)}</td><td class="num b">${W(r.total.net, 0)}</td>
           <td class=${cls('num', r.diff > 0 ? 'pos' : r.diff < 0 && 'neg')}>${i ? `${r.diff >= 0 ? '+' : '−'}${W(Math.abs(r.diff), 0)}` : '基準'}</td>
           <td class="small">${i ? (r.cross != null ? `${r.cross}歳から` : r.diff < 0 ? 'なし' : '—') : ''}</td>
-          <td><input type="radio" name="payout-use" checked=${useId === p.id} onChange=${() => setUse(p.id)} title="将来の見通しで、この受け取り方を使う" /></td>
           <td>${i > 0 && html`<button class="icon-btn" onClick=${e => { e.stopPropagation(); setPats(ps => ps.filter((_, j) => j !== i)); setDirty(true) }}>✕</button>`}</td></tr>` })}</tbody>
       </table></div>
+    <//>
+    <${FlowTable} s=${s} r=${trial || sim} rows=${(trial || sim).det.rows} adj=${() => 1} retire=${s.profile.retire_age || 65} plan=${(trial || sim).plan}
+      title=${`将来のCF（年ごと・万円）：「${sel.pat.name}」で受け取るとき`}
+      sub=${trial ? `表で選んだ「${sel.pat.name}」を見通しに使ったときの、将来の見通しと同じ計算の年ごとの収支と資産です（見通しでいま使っているのは「${(pats.find(p => p.id === usedId) || {}).name}」。違いはこの下の「変化」で）。左端の「見通しに使う」を選ぶと、将来の見通しがこの受け取り方になります。行を押すと内訳` : `将来の見通しでいま使っている「${sel.pat.name}」の、年ごとの収支と資産です（将来の見通しの「年ごとの明細」と同じ）。上の表のほかの行を押すと、その受け取り方にしたときのCFに切り替わります。行を押すと内訳`} />
+    ${trial ? html`<${Impact} aLabel=${`見通しでいま使っている「${(pats.find(p => p.id === usedId) || {}).name}」`} bLabel=${`表で選んだ「${sel.pat.name}」`} a=${sim.det} b=${trial.det} retire=${s.profile.retire_age || 65} title=${`「${sel.pat.name}」を見通しに使うと、将来のお金がどう変わるか`}
+        note=${`年金・一時金・税・社会保険料の差が、年ごとの収支と金融資産にどう効くかを、将来の見通しと同じ計算で出しています。左端の「見通しに使う」を選ぶと、将来の見通しがこの受け取り方になります`} />`
+      : html`<div class="note-line">将来の見通しでは、いま表で選んでいる「${sel.pat.name}」を使っています。ほかの行を押すと、その受け取り方にしたときに将来のお金（年ごとの収支・金融資産）がどう変わるかが、ここに出ます。</div>`}
+    <${Card} title=${`一時金の税：${sel.pat.name}`} pad=${false}>
       <div class="lump-box">
-        <div class="lump-h"><b>一時金の税：${sel.pat.name}</b><span class="muted small">表の行を押すと切り替わります</span></div>
+        <div class="lump-h"><span class="muted small">受け取り方の表の行を押すと切り替わります</span></div>
         ${sel.lumps.length ? html`<div class="tbl-wrap"><table class="tbl small">
           <thead><tr><th>年</th><th>何を</th><th class="num">額</th><th class="num">勤続</th><th class="num">退職所得控除</th><th class="num">税</th><th class="num">手取り</th></tr></thead>
           <tbody>${sel.lumps.map(l => html`<tr><td>${l.year}</td><td>${l.kinds.map(k => (k === 'dc' ? 'DC' : '退職金')).join('＋')}</td><td class="num">${W(l.amount, 0)}</td><td class="num">${l.svc}年</td>
@@ -80,9 +89,6 @@ export function Payout({ s, sim }) {
       </div>
       <p class="hint" style="padding:0 16px">税・社会保険料は受け取りにかかる分（給与のある年は増えた税だけ、給与のない年は国民健康保険・介護保険料も）。一時金は退職所得（勤続年数の控除・1/2課税）で、同じ年はまとめて、DC の一時金のあと10年以内の退職金・退職金のあと20年以内の DC は控除を調整します。</p>
     <//>
-    ${trial ? html`<${Impact} aLabel=${`見通しでいま使っている「${(pats.find(p => p.id === usedId) || {}).name}」`} bLabel=${`表で選んだ「${sel.pat.name}」`} a=${sim.det} b=${trial.det} retire=${s.profile.retire_age || 65} title=${`「${sel.pat.name}」を見通しに使うと、将来のお金がどう変わるか`}
-        note=${`年金・一時金・税・社会保険料の差が、年ごとの収支と金融資産にどう効くかを、将来の見通しと同じ計算で出しています。右端の「見通しに使う」を選ぶと、将来の見通しがこの受け取り方になります`} />`
-      : html`<div class="note-line">将来の見通しでは、いま表で選んでいる「${sel.pat.name}」を使っています。ほかの行を押すと、その受け取り方にしたときに将来のお金（年ごとの収支・金融資産）がどう変わるかが、ここに出ます。</div>`}
     ${(() => { const ages = sel.rows.map(x => x.age), a0 = Math.min(...ages), a1 = Math.max(...ages)
       return html`<${Card} title=${view === 'ahead' ? '基準との差（その年齢までの手取りの累計）と、毎年受け取る額' : 'その年齢までの手取りの累計と、毎年受け取る額'} sub="上の線と下の棒は同じ横軸（本人の年齢）。線は累計：繰下げの線は、受け取らない間は基準より下がり、受け取り始めると戻ってきます。0を上に越える年齢より長生きすると、そのパターンのほうが得。棒はその年齢の1年間に受け取る額（税・社会保険料を引く前）" right=${html`<${Tabs} small tabs=${[['ahead', '基準との差'], ['cum', '累計']]} value=${view} onChange=${setView} />`}>
         <${LineChart} height=${240} xFmt=${v => `${v}歳`} yFmt=${v => `${Math.round(v / 10000)}万`} yZero=${view === 'ahead'} xMin=${a0 - 0.5} xMax=${a1 + 0.5}

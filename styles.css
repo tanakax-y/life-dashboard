@@ -1873,3 +1873,5 @@ input:disabled, select:disabled, textarea:disabled,
 .inp-u input, input.cell-in:not([type=checkbox]), select.cell-in, textarea.cell-in, .sal-tbl .sal-memo {
   background: var(--inp); border-color: var(--inp-b);
 }
+.tbl .use-c { text-align: center; position: sticky; left: 0; background: var(--surface); z-index: 1; }
+.tbl tr.now .use-c { background: inherit; }

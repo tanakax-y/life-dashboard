@@ -289,7 +289,7 @@ export function colsOf(r) {
     cInvest: r.contrib?.invest || 0, sweep: r.sweep || 0, cEspp: r.contrib?.espp || 0, cDc: r.contrib?.dc || 0, dcPay: r.dcOut == null ? r.dcPay || 0 : 0, draw: r.draw || 0,
     bCash: r.by?.cash, bInvest: r.by?.invest, bEspp: r.by?.espp, bDc: r.by?.dc, loanBal: r.loanBal || 0, worth: r.worth }
 }
-function FlowTable({ s, r, rows, adj, retire, plan }) {
+export function FlowTable({ s, r, rows, adj, retire, plan, title, sub }) {
   const [open, setOpen] = useState(null)
   const kids = s.ld_people.filter(p => p.relation === 'child' && p.birthday && !birthdayIssue(p.birthday))
   const vals = useMemo(() => rows.map(colsOf), [rows])
@@ -312,7 +312,7 @@ function FlowTable({ s, r, rows, adj, retire, plan }) {
     if (c.save) return html`<td class="num muted">${v >= 0.5 ? '−' + M(v) : ''}</td>`
     return html`<td class=${cls('num', c.b && 'b', (c.k === 'net' || c.k === 'worth') && v < 0 && 'neg', c.neg && v > 0 && 'neg')}>${c.neg && v > 0 ? '−' + M(v) : c.k === 'net' ? Ms(v) : M(v)}</td>`
   }
-  return html`<${Card} title="年ごとの明細" sub="万円。1行が1年。収入（＋）から支出（赤の −）を引いた「収支」が現預金に残り、そこから積立（投信・持株会）に回します。会社の DC 掛金・持株会の奨励金は現金を通らないので「会社から」の列に。値のない列は出しません。見出しを押すとその列の内訳（項目ごとの列）を開く。年齢の横の ◂ で家族の年齢をたたむ。行を押すと列ごとの内訳と出どころ（「仮」は自分で確かめていない想定）。月ごとは下の「これからの月ごとのCF」" pad=${false}>
+  return html`<${Card} title=${title || '年ごとの明細'} sub=${sub || "万円。1行が1年。収入（＋）から支出（赤の −）を引いた「収支」が現預金に残り、そこから積立（投信・持株会）に回します。会社の DC 掛金・持株会の奨励金は現金を通らないので「会社から」の列に。値のない列は出しません。見出しを押すとその列の内訳（項目ごとの列）を開く。年齢の横の ◂ で家族の年齢をたたむ。行を押すと列ごとの内訳と出どころ（「仮」は自分で確かめていない想定）。月ごとは下の「これからの月ごとのCF」"} pad=${false}>
     <div style="padding:0 16px 8px"><${Assumptions} plan=${plan} ctx=${r.ctx} /></div>
     <div class="tbl-wrap" style="max-height:620px"><table class="tbl cf small fut">
       <thead>${head}</thead>
