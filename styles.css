@@ -1878,3 +1878,31 @@ input:disabled, select:disabled, textarea:disabled,
 .back-act { display: block; margin: 2px auto 0; white-space: nowrap; }
 .tiny { font-size: 10.5px; }
 .card .tbl-wrap.full-h { max-height: none; }
+/* 年ごとの明細：年・年齢は横にスクロールしても残す。列は金額に合わせて狭く、見出しは折り返す */
+.tbl.fut td { padding: 4px 6px; }
+.tbl.fut thead tr:nth-child(2) th { white-space: normal; max-width: 64px; min-width: 40px; line-height: 1.25; vertical-align: bottom; padding: 4px 6px; font-size: 11px; }
+.tbl.fut th.sub-col { max-width: 76px; }
+.tbl.fut th.grp { white-space: nowrap; height: 26px; box-sizing: border-box; }
+.tbl.fut .stk1, .tbl.fut .stk2 { position: sticky; z-index: 1; background: var(--surface); }
+.tbl.fut .stk1 { left: 0; min-width: 44px; width: 44px; }
+.tbl.fut .stk2 { left: 44px; min-width: 36px; width: 36px; box-shadow: inset -1px 0 0 var(--line); }
+.tbl.fut thead tr th.stk1, .tbl.fut thead tr th.stk2 { z-index: 5; left: 0; background: var(--surface); }
+.tbl.fut thead tr th.stk2 { left: 44px; }
+.tbl.fut tr.now td.stk1, .tbl.fut tr.now td.stk2 { background: color-mix(in srgb, var(--s1) 6%, var(--surface)); }
+.tbl.fut tr.click:hover td.stk1, .tbl.fut tr.click:hover td.stk2 { background: var(--surface2); }
+.tbl.fut .kid-c, .tbl.fut .kid-h { white-space: nowrap; }
+/* まとまり：上の段の見出しが下の段のどこまでかを、左の線と交互の色で */
+.tbl.fut .gs { border-left: 2px solid var(--border2); }
+.tbl.fut th.grp.gb1, .tbl.fut thead th.gb1 { background: color-mix(in srgb, var(--s1) 7%, var(--surface)); }
+.tbl.fut th.grp { border-bottom: 2px solid var(--border2); }
+.tbl.fut .grp-l { font-weight: 700; color: var(--text); }
+.tbl.fut thead tr th.ps0 { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); border-top: 3px solid var(--accent); }
+.tbl.fut thead tr th.ps1 { background: color-mix(in srgb, var(--s3) 12%, var(--surface)); border-top: 3px solid var(--s3); }
+.tbl.fut .pstart { border-left: 2px dotted var(--accent); }
+.tbl.fut .pend { border-right: 2px dotted var(--accent); }
+.tbl.fut .sub-close { font-weight: 700; white-space: nowrap; }
+/* このページで決めた額が入っているマス */
+.tbl.fut td.mine { background: color-mix(in srgb, var(--s2) 16%, transparent); }
+.tbl.fut th.mine-h::before { content: '●'; color: var(--s2); font-size: 9px; margin-right: 2px; }
+.mine-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; background: color-mix(in srgb, var(--s2) 30%, transparent); }
+.fut-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 0 16px 8px; }

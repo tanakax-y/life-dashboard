@@ -72,7 +72,7 @@ export function Payout({ s, sim }) {
           <td>${i > 0 && html`<button class="icon-btn" onClick=${e => { e.stopPropagation(); setPats(ps => ps.filter((_, j) => j !== i)); setDirty(true) }}>✕</button>`}</td></tr>` })}</tbody>
       </table></div>
     <//>
-    <${FlowTable} s=${s} r=${trial || sim} rows=${(trial || sim).det.rows} adj=${() => 1} retire=${s.profile.retire_age || 65} plan=${(trial || sim).plan}
+    <${FlowTable} here=${{ src: ['payout'], label: '老後の受け取り（このページ）' }} s=${s} r=${trial || sim} rows=${(trial || sim).det.rows} adj=${() => 1} retire=${s.profile.retire_age || 65} plan=${(trial || sim).plan}
       title=${`将来のCF（年ごと・万円）：「${sel.pat.name}」で受け取るとき`}
       sub=${trial ? `表で選んだ「${sel.pat.name}」を見通しに使ったときの、将来の見通しと同じ計算の年ごとの収支と資産です（見通しでいま使っているのは「${(pats.find(p => p.id === usedId) || {}).name}」。違いはこの下の「変化」で）。左端の「見通しに使う」を選ぶと、将来の見通しがこの受け取り方になります。行を押すと内訳` : `将来の見通しでいま使っている「${sel.pat.name}」の、年ごとの収支と資産です（将来の見通しの「年ごとの明細」と同じ）。上の表のほかの行を押すと、その受け取り方にしたときのCFに切り替わります。行を押すと内訳`} />
     ${trial ? html`<${Impact} aLabel=${`見通しでいま使っている「${(pats.find(p => p.id === usedId) || {}).name}」`} bLabel=${`表で選んだ「${sel.pat.name}」`} a=${sim.det} b=${trial.det} retire=${s.profile.retire_age || 65} title=${`「${sel.pat.name}」を見通しに使うと、将来のお金がどう変わるか`}

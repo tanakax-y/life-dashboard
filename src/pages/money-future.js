@@ -292,7 +292,7 @@ export function colsOf(r) {
     cInvest: r.contrib?.invest || 0, sweep: r.sweep || 0, cEspp: r.contrib?.espp || 0, cDc: r.contrib?.dc || 0, dcPay: r.dcOut == null ? r.dcPay || 0 : 0, draw: r.draw || 0,
     bCash: r.by?.cash, bFx: r.by?.fx, bInvest: r.by?.invest, bEspp: r.by?.espp, bDc: r.by?.dc, loanBal: r.loanBal || 0, worth: r.worth }
 }
-export function FlowTable({ s, r, rows, adj, retire, plan, title, sub }) {
+export function FlowTable({ s, r, rows, adj, retire, plan, title, sub, here }) {
   const [open, setOpen] = useState(null)
   const kids = s.ld_people.filter(p => p.relation === 'child' && p.birthday && !birthdayIssue(p.birthday))
   const vals = useMemo(() => rows.map(colsOf), [rows])
@@ -307,21 +307,31 @@ export function FlowTable({ s, r, rows, adj, retire, plan, title, sub }) {
   const allOpen = g => CF_COLS.filter(c => c.g === g).every(c => ex[c.k])
   const openGroup = g => { const o = { ...ex }; const v = !allOpen(g); for (const c of CF_COLS) if (c.g === g) o[c.k] = v; setEx(o) }
   const showKids = fam ? kids : []
-  const head = html`<tr><th rowspan="2">年</th><th rowspan="2">年齢 <button class="link tiny" title=${fam ? '家族の年齢の列をたたむ' : '家族の年齢の列を出す'} onClick=${() => setFam(!fam)}>${fam ? '◂' : '家族▸'}</button></th>${showKids.map(k => html`<th rowspan="2">${k.name}</th>`)}${groups.map(g => html`<th class="grp" colspan=${cols.filter(c => c.g === g).length}>${g}${gKey[g] ? html` <button class="link tiny" onClick=${() => openGroup(gKey[g])}>${allOpen(gKey[g]) ? '内訳を閉じる' : '内訳を開く'}</button>` : ''}</th>`)}</tr>
-    <tr>${cols.map(hdr)}</tr>`
-  const cell = (c, v) => {
-    if (v == null) return html`<td></td>`
-    if (c.out) return html`<td class=${cls('num', v >= 0.5 && 'neg')}>${v >= 0.5 ? '−' + M(v) : v <= -0.5 ? '+' + M(-v) : ''}</td>`
-    if (c.save) return html`<td class="num muted">${v >= 0.5 ? '−' + M(v) : ''}</td>`
-    return html`<td class=${cls('num', c.b && 'b', (c.k === 'net' || c.k === 'worth') && v < 0 && 'neg', c.neg && v > 0 && 'neg')}>${c.neg && v > 0 ? '−' + M(v) : c.k === 'net' ? Ms(v) : M(v)}</td>`
+  // まとまりの境目（上の段の見出しが下の段のどこまでか）：まとまりの最初の列に左の線、まとまりごとに色を交互に。開いた内訳も、もとの列ごとに色を変える
+  const gIdx = Object.fromEntries(groups.map((g, i) => [g, i]))
+  const pIdx = {}; let pn = 0; for (const c of cols) if (c.parent && c.first) pIdx[c.parent] = pn++
+  const colCls = (c, i) => cls(`gb${gIdx[c.g] % 2}`, (i === 0 || cols[i - 1].g !== c.g) && 'gs', c.parent && `ps${pIdx[c.parent] % 2}`, c.parent && c.first && 'pstart', c.parent && (i === cols.length - 1 || cols[i + 1].parent !== c.parent) && 'pend')
+  // このページで決めた額（here の出どころの項目）が入っているマス
+  const mine = it => here && it.src && here.src.includes(it.src)
+  const hasMine = (items, col) => here && (items || []).some(it => mine(it) && Math.abs(it.v) >= 0.05 && (col.parent ? cfCol(it) === col.parent && it.name.replace(/（.*$/, '').trim() === col.l : cfCol(it) === col.k))
+  const colMine = cols.map(col => here && rows.some(x => hasMine(x.items, col)))
+  const head = html`<tr><th rowspan="2" class="stk1">年</th><th rowspan="2" class="stk2">年齢</th>${showKids.map(k => html`<th rowspan="2" class="kid-h">${k.name}</th>`)}${groups.map(g => html`<th class=${cls('grp', `gb${gIdx[g] % 2}`, 'gs')} colspan=${cols.filter(c => c.g === g).length}><span class="grp-l">${g}</span>${gKey[g] ? html` <button class="link tiny" onClick=${() => openGroup(gKey[g])}>${allOpen(gKey[g]) ? '内訳を閉じる' : '内訳を開く'}</button>` : ''}</th>`)}</tr>
+    <tr>${cols.map((c, i) => colHead(c, lists, ex, toggle, cls(colCls(c, i), colMine[i] && 'mine-h')))}</tr>`
+  const cell = (c, v, x = '') => {
+    if (v == null) return html`<td class=${x}></td>`
+    if (c.out) return html`<td class=${cls('num', v >= 0.5 && 'neg', x)}>${v >= 0.5 ? '−' + M(v) : v <= -0.5 ? '+' + M(-v) : ''}</td>`
+    if (c.save) return html`<td class=${cls('num muted', x)}>${v >= 0.5 ? '−' + M(v) : ''}</td>`
+    return html`<td class=${cls('num', c.b && 'b', (c.k === 'net' || c.k === 'worth') && v < 0 && 'neg', c.neg && v > 0 && 'neg', x)}>${c.neg && v > 0 ? '−' + M(v) : c.k === 'net' ? Ms(v) : M(v)}</td>`
   }
   return html`<${Card} title=${title || '年ごとの明細'} sub=${sub || "万円。1行が1年。収入（＋）から支出（赤の −）を引いた「収支」が現預金に残り、そこから積立（投信・持株会）に回します。会社の DC 掛金・持株会の奨励金は現金を通らないので「会社から」の列に。値のない列は出しません。見出しを押すとその列の内訳（項目ごとの列）を開く。年齢の横の ◂ で家族の年齢をたたむ。行を押すと列ごとの内訳と出どころ（「仮」は自分で確かめていない想定）。月ごとは下の「これからの月ごとのCF」"} pad=${false}>
     <div style="padding:0 16px 8px"><${Assumptions} plan=${plan} ctx=${r.ctx} /></div>
+    <div class="fut-bar">${kids.length > 0 && html`<button class="btn small ghost" onClick=${() => setFam(!fam)}>${fam ? '◂ 家族の年齢をたたむ' : '家族の年齢を出す ▸'}</button>`}
+      ${here && colMine.some(Boolean) && html`<span class="small"><i class="mine-sw"></i>${here.label || 'このページ'}で決めた額が入っているマス（列の見出しに <span style="color:var(--s2)">●</span>）</span>`}</div>
     <div class="tbl-wrap" style="max-height:620px"><table class="tbl cf small fut">
       <thead>${head}</thead>
       <tbody>${rows.map((x, i) => { const c = vals[i], a = adj(x); return html`<tr class=${cls('click', x.age === retire && 'retire', x.t === 0 && 'now')} onClick=${() => setOpen(open === x.year ? null : x.year)}>
-          <td>${x.year}</td><td>${x.age}</td>${showKids.map(k => { const st = schoolStage(k.birthday, x.year); const ag = x.year - keyToDate(k.birthday).getFullYear(); return html`<td class="muted small">${ag >= 0 ? `${ag}歳` : ''}${st.key !== 'pre' && st.key !== 'adult' && ag >= 0 ? ` ${st.label}` : ''}</td>` })}
-          ${cols.map(col => { const v = col.parent ? subValue(x.items, col) : c[col.k]; return cell(col, v == null ? null : v * a) })}</tr>
+          <td class="stk1">${x.year}</td><td class="stk2">${x.age}</td>${showKids.map(k => { const st = schoolStage(k.birthday, x.year); const ag = x.year - keyToDate(k.birthday).getFullYear(); return html`<td class="muted small kid-c">${ag >= 0 ? `${ag}歳` : ''}${st.key !== 'pre' && st.key !== 'adult' && ag >= 0 ? ` ${st.label}` : ''}</td>` })}
+          ${cols.map((col, ci) => { const v = col.parent ? subValue(x.items, col) : c[col.k]; return cell(col, v == null ? null : v * a, cls(colCls(col, ci), hasMine(x.items, col) && 'mine')) })}</tr>
           ${open === x.year && html`<tr class="detail"><td colspan=${2 + showKids.length + cols.length}><${ItemsByCol} items=${x.items} plan=${plan} year=${x.year} a=${a}
             extra=${html`${x.gain ? html`<div class="cf-g"><h4><span>運用益（現金を通らない）</span><span class=${x.gain < 0 ? 'neg' : 'pos'}>${Ms(x.gain * a)}</span></h4><div class="cf-li"><span>投信・持株会・DC・現預金の値動き<small class="muted">区分ごとの前提の利回り</small></span><span></span></div></div>` : ''}`} /></td></tr>`}` })}</tbody>
     </table></div>

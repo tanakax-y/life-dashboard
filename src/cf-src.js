@@ -1,5 +1,6 @@
 // 見通しの内訳の「列」と「出どころ」「仮の前提」：年ごとの明細・月ごとのCF で同じ分け方・同じ説明を使う
 import { html } from './lib.js'
+import { Ref } from './pages/money-ref.js'
 
 // 列：収入は現金で入るものだけ。会社の DC 掛金・持株会の奨励金は現金を通らないので別（積立の列）
 export const CF_COLS = [
@@ -81,23 +82,23 @@ const cls2 = (g, v) => (g === 'out' ? (v < 0 ? 'pos' : 'neg') : g === 'in' ? 'po
 export function assumptionsOf(plan, ctx = {}) {
   const out = []
   const { profile } = ctx
-  if (Number(plan.salary?.growth)) out.push({ l: `昇給 年${plan.salary.growth}%`, where: '年収シート', d: `${plan.salary?.bonusYear || '今'}年の月給・賞与から毎年この率で増える` })
+  if (Number(plan.salary?.growth)) out.push({ l: `昇給 年${plan.salary.growth}%`, where: '年収シート', to: 'salary', d: `${plan.salary?.bonusYear || '今'}年の月給・賞与から毎年この率で増える` })
   const ra = profile?.retire_age
-  if (ra) out.push({ l: `給与は${ra - 1}歳まで今の額のまま`, where: '収入と税', d: `${plan.retirement?.age ? `退職金は${plan.retirement.age}歳で受け取り、` : ''}再雇用などで給与が下がる分は入っていない` })
-  if (Number(plan.inflation)) out.push({ l: `物価 年${plan.inflation}%`, where: '前提', d: '生活費・ゆとり費・管理費などが毎年この率で増える' })
-  for (const s of plan.incomes || []) if (s.who === 'partner' && Number(s.amount)) out.push({ l: `${s.name} 年${s.amount}万（${s.from}〜${s.to}歳）`, where: '前提の収入', d: '記録とつながっていない仮の値' })
+  if (ra) out.push({ l: `給与は${ra - 1}歳まで今の額のまま`, where: '設定（リタイア年齢）', to: 'settings', d: `${plan.retirement?.age ? `退職金は${plan.retirement.age}歳で受け取り、` : ''}再雇用などで給与が下がる分は入っていない` })
+  if (Number(plan.inflation)) out.push({ l: `物価 年${plan.inflation}%`, where: '前提', to: 'plan', d: '生活費・ゆとり費・管理費などが毎年この率で増える' })
+  for (const s of plan.incomes || []) if (s.who === 'partner' && Number(s.amount)) out.push({ l: `${s.name} 年${s.amount}万（${s.from}〜${s.to}歳）`, where: '前提（収入）', to: 'plan', d: '記録とつながっていない仮の値' })
   const keep = plan.buckets?.cash?.keep
-  if (keep != null && keep !== '') out.push({ l: `手元に残す現預金 ${keep}万`, where: '区分ごとの前提', d: '超えた分は毎年投信に移す（「余りを投信へ」の列）' })
+  if (keep != null && keep !== '') out.push({ l: `手元に残す現預金 ${keep}万`, where: '前提（区分ごとの前提）', to: 'plan', d: '超えた分は毎年投信に移す（「余りを投信へ」の列）' })
   const pols = (plan.policies || []).filter(p => p.mode === 'year' && !Number(p.payMonth) && !Number((p.startYm || '').slice(5, 7)))
-  if (pols.length) out.push({ l: `年払いの保険で払う月が分からないもの ${pols.length}件は1月に`, where: '老後の受け取り（保険の表）', d: pols.map(p => p.name).join('・') })
-  if (plan.education?.enabled) out.push({ l: '教育費は学費の統計の平均', where: '教育', d: '進路（私立・公立・塾など）は設定どおり、額は文部科学省の調査の平均' })
+  if (pols.length) out.push({ l: `年払いの保険で払う月が分からないもの ${pols.length}件は1月に`, where: '老後の受け取り（保険の表）', to: 'payout', d: pols.map(p => p.name).join('・') })
+  if (plan.education?.enabled) out.push({ l: '教育費は学費の統計の平均', where: '前提（教育費）', to: 'plan', d: '進路（私立・公立・塾など）は設定どおり、額は文部科学省の調査の平均' })
   return out
 }
 export function Assumptions({ plan, ctx }) {
   const list = assumptionsOf(plan, ctx)
   if (!list.length) return null
   return html`<details class="assume"><summary><b>仮の前提 ${list.length}件</b>：${list.map(x => x.l).join('・')}</summary>
-    <table class="tbl small"><tbody>${list.map(x => html`<tr><td class="nowrap"><b class="kari">仮</b> ${x.l}</td><td class="muted">${x.d}</td><td class="nowrap muted">直す場所：${x.where}</td></tr>`)}</tbody></table></details>`
+    <table class="tbl small"><tbody>${list.map(x => html`<tr><td class="nowrap"><b class="kari">仮</b> ${x.l}</td><td class="muted">${x.d}</td><td class="nowrap muted">直す場所：${x.to ? Ref(x.to, x.where) : x.where}</td></tr>`)}</tbody></table></details>`
 }
 
 // 列の内訳を開く：開いた列を、入っている項目（名前ごと）の列に置き換える。値は行の items から足す
@@ -116,10 +117,10 @@ export function expandCols(cols, itemLists, open) {
 }
 export const subValue = (items, col) => { let v = 0; for (const it of items || []) if (cfCol(it) === col.parent && baseName(it.name) === col.l) v += it.v; return v }
 // 見出し：押すと内訳を開く・閉じる。「その他」は名前を並べず「◯項目」
-export function colHead(c, itemLists, open, toggle) {
-  if (c.parent) return html`<th class="num sub-col" title=${c.t}>${c.first ? html`<button class="link tiny" onClick=${() => toggle(c.parent)} title="内訳を閉じる">◂</button> ` : ''}<span>${c.l}</span></th>`
+export function colHead(c, itemLists, open, toggle, x = '') {
+  if (c.parent) return html`<th class=${cls0('num sub-col', x)} title=${c.t}>${c.first ? html`<button class="link tiny sub-close" onClick=${e => { e.stopPropagation(); toggle(c.parent) }} title="内訳を閉じる">◂ ${(CF_COLS.find(q => q.k === c.parent) || {}).l || '閉じる'}</button><br />` : ''}<span>${c.l}</span></th>`
   const canOpen = CF_COLS.some(x => x.k === c.k)
   const nm = c.other ? otherNames(itemLists, c.k) : null
-  return html`<th class=${cls0('num', canOpen && 'can-open')} title=${(c.t || (nm || []).join('・')) + (canOpen ? '（押すと内訳の列を開く）' : '')} onClick=${canOpen ? () => toggle(c.k) : null}>${c.l}${canOpen ? html` <small class="muted">▸</small>` : ''}${nm?.length ? html`<br /><small class="muted">${nm.length}項目</small>` : ''}</th>`
+  return html`<th class=${cls0('num', canOpen && 'can-open', x)} title=${(c.t || (nm || []).join('・')) + (canOpen ? '（押すと内訳の列を開く）' : '')} onClick=${canOpen ? () => toggle(c.k) : null}>${c.l}${canOpen ? html` <small class="muted">▸</small>` : ''}${nm?.length ? html`<br /><small class="muted">${nm.length}項目</small>` : ''}</th>`
 }
 const cls0 = (...a) => a.filter(Boolean).join(' ')
