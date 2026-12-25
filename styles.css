@@ -1856,9 +1856,9 @@ a.ref-go:hover { filter: brightness(.96); }
 .rsv-grid .imp-h select { display: inline-block; width: auto; margin: 0 4px; padding: 2px 6px; }
 .sal-tbl .sal-in.est { font-style: italic; color: var(--text2); }
 .sal-tbl td.i { font-style: italic; }
-.sal-tbl .sal-pos { width: 96px; }
-.sal-tbl .sal-grade { width: 116px; }
-.sal-tbl .sal-pos { width: 110px; }
+.sal-tbl .sal-pos { width: 56px; }
+.sal-tbl .sal-grade { width: 40px; }
+.sal-tbl .sal-pos, .sal-tbl .sal-grade { min-width: 0; padding-left: 3px; padding-right: 3px; font-size: 11px; }
 /* 入力欄は薄い黄色（選択も）。ほかのタブから引用していて、ここで直せない欄は白（枠はそのまま）で、入力できない */
 .tbl.edit select.cell-in, .fld select.cell-in { background: var(--inp); border-color: var(--inp-b); }
 input:disabled, select:disabled, textarea:disabled,

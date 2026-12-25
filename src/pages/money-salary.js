@@ -128,7 +128,7 @@ export function SalarySheet({ s, sim }) {
           const ch = chMap[y]
           return html`<tr key=${y} class=${cls(y === Y && 'now', r.proj && 'proj', y === endY && 'retire')}>
             <td class="sticky-c b">${y}</td><td class="muted">${r.wareki}</td><td class="num muted">${r.yrs > 0 ? r.yrs : ''}</td><td class="num">${r.age}</td>
-            <td><input class="cell-in sal-memo sal-pos" value=${row.pos || ''} onInput=${e => setCell(y, 'pos', e.target.value)} /></td><td><input class="cell-in sal-memo sal-grade" value=${row.grade || ''} onInput=${e => setCell(y, 'grade', e.target.value)} /></td>
+            <td><input class="cell-in sal-memo sal-pos" title=${row.pos || ''} value=${row.pos || ''} onInput=${e => setCell(y, 'pos', e.target.value)} /></td><td><input class="cell-in sal-memo sal-grade" title=${row.grade || ''} value=${row.grade || ''} onInput=${e => setCell(y, 'grade', e.target.value)} /></td>
             ${['m1', 'm4', 'm7'].map((k, i) => html`<td>${inp(y, k, row[k], r.proj ? (r.gross > 0 ? r.m[i] : null) : ch?.m?.[i])}</td>`)}
             <td class="num b">${r.pay ? fx(r.pay) : ''}</td>
             <td>${inp(y, 'bonusYear', row.bonusYear, null)}</td><td>${inp(y, 'sBase', row.sBase, null)}</td><td>${inp(y, 'sAdd', row.sAdd, null)}</td>
