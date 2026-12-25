@@ -445,17 +445,19 @@ export function runDeterministic(flows, initial, meanPct, shocks = {}, retByT = 
 /* ---- 区分ごと（現預金・投信・持株会・DC）の決定論 ----
    plan.buckets = {
      cash:   { ret（%/年）, keep（手元に残す現預金・万円。超えた分は毎年投信へ。空なら移さない） },
+     fx:     { ret（円で見た増え方 %/年：外貨の金利＋為替の見込み）, vol（為替の変動 %） }。積立も移し替えもしない。現預金が足りないときに最初に取り崩す
      invest: { ret, vol, monthly（万円/月）, bonus（万円/年）, until（何歳まで積み立てるか） },
      espp:   { growth（株価の伸び %/年）, divYield（配当利回り %）, reinvest（配当を再投資）, vol, monthly, bonus, incentivePct, until },
      dc:     { ret, vol, monthly（自分の掛金 万円/月）, company（会社の掛金 万円/月）, until, payout: 'lump'|'annuity', payoutAge, years } }
    掛金・積立は現預金からの移し替え。奨励金・会社掛金は buildFlows で収入に入れ、ここで持株会・DC に入れる。
-   現預金が足りなくなったら 投信 → 持株会 → DC の順に取り崩す */
-export const BUCKET_KEYS = ['cash', 'invest', 'espp', 'dc']
-export const BUCKET_LABEL = { cash: '現預金', invest: '投信', espp: '持株会', dc: 'DC' }
+   現預金が足りなくなったら 外貨預金 → 投信 → 持株会 → DC の順に取り崩す */
+export const BUCKET_KEYS = ['cash', 'fx', 'invest', 'espp', 'dc']
+export const BUCKET_LABEL = { cash: '現預金', fx: '外貨預金', invest: '投信', espp: '持株会', dc: 'DC' }
 export function defaultBuckets(plan) {
   const m = Number(plan?.returnMean ?? 3), v = Number(plan?.returnVol ?? 10)
   return {
     cash: { ret: 0, keep: 0 }, // 初期値は「全部運用に回す」（区分を入れる前の計算と同じ）
+    fx: { ret: Number(plan?.buckets?.cash?.ret ?? 0), vol: 0 }, // 初期値は現預金と同じ増え方・為替の変動なし（外貨預金を分ける前と同じ）
     invest: { ret: m, vol: v, monthly: 0, bonus: 0, until: null },
     espp: { growth: Math.max(0, m - 2), divYield: 2.5, reinvest: true, vol: Math.max(v, 20), monthly: 0, bonus: 0, incentivePct: 0, until: null },
     dc: { ret: m, vol: v, monthly: 0, company: 0, until: 59, payout: 'lump', payoutAge: 65, years: 10 },
@@ -465,17 +467,17 @@ export const DIV_TAX = 0.20315
 export function runBuckets(flows, init, plan, retireAge = 65, shocks = {}, retByT = {}, loanBal = {}) {
   const B = { ...defaultBuckets(plan), ...(plan.buckets || {}) }
   for (const k of BUCKET_KEYS) B[k] = { ...defaultBuckets(plan)[k], ...(plan.buckets?.[k] || {}) }
-  const st = { cash: Number(init.cash) || 0, invest: Number(init.invest) || 0, espp: Number(init.espp) || 0, dc: Number(init.dc) || 0 }
+  const st = { cash: Number(init.cash) || 0, fx: Number(init.fx) || 0, invest: Number(init.invest) || 0, espp: Number(init.espp) || 0, dc: Number(init.dc) || 0 }
   const pct = x => (Number(x) || 0) / 100
   let dcAnnuity = null
   return flows.map((f, i) => {
-    const flowsOut = { invest: 0, espp: 0, dc: 0 }, gain = { cash: 0, invest: 0, espp: 0, dc: 0 }
+    const flowsOut = { invest: 0, espp: 0, dc: 0 }, gain = { cash: 0, fx: 0, invest: 0, espp: 0, dc: 0 }
     let div = 0, divCash = 0, dcPay = 0, draw = 0, sweep = 0
     // 1年分の値動き（最初の年は動かさない：いまの残高が出発点）
     if (i > 0) {
       const o = retByT[f.t] // もしも：運用成績が変わる（想定の利回りを置き換える）。{ dev } なら区分ごとの利回りに、その年の上振れ・下振れを足す（1,000通りの1本を区分ごとに）
       const dev = o != null && typeof o === 'object' ? pct(o.dev) : null, over = dev == null ? o : null
-      const g = { cash: pct(B.cash.ret), invest: over != null ? pct(over) : pct(B.invest.ret), espp: over != null ? pct(over) - pct(B.espp.divYield) * (1 - DIV_TAX) : pct(B.espp.growth), dc: over != null ? pct(over) : pct(B.dc.ret) }
+      const g = { cash: pct(B.cash.ret), fx: pct(B.fx.ret), invest: over != null ? pct(over) : pct(B.invest.ret), espp: over != null ? pct(over) - pct(B.espp.divYield) * (1 - DIV_TAX) : pct(B.espp.growth), dc: over != null ? pct(over) : pct(B.dc.ret) }
       if (dev != null) for (const k of ['invest', 'espp', 'dc']) g[k] = Math.max(-0.9, g[k] + dev)
       for (const k of BUCKET_KEYS) if (st[k] > 0) { gain[k] = st[k] * g[k]; st[k] += gain[k] }
       if (st.espp > 0) { div = st.espp * pct(B.espp.divYield); const net = div * (1 - DIV_TAX); if (B.espp.reinvest !== false) { st.espp += net; gain.espp += net } else { st.cash += net; divCash = net } }
@@ -505,10 +507,10 @@ export function runBuckets(flows, init, plan, retireAge = 65, shocks = {}, retBy
     const keep = B.cash.keep
     if (keep != null && keep !== '' && st.cash > Number(keep) && f.age < ra + 5) { sweep = st.cash - Number(keep); st.cash -= sweep; st.invest += sweep }
     // 足りなければ取り崩す
-    for (const k of ['invest', 'espp', 'dc']) { if (st.cash >= 0) break; const take = Math.min(st[k], -st.cash); if (take > 0) { st[k] -= take; st.cash += take; draw += take } }
-    const assets = st.cash + st.invest + st.espp + st.dc
+    for (const k of ['fx', 'invest', 'espp', 'dc']) { if (st.cash >= 0) break; const take = Math.min(st[k], -st.cash); if (take > 0) { st[k] -= take; st.cash += take; draw += take } }
+    const assets = st.cash + st.fx + st.invest + st.espp + st.dc
     const lb = loanBal[f.year] ?? 0
-    return { ...f, assets, by: { ...st }, gain: gain.cash + gain.invest + gain.espp + gain.dc, gainBy: gain, div, divCash, contrib: flowsOut, dcPay, draw, sweep, loanBal: lb, worth: assets - lb }
+    return { ...f, assets, by: { ...st }, gain: gain.cash + gain.fx + gain.invest + gain.espp + gain.dc, gainBy: gain, div, divCash, contrib: flowsOut, dcPay, draw, sweep, loanBal: lb, worth: assets - lb }
   })
 }
 // バランスシートの科目 → 区分（名前と種類から。証券口座の現金・MRF は投信の区分）
@@ -519,12 +521,13 @@ export function bucketOfAccount(a) {
   if (/持株/.test(nm)) return 'espp'
   if (a.kind === 'pension' || /iDeCo|確定拠出|企業型|DC/i.test(nm)) return 'dc'
   if (a.kind === 'invest' || /MRF|証券口座|預り金/.test(nm)) return 'invest'
+  if (a.kind === 'fx' || isFxAccount(a)) return 'fx'
   if (a.kind === 'cash') return 'cash'
   return 'cash'
 }
 export function bucketBalances(accounts, balances) {
   const latest = latestBalances(accounts, balances)
-  const out = { cash: 0, invest: 0, espp: 0, dc: 0 }
+  const out = { cash: 0, fx: 0, invest: 0, espp: 0, dc: 0 }
   for (const a of accounts) { if (a.archived) continue; const v = latest[a.id]?.amount; if (v == null) continue; const k = bucketOfAccount(a); if (k) out[k] += Number(v) }
   return out
 }

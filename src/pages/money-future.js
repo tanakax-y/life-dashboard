@@ -18,7 +18,7 @@ import { MonthlyCF, Checklist } from './money-monthly.js'
 import { CF_COLS, cfCol, ItemsByCol, Assumptions, otherNames, expandCols, subValue, colHead } from '../cf-src.js'
 
 const ageFmt = v => `${v}歳`
-const BCOLOR = { cash: '#7fb0e6', invest: 'var(--s1)', espp: 'var(--s4)', dc: 'var(--s7)' }
+const BCOLOR = { cash: '#7fb0e6', fx: 'var(--s2)', invest: 'var(--s1)', espp: 'var(--s4)', dc: 'var(--s7)' }
 const M = v => (v && Math.abs(v) >= 0.5 ? man(v, { unit: false }) : '')
 const Ms = v => (v && Math.abs(v) >= 0.5 ? man(v, { unit: false, sign: true }) : '')
 
@@ -239,7 +239,7 @@ function WorthChart({ rows, adj, retire }) {
   const flist = view.map((r, i) => { const p = i ? view[i - 1] : null; const risky = p ? (p.by.invest || 0) + (p.by.espp || 0) + (p.by.dc || 0) : 0; const gb = r.gainBy || {}; return { ...r, ...flowOf(r), start: p ? p.assets : null, ret: p && p.assets > 0 ? r.gain / p.assets : null, retRisky: risky > 0 ? ((gb.invest || 0) + (gb.espp || 0) + (gb.dc || 0)) / risky : null, riskyShare: p && p.assets > 0 ? risky / p.assets : null } })
   const pc = v => (v == null ? '—' : `${v >= 0 ? '+' : ''}${round(v * 100, 1)}%`)
   const cfc = cfChartOf(flist, x => `${x.year}年・${x.age}歳`, adj)
-  const keys = [...['cash', 'invest', 'espp', 'dc'].filter(k => rows.some(r => r.by?.[k] > 0.5)).map(k => ({ key: k, label: BUCKET_LABEL[k], color: BCOLOR[k] })), ...(rows.some(r => r.loanBal > 0) ? [{ key: 'loan', label: '住宅ローンの残高', color: 'var(--s8)', neg: true }] : [])]
+  const keys = [...BUCKET_KEYS.filter(k => rows.some(r => r.by?.[k] > 0.5)).map(k => ({ key: k, label: BUCKET_LABEL[k], color: BCOLOR[k] })), ...(rows.some(r => r.loanBal > 0) ? [{ key: 'loan', label: '住宅ローンの残高', color: 'var(--s8)', neg: true }] : [])]
   const bars = view.map(r => ({ ym: String(r.age), label: `${r.age}`, title: `${r.year}年・${r.age}歳`, values: { ...Object.fromEntries(Object.entries(r.by || {}).map(([k, v]) => [k, Math.max(0, v) * adj(r)])), loan: (r.loanBal || 0) * adj(r) } }))
   const lines = [{ label: '純資産（金融資産 − ローン）', color: 'var(--text)', marker: 'dot', values: view.map(r => r.worth * adj(r)) }]
   const delta = view.map((r, i) => { const p = i ? view[i - 1] : null; const dv = p ? r.worth - p.worth : null; const loanDown = p ? (p.loanBal || 0) - (r.loanBal || 0) : 0; return { x: r.age, label: `${r.age}`, value: dv == null ? 0 : dv * adj(r), r, loanDown, gain: r.gain } })
@@ -281,8 +281,8 @@ const COLS = [
   { g: '積立（現預金から）', k: 'cDc', l: 'DC へ（自分）', save: true, t: '企業型DC の本人掛金（給与から天引き。全額が所得控除）。0 なら出ません' },
   { g: '会社から', k: 'company', l: 'DC・持株会へ', t: '会社の DC 掛金と持株会の奨励金。給与とは別に会社が出し、現金を通らず DC・持株会に入る' },
   { g: '現預金へ', k: 'dcPay', l: 'DC から', t: 'DC を受け取って現預金へ（「老後の受け取り」を使うときは収入の年金・一時金に入っているので出ません）' },
-  { g: '現預金へ', k: 'draw', l: '取り崩し', t: '現預金が足りない年に、投信・持株会・DC から取り崩した額' },
-  { g: '年末の資産', k: 'bCash', l: '現預金', always: true }, { g: '年末の資産', k: 'bInvest', l: '投信', always: true }, { g: '年末の資産', k: 'bEspp', l: '持株会' }, { g: '年末の資産', k: 'bDc', l: 'DC' }, { g: '年末の資産', k: 'loanBal', l: 'ローン残高', neg: true }, { g: '年末の資産', k: 'worth', l: '純資産', b: true, always: true },
+  { g: '現預金へ', k: 'draw', l: '取り崩し', t: '現預金が足りない年に、外貨預金・投信・持株会・DC から取り崩した額' },
+  { g: '年末の資産', k: 'bCash', l: '現預金', always: true }, { g: '年末の資産', k: 'bFx', l: '外貨預金' }, { g: '年末の資産', k: 'bInvest', l: '投信', always: true }, { g: '年末の資産', k: 'bEspp', l: '持株会' }, { g: '年末の資産', k: 'bDc', l: 'DC' }, { g: '年末の資産', k: 'loanBal', l: 'ローン残高', neg: true }, { g: '年末の資産', k: 'worth', l: '純資産', b: true, always: true },
 ]
 export function colsOf(r) {
   const o = Object.fromEntries(CF_COLS.map(c => [c.k, 0]))
@@ -290,7 +290,7 @@ export function colsOf(r) {
   for (const i of r.items || []) { const k = cfCol(i); if (k) o[k] += i.v; else company += i.v }
   return { ...o, divCash: r.divCash || 0, net: r.net + (r.divCash || 0) - company, company,
     cInvest: r.contrib?.invest || 0, sweep: r.sweep || 0, cEspp: r.contrib?.espp || 0, cDc: r.contrib?.dc || 0, dcPay: r.dcOut == null ? r.dcPay || 0 : 0, draw: r.draw || 0,
-    bCash: r.by?.cash, bInvest: r.by?.invest, bEspp: r.by?.espp, bDc: r.by?.dc, loanBal: r.loanBal || 0, worth: r.worth }
+    bCash: r.by?.cash, bFx: r.by?.fx, bInvest: r.by?.invest, bEspp: r.by?.espp, bDc: r.by?.dc, loanBal: r.loanBal || 0, worth: r.worth }
 }
 export function FlowTable({ s, r, rows, adj, retire, plan, title, sub }) {
   const [open, setOpen] = useState(null)
@@ -439,16 +439,17 @@ export function BucketsCard({ s, p, upd, sim }) {
   const ra = s.profile.retire_age || 65
   const row = (k, ret, extra) => { const r = real(k); return html`<tr>
     <td><b>${BUCKET_LABEL[k]}</b></td><td class="num nowrap">${man(sim.init?.[k] || 0)}</td>
-    <td class="num small muted nowrap">${k !== 'cash' && (r.y3 != null || r.all != null) ? html`3年 ${pctS(r.y3)}<br />全期間 ${pctS(r.all)}` : '—'}</td>
+    <td class="num small muted nowrap">${k !== 'cash' && k !== 'fx' && (r.y3 != null || r.all != null) ? html`3年 ${pctS(r.y3)}<br />全期間 ${pctS(r.all)}` : '—'}</td>
     <td><div class="fset">${ret}</div></td><td><div class="fset">${extra}</div></td></tr>` }
   // ラベル・入力・単位を1つのまとまりにして、折り返してもばらけないように
   const F = (label, input, unit) => html`<span class="fld">${label && html`<span class="fld-l">${label}</span>`}${input}${unit && html`<span class="fld-u">${unit}</span>`}</span>`
   const N = (k, f, o = {}) => NI(S(k)[f], set(k, f), { w: o.w || 58, step: o.step, ph: o.ph ?? (D[k][f] != null ? String(round(Number(D[k][f]), 2)) : '') })
-  return html`<${Card} title="区分ごとの前提" sub=${html`利回りは年率・金額は万円。実績は${Ref('book')}の記録から入出金を除いて出した年率。想定の利回りは自分で決めてください。積立・掛金は現預金からの移し替え。現預金が足りなくなったら 投信 → 持株会 → DC の順に取り崩します。<br /><b>利回り・変動の優先順</b>：ここに入れた値 ＞ このページ上の「基本」の「想定の利回り」「変動の大きさ」（空欄の欄に薄い数字で出ている値）。${Ref('future')}のスライダーは、どちらにも同じ差を足してその場で試すだけです（「この条件で保存」で書き込み）。将来の見通しの「現金の持ち方を試す」の利回り・変動は、そのカードの中だけで試す値です`} pad=${false}>
+  return html`<${Card} title="区分ごとの前提" sub=${html`利回りは年率・金額は万円。実績は${Ref('book')}の記録から入出金を除いて出した年率。想定の利回りは自分で決めてください。積立・掛金は現預金からの移し替え。現預金が足りなくなったら 外貨預金 → 投信 → 持株会 → DC の順に取り崩します。<br /><b>利回り・変動の優先順</b>：ここに入れた値 ＞ このページ上の「基本」の「想定の利回り」「変動の大きさ」（空欄の欄に薄い数字で出ている値）。${Ref('future')}のスライダーは、どちらにも同じ差を足してその場で試すだけです（「この条件で保存」で書き込み）。将来の見通しの「現金の持ち方を試す」の利回り・変動は、そのカードの中だけで試す値です`} pad=${false}>
     <div class="tbl-wrap"><table class="tbl edit small bk-tbl">
       <thead><tr><th>区分</th><th class="num">いま</th><th class="num">実績の利回り</th><th>想定の利回り</th><th>積立・その他</th></tr></thead>
       <tbody>
         ${row('cash', F('', N('cash', 'ret', { step: 0.1 }), '%'), html`${F('手元に残す額', N('cash', 'keep', { w: 72, ph: '移さない' }), '万円')}<span class="muted small">超えた分は毎年 投信へ（空欄なら移さない）</span>`)}
+        ${(sim.init?.fx || p.buckets.fx) && row('fx', html`${F('', N('fx', 'ret', { step: 0.1 }), '%')}${F('変動', N('fx', 'vol'), '%')}`, html`<span class="muted small">利回りは円で見た増え方（外貨の金利＋為替の見込み。たとえば金利 4%・円高 年1% なら 3%）、変動は為替のぶれ。空欄なら現預金と同じ増え方・ぶれなし。積立・移し替えはせず、現預金が足りないときに最初に取り崩します</span>`)}
         ${row('invest', html`${F('', N('invest', 'ret', { step: 0.1 }), '%')}${F('変動', N('invest', 'vol'), '%')}`,
           html`${F('毎月', N('invest', 'monthly', { step: 0.5 }), '万円')}${F('＋年に', N('invest', 'bonus'), '万円')}${F('', N('invest', 'until', { w: 50, ph: String(ra - 1) }), '歳まで')}`)}
         ${row('espp', html`${F('株価', N('espp', 'growth', { step: 0.1 }), '%')}${F('＋配当', N('espp', 'divYield', { step: 0.1 }), '%')}${F('変動', N('espp', 'vol'), '%')}`,

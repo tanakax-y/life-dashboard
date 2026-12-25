@@ -48,7 +48,7 @@ export function computeSim(s, plan, opts = {}) {
   const ra = s.profile.retire_age || 65
   let init = bucketBalances(s.ld_accounts, s.ld_balances)
   const tot = BUCKET_KEYS.reduce((x, k) => x + init[k], 0)
-  if (plan.initialAssets != null) init = tot > 0 ? Object.fromEntries(BUCKET_KEYS.map(k => [k, init[k] * initial / tot])) : { cash: initial, invest: 0, espp: 0, dc: 0 }
+  if (plan.initialAssets != null) init = tot > 0 ? Object.fromEntries(BUCKET_KEYS.map(k => [k, init[k] * initial / tot])) : { cash: initial, fx: 0, invest: 0, espp: 0, dc: 0 }
   let rows = runBuckets(flows, init, plan, ra, mk.shocks, mk.ret, loanBal)
   // 老後の受け取り（パターン）を使うとき：1回目の DC の残高から受け取りを決めて、もう1回組み立てる
   if (payoutMode(plan)) {
@@ -60,16 +60,17 @@ export function computeSim(s, plan, opts = {}) {
   ctx.bucketInit = init; ctx.loanBal = loanBal // リスクのシナリオも同じ出発点・ローン残高で
   // モンテカルロは合計で：区分の利回り・変動を残高で重みづけ（区分どうしは同じ向きに動くとして単純化）
   const B = { ...defaultBuckets(plan) }; for (const k of BUCKET_KEYS) B[k] = { ...B[k], ...(plan.buckets?.[k] || {}) }
-  const retOf = { cash: Number(B.cash.ret) || 0, invest: Number(B.invest.ret) || 0, espp: (Number(B.espp.growth) || 0) + (Number(B.espp.divYield) || 0) * (1 - DIV_TAX), dc: Number(B.dc.ret) || 0 }
-  const volOf = { cash: 0, invest: Number(B.invest.vol ?? plan.returnVol ?? 10), espp: Number(B.espp.vol ?? 20), dc: Number(B.dc.vol ?? plan.returnVol ?? 10) }
+  const retOf = { cash: Number(B.cash.ret) || 0, fx: Number(B.fx.ret) || 0, invest: Number(B.invest.ret) || 0, espp: (Number(B.espp.growth) || 0) + (Number(B.espp.divYield) || 0) * (1 - DIV_TAX), dc: Number(B.dc.ret) || 0 }
+  const volOf = { cash: 0, fx: Number(B.fx.vol) || 0, invest: Number(B.invest.vol ?? plan.returnVol ?? 10), espp: Number(B.espp.vol ?? 20), dc: Number(B.dc.vol ?? plan.returnVol ?? 10) }
   const T0 = BUCKET_KEYS.reduce((x, k) => x + Math.max(0, init[k]), 0) || 1
   const mean = plan.buckets ? BUCKET_KEYS.reduce((x, k) => x + retOf[k] * Math.max(0, init[k]) / T0, 0) : plan.returnMean ?? 3
   const vol = plan.buckets ? BUCKET_KEYS.reduce((x, k) => x + volOf[k] * Math.max(0, init[k]) / T0, 0) : plan.returnVol ?? 10
   const mc = opts.mc === false ? null : runMonteCarlo(flows, initial, mean, vol, opts.n || 1000, 42, mk.shocks, mk.ret)
   // 現金を除いた運用資産（投信・持株会・DC）だけの利回り・変動（資産価格の指数・現金の持ち方を試すカードで使う）
-  const R0 = BUCKET_KEYS.filter(k => k !== 'cash').reduce((x, k) => x + Math.max(0, init[k]), 0)
-  const riskMean = plan.buckets && R0 > 0 ? BUCKET_KEYS.filter(k => k !== 'cash').reduce((x, k) => x + retOf[k] * Math.max(0, init[k]) / R0, 0) : plan.returnMean ?? 3
-  const riskVol = plan.buckets && R0 > 0 ? BUCKET_KEYS.filter(k => k !== 'cash').reduce((x, k) => x + volOf[k] * Math.max(0, init[k]) / R0, 0) : plan.returnVol ?? 10
+  const RISK = BUCKET_KEYS.filter(k => k !== 'cash' && k !== 'fx')
+  const R0 = RISK.reduce((x, k) => x + Math.max(0, init[k]), 0)
+  const riskMean = plan.buckets && R0 > 0 ? RISK.reduce((x, k) => x + retOf[k] * Math.max(0, init[k]) / R0, 0) : plan.returnMean ?? 3
+  const riskVol = plan.buckets && R0 > 0 ? RISK.reduce((x, k) => x + volOf[k] * Math.max(0, init[k]) / R0, 0) : plan.returnVol ?? 10
   return { plan, initial, init, fa, ctx, flows, loans, mcMean: mean, mcVol: vol, riskMean, riskVol, cashRet: plan.buckets ? retOf.cash : 0, det: { rows, ...summarize(rows, ra) }, mc }
 }
 
