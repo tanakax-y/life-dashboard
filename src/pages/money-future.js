@@ -30,6 +30,7 @@ export function Future({ s, sim }) {
   const loans = (s.ld_loans || []).filter(l => !l.archived)
   const [loanSc, setLoanSc] = useState('')
   const [real, setReal] = useLocal('cf.real', false)
+  const [notes, setNotes] = useLocal('fut.notes', true)
   const wiChanged = JSON.stringify(wi) !== JSON.stringify(base.whatifs || [])
   const changed = w.retire !== ra0 || w.living !== 0 || w.ret !== base.returnMean || w.vol !== base.returnVol || w.infl !== base.inflation || w.raise !== 0 || wiChanged
   const plan = useMemo(() => {
@@ -77,14 +78,16 @@ export function Future({ s, sim }) {
       <${Stat} label="出発点" value=${man(r.initial)} sub=${Object.entries(r.init).filter(([, v]) => v).map(([k, v]) => `${BUCKET_LABEL[k]} ${man(v)}`).join('・')} />
     </div>
     <div class="grid g-1-2">
-      <${Card} title="もしも…" sub="動かすとすぐに、下の図と表まで再計算。保存するまで前提は変わりません">
+      <${Card} title="もしも…" sub="動かすとすぐに、下の図と表まで再計算。保存するまで前提は変わりません"
+        right=${html`<button class="btn small ghost" onClick=${() => setNotes(!notes)}>${notes ? '説明をたたむ' : '説明を出す'}</button>`}>
         <${Slider} k="retire" label="リタイア年齢" min=${50} max=${75} step=${1} unit="歳" />
-        <${RetireNote} s=${s} base=${base} plan=${plan} retire=${w.retire} ra0=${ra0} />
+        ${notes && html`<${RetireNote} s=${s} base=${base} plan=${plan} retire=${w.retire} ra0=${ra0} />`}
         <${Slider} k="living" label="生活費・ゆとり費を増減" min=${-30} max=${30} step=${5} unit="%" fmt=${v => (v > 0 ? '+' : '') + v + '%'} />
-        <p class="muted small range-note">${Ref('plan')}の支出の表にある生活費・ゆとり費の行を、全部まとめて同じ割合で増減します（今年は ${man(liv0)}／年${w.living ? `→ ${man(liv0 * (1 + w.living / 100))}` : ''}）。毎年の伸び率ではなく、どの年齢でも額の水準が ${w.living ? `${w.living > 0 ? '+' : ''}${w.living}%` : '±%'} になります。毎年の伸びはインフレ率のまま。年齢で額を変えたいとき（子どもの独立など）は、${Ref('plan')}の支出の表で行を分けます</p>
+        ${notes && html`<p class="muted small range-note">${Ref('plan')}の支出の表にある生活費・ゆとり費の行を、全部まとめて同じ割合で増減します（今年は ${man(liv0)}／年${w.living ? `→ ${man(liv0 * (1 + w.living / 100))}` : ''}）。毎年の伸び率ではなく、どの年齢でも額の水準が ${w.living ? `${w.living > 0 ? '+' : ''}${w.living}%` : '±%'} になります。毎年の伸びはインフレ率のまま。年齢で額を変えたいとき（子どもの独立など）は、${Ref('plan')}の支出の表で行を分けます</p>`}
         <${Slider} k="raise" label="本人の昇給率（上乗せ）" min=${-2} max=${3} step=${0.5} unit="%" fmt=${v => (v > 0 ? '+' : '') + v + '%/年'} />
         <${Slider} k="ret" label="想定の利回り" min=${0} max=${8} step=${0.5} unit="%/年" fmt=${v => `${v}%/年${plan.buckets && v !== base.returnMean ? `（区分ごとに ${v > base.returnMean ? '+' : ''}${round(v - base.returnMean, 1)}%）` : ''}`} />
         <${Slider} k="vol" label="変動の大きさ（標準偏差）" min=${0} max=${25} step=${1} unit="%" />
+        ${notes && (() => { const m = round(r.mcMean, 1), v = round(r.mcVol, 1); return html`<p class="muted small range-note">毎年の運用成績（前の年末の評価額から、その1年で何%増えるか減るか）のばらつきの大きさです。前の年の数字から ±${v}% 動くという意味ではなく、毎年の成績が平均 ${m}% を中心に散らばる幅です。いまの条件（区分を残高で重みづけ：平均 ${m}%・変動 ${v}%）では、3年に2年くらいは ${round(m - v, 1)}%〜+${round(m + v, 1)}%、20年に19年くらいは ${round(m - 2 * v, 1)}%〜+${round(m + 2 * v, 1)}% の範囲に入ります。毎年の成績は前の年と関係なく決まります（1,000通りの計算）。</p>` })()}
         <${Slider} k="infl" label="インフレ率" min=${0} max=${4} step=${0.5} unit="%/年" />
         ${loans.length > 0 && html`<div class="range-row"><span>住宅ローンの金利</span><select value=${curLoanSc} onChange=${e => setLoanSc(e.target.value)}>${loanList.map(x => html`<option value=${x.id} selected=${x.id === curLoanSc}>${x.name}</option>`)}</select><b></b></div>`}
         <div class="row-end" style="margin-top:10px">${(changed || loanSc) && html`<button class="btn ghost small" onClick=${() => { setW({ retire: ra0, living: 0, ret: base.returnMean, vol: base.returnVol, infl: base.inflation, raise: 0 }); setWi(JSON.parse(JSON.stringify(base.whatifs || []))); setLoanSc('') }}>元に戻す</button>`}<span style="flex:1"></span>
