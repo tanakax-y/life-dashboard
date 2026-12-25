@@ -1877,3 +1877,4 @@ input:disabled, select:disabled, textarea:disabled,
 .tbl tr.now .use-c { background: inherit; }
 .back-act { display: block; margin: 2px auto 0; white-space: nowrap; }
 .tiny { font-size: 10.5px; }
+.card .tbl-wrap.full-h { max-height: none; }

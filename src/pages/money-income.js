@@ -78,7 +78,7 @@ export function IncomeTax({ s, sim }) {
 function TaxTable({ years, hist }) {
   const L = (label, f, o = {}) => html`<tr class=${cls(o.b && 'b', o.sep && 'yend')}><td class=${cls(o.sub && 'muted')}>${o.sub ? '　' : ''}${label}</td>${years.map(r => html`<td class=${cls('num', o.neg && 'muted')}>${f(r)}</td>`)}</tr>`
   return html`<${Card} title="税の計算" sub="万円。源泉徴収票と同じ並び。住民税はその年の所得の分（払うのは翌年6月〜翌々年5月）" pad=${false}>
-    <div class="tbl-wrap"><table class="tbl small">
+    <div class="tbl-wrap full-h"><table class="tbl small">
       <thead><tr><th></th>${years.map(r => html`<th class="num">${r.year}年${hist[r.year] ? html`<br /><small class="muted">実績あり</small>` : ''}</th>`)}</tr></thead>
       <tbody>
         ${L('給与の収入', r => W(r.gross), { b: true })}
@@ -111,7 +111,7 @@ function TaxTable({ years, hist }) {
 function MonthTable({ rows }) {
   const sum = k => rows.reduce((x, r) => x + r[k], 0)
   return html`<${Card} title="月ごとの手取り（これから12か月）" sub="万円。所得税は年の税を額面の割合で配った目安。住民税は6月に前の年の所得の分へ切り替わります" pad=${false}>
-    <div class="tbl-wrap"><table class="tbl small">
+    <div class="tbl-wrap full-h"><table class="tbl small">
       <thead><tr><th>月</th><th class="num">給与</th><th class="num">賞与</th><th class="num">社会保険料</th><th class="num">所得税</th><th class="num">住民税</th><th class="num">手取り</th></tr></thead>
       <tbody>${rows.map(r => html`<tr class=${cls(r.bonus && 'b', r.ym.endsWith('-06') && 'yend')}>
         <td>${r.ym.replace('-', '/')}</td><td class="num">${W(r.pay)}</td><td class="num">${r.bonus ? W(r.bonus) : ''}</td><td class="num muted">${W(r.si)}</td><td class="num muted">${W(r.incomeTax)}</td><td class="num muted">${W(r.resident)}</td><td class="num b">${W(r.net)}</td></tr>`)}
