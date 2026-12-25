@@ -1747,3 +1747,21 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 .spend3 .sub-h small { font-weight: 400; margin-left: 4px; }
 .month-nav.small b { min-width: 6.5em; font-size: 13px; }
 @media (max-width: 900px) { .spend3 { grid-template-columns: minmax(0, 1fr); } }
+
+/* 本棚：未分類を分ける確認画面 */
+.gr-sum { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 }
+.gr-src { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--soft, #f1f1f4); color: var(--muted, #666); white-space: nowrap }
+.gr-src.web { background: #e3f2fd; color: #1565c0 }
+.gr-src.hint { background: #ede7f6; color: #5e35b1 }
+.gr-src.rule { background: #e8f5e9; color: #2e7d32 }
+.gr-src.author { background: #fff3e0; color: #e65100 }
+.gr-src.learn { background: #fce4ec; color: #ad1457 }
+.gr-web { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 10px }
+.gr-list { max-height: 56vh; overflow: auto; border-top: 1px solid var(--line, #eee) }
+.gr-g { padding: 6px 0; border-bottom: 1px solid var(--line, #eee) }
+.gr-gh { display: flex; gap: 8px; align-items: center; position: sticky; top: 0; background: var(--card, #fff); padding: 4px 0; z-index: 1 }
+.gr-row { display: flex; gap: 8px; align-items: center; padding: 3px 0 3px 22px; font-size: 13px }
+.gr-row.off .gr-t { opacity: .5 }
+.gr-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.gr-t small { margin-left: 4px }
+.gr-row select { max-width: 9.5em; font-size: 12px }

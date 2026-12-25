@@ -2,8 +2,9 @@
 import { html, useState, useMemo, useEffect, todayKey, fmtDate, cls, groupBy, hours } from '../lib.js'
 import { useStore, api, useLifelog, toast } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, Modal, Stars, useLocal, go, QuickAdd, InlineText } from '../ui.js'
-import { GENRES, guessGenre, itemsFromAmazon, planImport, importItems, openbdMeta, who } from '../bookimport.js'
+import { GENRES, itemsFromAmazon, planImport, importItems, openbdMeta, who } from '../bookimport.js'
 import { Icon } from '../icons.js'
+import { GenreReview } from './genre-review.js'
 import { Columns, Meter } from '../charts.js'
 import { QUOTES, QUOTE_CATS, quoteOfDay } from '../quotes.js'
 import { useSpMaterials } from '../studyplus.js'
@@ -30,6 +31,7 @@ export function Books({ s }) {
   const [sel, setSel] = useState(() => new Set())
   const [picking, setPicking] = useState(false) // 「まとめて変える」：本を押すと選ぶ
   const [importing, setImporting] = useState(false)
+  const [sorting, setSorting] = useState(false) // 未分類を分ける確認画面
   const sorter = BOOK_SORTS.find(x => x[0] === sortKey) || BOOK_SORTS[0]
   // 状態（読書中・読みたい…）で絞った本。形態・ジャンル・購入元の数はこの中で数える
   const base = books.filter(b => st === 'all' || b.status === st)
@@ -62,15 +64,6 @@ export function Books({ s }) {
   const open = b => (picking ? toggle(b.id) : setEdit(b))
   const stopPicking = () => { setPicking(false); setSel(new Set()) }
   const chk = b => picking && html`<span class=${cls('bk-chk', sel.has(b.id) && 'on')}>✓</span>`
-  const autoGenre = async () => {
-    const groups = new Map()
-    for (const b of uncategorized) { const g = guessGenre(b.title, b.data?.cc, b.data?.kind); if (g) groups.set(g, [...(groups.get(g) || []), b.id]) }
-    const n = [...groups.values()].reduce((a, x) => a + x.length, 0)
-    if (!n) { toast('書名から分けられる本はありませんでした'); return }
-    if (!confirm(`未分類の ${uncategorized.length}冊のうち ${n}冊に、書名と Cコードから推定したジャンルを付けます（あとから変えられます）。\n残りの ${uncategorized.length - n}冊は未分類のままです。`)) return
-    for (const [g, ids] of groups) await api.updateMany('ld_list_items', ids, { category: g })
-    toast(`${n}冊にジャンルを付けました`)
-  }
   const setStatus = (b, status) => api.update('ld_list_items', b.id, { status, done_at: status === 'done' ? (b.done_at || todayKey()) : null })
   const actions = b => html`
     ${(b.status === 'todo' || b.status === 'unread') && html`<button class="btn small soft" onClick=${() => setStatus(b, 'doing')}>読みはじめる</button>`}
@@ -108,7 +101,7 @@ export function Books({ s }) {
           ${Object.keys(storeN).sort((a, b) => storeN[b] - storeN[a]).map(k => html`<option value=${k} selected=${k === store}>${k || '不明'}（${storeN[k]}）</option>`)}
         </select>
       </label>`}
-      ${uncategorized.length > 0 && html`<button class="btn small ghost" onClick=${autoGenre} title="書名と Cコードからジャンルを推定して付けます">未分類 ${uncategorized.length}冊を自動で分ける</button>`}
+      ${uncategorized.length > 0 && html`<button class="btn small ghost" onClick=${() => setSorting(true)} title="書名・著者・これまでの分け方からジャンルを推定し、確かめてから付けます">未分類 ${uncategorized.length}冊を自動で分ける</button>`}
     </div>
     <div class="toolbar bk-tools">
       <div class="search"><input placeholder="書名・著者・ジャンルで絞り込み" value=${q} onInput=${e => setQ(e.target.value)} /></div>
@@ -164,7 +157,8 @@ export function Books({ s }) {
       <button class="btn ghost" onClick=${() => setLimit(limit + PAGE * 2)}>もっと見る</button>
       <button class="link small" onClick=${() => { setLimit(list.length); setFrom(0) }}>すべて表示</button></div>`}
     ${edit && html`<${BookModal} value=${edit} cats=${allCats} onClose=${() => setEdit(null)} />`}
-    ${importing && html`<${ImportModal} books=${books} onClose=${() => setImporting(false)} />`}`
+    ${importing && html`<${ImportModal} books=${books} onClose=${() => setImporting(false)} />`}
+    ${sorting && html`<${GenreReview} books=${uncategorized} all=${books} cats=${allCats} onClose=${() => setSorting(false)} />`}`
 }
 
 const PAGE = 120 // 一度に描く冊数（数千冊でも重くならないように）
