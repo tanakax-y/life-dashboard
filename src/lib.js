@@ -1,5 +1,44 @@
 // 共通ユーティリティ（ビルド不要：Preact + htm を CDN から読む。LifeLog と同じ版）
-export { html, render, useState, useEffect, useRef, useMemo, useCallback, useLayoutEffect } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js'
+import { html as rawHtml, h, useState as useStateP } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js'
+export { render, useState, useEffect, useRef, useMemo, useCallback, useLayoutEffect } from 'https://unpkg.com/htm@3.1.1/preact/standalone.module.js'
+
+// 数字の入力欄（type="number"）：打っている間は、打った文字をそのまま残す。
+// 画面は入力のたびに描き直され、そのとき値（数字）を書き戻すと「21.」が「21」になったり、カーソルが先頭へ飛んだりして、
+// バックスペースで消せない・カーソルを動かせないことになる。入力中は打った文字を表示し、欄を離れたら保存された値に戻す
+function NumIn(p) {
+  const [txt, setTxt] = useStateP(null)
+  const { value, onInput, onChange, onBlur, onFocus, type, step, min, max, ...rest } = p
+  // 計算の端数（21.849999999999998 など）は、表示のときに丸める
+  const raw = typeof value === 'number' && isFinite(value) ? String(Number(value.toFixed(8))) : value ?? ''
+  // 入力していないときは、会計の表のように3桁ごとにカンマ（入力中はカンマなし）
+  const shown = txt ?? commaNum(raw)
+  // カンマや全角の数字を入れても数字として受け取れるように、ハンドラーに渡す前に直す
+  const clean = e => { const v = e.target.value, c = v.replace(/[０-９．－]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/[,，\s]/g, '').replace('ー', '-'); if (c !== v) e.target.value = c; return c }
+  const bump = (e, d) => { const n = Number(clean(e) || 0); if (!isFinite(n)) return; const st = Number(step) > 0 ? Number(step) : 1; let x = Number((n + d * st).toFixed(8)); if (min != null && min !== '' && x < Number(min)) x = Number(min); if (max != null && max !== '' && x > Number(max)) x = Number(max); e.target.value = String(x); setTxt(String(x)); onInput && onInput(e); onChange && onChange(e) }
+  return h('input', { ...rest, type: 'text', inputMode: 'decimal', value: shown,
+    onFocus: e => { setTxt(String(raw)); onFocus && onFocus(e) },
+    onKeyDown: e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); bump(e, e.key === 'ArrowUp' ? 1 : -1) } rest.onKeyDown && rest.onKeyDown(e) },
+    onInput: e => { setTxt(clean(e)); onInput && onInput(e) }, onChange: onChange && (e => { clean(e); onChange(e) }),
+    onBlur: e => { setTxt(null); onBlur && onBlur(e) } })
+}
+// 3桁ごとのカンマ（数字でなければそのまま）
+const commaNum = s => { const t = String(s); const m = /^(-?)(\d+)(\.\d+)?$/.exec(t); return m ? m[1] + m[2].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (m[3] || '') : t }
+const fixNum = v => {
+  if (Array.isArray(v)) { for (const x of v) fixNum(x); return }
+  if (!v || typeof v !== 'object' || !v.props || v.__nf) return
+  v.__nf = 1
+  if (v.type === 'input' && v.props.type === 'number') v.type = NumIn
+  if (v.props.children) fixNum(v.props.children)
+}
+export const html = (...a) => { const r = rawHtml(...a); fixNum(r); return r }
+// ほかのタブの値を引用していて、ここでは使わない・直せない欄：中の入力欄・選択をすべて入力できなくする（白い欄で表示）
+export const lockIf = (on, v) => {
+  if (!on) return v
+  const walk = n => { if (Array.isArray(n)) return n.forEach(walk); if (!n || typeof n !== 'object' || !n.props) return
+    if (n.type === 'input' || n.type === 'select' || n.type === 'textarea' || n.type === NumIn) n.props = { ...n.props, disabled: true }
+    if (n.props.children) walk(n.props.children) }
+  walk(v); return v
+}
 
 export const uuid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID()
   : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16) }))

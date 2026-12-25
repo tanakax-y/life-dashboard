@@ -29,7 +29,7 @@ export function salaryEndYm(plan, profile) {
 // 1年分の給与（円）。退職の月より後は0
 export function salaryYear(plan, profile, year) {
   const S = plan.salary || defaultSalary()
-  const toYen = { ...S, periods: (S.periods || []).map(p => ({ ...p, monthly: (Number(p.monthly) || 0) * YEN })), bonuses: (S.bonuses || []).map(b => ({ ...b, amount: (Number(b.amount) || 0) * YEN })) }
+  const toYen = { ...S, periods: (S.periods || []).map(p => ({ ...p, monthly: (Number(p.monthly) || 0) * YEN })), bonuses: (S.bonuses || []).map(b => ({ ...b, amount: (Number(b.amount) || 0) * YEN })), bonusByYear: S.bonusByYear ? Object.fromEntries(Object.entries(S.bonusByYear).map(([y, l]) => [y, l.map(b => ({ ...b, amount: (Number(b.amount) || 0) * YEN }))])) : null }
   const { months, bonuses } = salaryMonths(toYen, year)
   const end = salaryEndYm(plan, profile)
   const cut = ym => !end || ym <= end
@@ -116,7 +116,7 @@ export function sweep(plan, ctx, year, grossList) {
   const base = salaryYear(plan, ctx.profile, year)
   return grossList.map(G => {
     const k = base.gross ? G / base.gross : 0
-    const p2 = { ...plan, salary: { ...(plan.salary || {}), periods: (plan.salary?.periods || []).map(p => ({ ...p, monthly: (Number(p.monthly) || 0) * k })), bonuses: (plan.salary?.bonuses || []).map(b => ({ ...b, amount: (Number(b.amount) || 0) * k })), extra: (Number(plan.salary?.extra) || 0) * k, growth: 0, endYm: null } }
+    const p2 = { ...plan, salary: { ...(plan.salary || {}), periods: (plan.salary?.periods || []).map(p => ({ ...p, monthly: (Number(p.monthly) || 0) * k })), bonuses: (plan.salary?.bonuses || []).map(b => ({ ...b, amount: (Number(b.amount) || 0) * k })), bonusByYear: plan.salary?.bonusByYear ? Object.fromEntries(Object.entries(plan.salary.bonusByYear).map(([y, l]) => [y, l.map(b => ({ ...b, amount: (Number(b.amount) || 0) * k }))])) : null, extra: (Number(plan.salary?.extra) || 0) * k, growth: 0, endYm: null } }
     const r = incomeYear(p2, ctx, year)
     return { G, si: r.si.total, it: r.tax.incomeTax, rs: r.tax.resident, net: r.netOwn, mr: r.tax.marginal, limit: r.furusatoLimit }
   })

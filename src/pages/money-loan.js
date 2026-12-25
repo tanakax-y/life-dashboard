@@ -3,6 +3,9 @@ import { html, useState, useMemo, uuid, cls, round } from '../lib.js'
 import { api } from '../store.js'
 import { Card, Empty, Stat, Tabs, FormModal, useLocal } from '../ui.js'
 import { LineChart } from '../charts.js'
+import { Impact } from './money-impact.js'
+import { computeSim } from '../derived.js'
+import { Ref } from './money-ref.js'
 import { schedule, summarizeLoan, scenarioList, originalScenario, ymAdd, ymJa, ymShort, ym as toYm, nextReviewYm } from '../loan.js'
 
 const yen = v => (v == null || isNaN(v) ? '—' : `${Math.round(v).toLocaleString('ja-JP')}円`)
@@ -12,7 +15,7 @@ const xYm = x => { const y = Math.floor(x + 1e-6), m = Math.round((x - y) * 12) 
 const COLORS = ['var(--text)', 'var(--s8)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s6)', 'var(--s7)']
 const RULES = [['5y125', '5年ごとに見直し・上限1.25倍（5年ルール・125%ルール）'], ['recalc', '金利が変わるたびに計算し直す']]
 
-export function LoanTab({ s }) {
+export function LoanTab({ s, sim }) {
   const loans = (s.ld_loans || []).filter(l => !l.archived)
   const [pick, setPick] = useLocal('loan.pick', '')
   const [edit, setEdit] = useState(null)
@@ -22,7 +25,7 @@ export function LoanTab({ s }) {
     ${edit && html`<${LoanModal} value=${edit} s=${s} onClose=${() => setEdit(null)} />`}`
   return html`
     ${loans.length > 1 && html`<div class="toolbar"><${Tabs} small tabs=${loans.map(l => [l.id, l.name])} value=${loan.id} onChange=${setPick} /></div>`}
-    <${LoanView} key=${loan.id} loan=${loan} s=${s} onEdit=${() => setEdit(loan)} />
+    <${LoanView} key=${loan.id} loan=${loan} s=${s} sim=${sim} onEdit=${() => setEdit(loan)} />
     <p class="hint"><button class="link" onClick=${() => setEdit({ name: '住宅ローン', rule: '5y125', months: 420 })}>＋ ほかのローンを登録</button></p>
     ${edit && html`<${LoanModal} value=${edit} s=${s} onClose=${() => setEdit(null)} />`}`
 }
@@ -44,7 +47,7 @@ function LoanModal({ value, s, onClose }) {
     onDelete=${value.id ? () => { if (confirm('このローンを削除しますか？（金利の実績・シナリオも消えます）')) api.remove('ld_loans', value.id) } : null} />`
 }
 
-function LoanView({ loan, s, onEdit }) {
+function LoanView({ loan, s, sim, onEdit }) {
   const today = toYm(new Date())
   const { list, lastRate, nextReview } = useMemo(() => scenarioList(loan), [loan])
   const results = useMemo(() => [...list, originalScenario(loan)].map((sc, i) => { const rows = schedule(loan, sc); return { sc, rows, sum: summarizeLoan(rows, today), color: sc.original ? 'var(--muted)' : COLORS[i % COLORS.length] } }), [list, loan])
@@ -61,6 +64,13 @@ function LoanView({ loan, s, onEdit }) {
   const cur = base.sum.cur
   const save = patch => api.update('ld_loans', loan.id, patch)
   const pct = v => `${round(v, 3)}%`
+  // 表で選んだシナリオを見通しに使ったら、将来のお金がどう変わるか（いま見通しに使っているシナリオとの比較）
+  const usedId = loan.scenario_id || 'flat'
+  const pickSc = results.find(r => r.sc.id === tableSc && !r.sc.original)
+  const trial = useMemo(() => (sim && pickSc && tableSc !== usedId ? computeSim(s, sim.plan, { loanScenario: tableSc, mc: false }) : null), [sim, tableSc, usedId, loan])
+  // 繰上返済を入れた場合と入れない場合
+  const noPre = useMemo(() => (sim && loan.prepays?.length ? computeSim({ ...s, ld_loans: (s.ld_loans || []).map(l => (l.id === loan.id ? { ...l, prepays: [] } : l)) }, sim.plan, { mc: false }) : null), [sim, loan])
+  const ra = s.profile.retire_age || 65
   return html`
     <div class="stats">
       <${Stat} label="いまの残高（計算）" value=${manYen(base.sum.balanceNow)} sub=${`${ymJa(today)}の返済の前・借入 ${manYen(loan.principal)}`} />
@@ -75,13 +85,14 @@ function LoanView({ loan, s, onEdit }) {
         <${Tabs} small tabs=${[['pay', '毎月の返済額'], ['bal', '残高'], ['rate', '金利'], ['unpaid', '未払利息']]} value=${chart} onChange=${setChart} />
         <${Tabs} small tabs=${[['future', '2年前から'], ['all', '借入から']]} value=${range} onChange=${setRange} />
       </div>
-      <${LineChart} height=${280} xFmt=${x => `${String(Math.floor(x + 1e-6)).slice(2)}年`} yFmt=${chart === 'rate' ? v => `${round(v, 2)}%` : chart === 'bal' ? v => `${Math.round(v / 10000).toLocaleString()}万` : v => `${(v / 10000).toFixed(1)}万`}
+      ${chart === 'unpaid' && html`<p class="hint" style="margin:6px 0">未払利息：金利が上がっても返済額は5年ごとの見直しまで変わらず、上がるときも前の1.25倍までです。そのため、毎月の返済額がその月の利息に足りないことがあり、足りない分は払われずに残って、最終回にまとめて払います。これが未払利息です。${visible.every(r => r.rows.every(x => !x.unpaid)) ? '表示しているシナリオでは、どれも未払利息は出ません（返済額が毎回の利息を上回るため）。' : '図は、その月までにたまった未払利息の残りです。'}</p>`}
+      ${chart === 'unpaid' && visible.every(r => r.rows.every(x => !x.unpaid)) ? '' : html`<${LineChart} height=${280} xFmt=${x => `${String(Math.floor(x + 1e-6)).slice(2)}年`} yFmt=${chart === 'rate' ? v => `${round(v, 2)}%` : chart === 'bal' ? v => `${Math.round(v / 10000).toLocaleString()}万` : v => `${(v / 10000).toFixed(1)}万`}
         refX=${[{ x: ymX(today), label: '今月' }]} yZero=${chart !== 'pay' && chart !== 'rate'}
         series=${ser(chart === 'pay' ? x => (x.flags.final ? null : x.pay) : chart === 'bal' ? x => x.balance : chart === 'rate' ? x => x.rate : x => x.unpaid)}
-        tipFmt=${x => html`<b>${ymJa(xYm(x))}</b>${visible.map(r => { const q = r.rows.find(z => z.ym === xYm(x)); return q && html`<div><i class="sw" style=${{ background: r.color }}></i>${r.sc.name}：${chart === 'rate' ? pct(q.rate) : chart === 'bal' ? manYen(q.balance) : chart === 'unpaid' ? yen(q.unpaid) : yen(q.pay)}${q.flags.capped ? '（125%で抑えた）' : ''}</div>` })}`} />
+        tipFmt=${x => html`<b>${ymJa(xYm(x))}</b>${visible.map(r => { const q = r.rows.find(z => z.ym === xYm(x)); return q && html`<div><i class="sw" style=${{ background: r.color }}></i>${r.sc.name}：${chart === 'rate' ? pct(q.rate) : chart === 'bal' ? manYen(q.balance) : chart === 'unpaid' ? yen(q.unpaid) : yen(q.pay)}${q.flags.capped ? '（125%で抑えた）' : ''}</div>` })}`} />`}
       <div class="tbl-wrap"><table class="tbl small loan-cmp">
         <thead><tr><th>表示</th><th>シナリオ</th><th class="num">次の見直し後の返済額</th><th class="num">いちばん高い返済額</th><th class="num">これからの返済総額</th><th class="num">うち利息</th><th class="num" title="借入からの利息の合計。下は当初の想定との差">利息の総額（借入から）</th><th class="num">125%で抑えた回数</th><th>未払利息</th><th class="num">最終回の返済額</th><th>完済</th><th>見通しに使う</th></tr></thead>
-        <tbody>${results.map((r, i) => html`<tr class=${cls(r.sc.id === loan.scenario_id && 'now', r.sc.original && 'orig')}>
+        <tbody>${results.map((r, i) => html`<tr class=${cls(r.sc.id === loan.scenario_id && 'now', r.sc.original && 'orig', r.sc.id === tableSc && !r.sc.original && 'picked')} style=${r.sc.original ? '' : 'cursor:pointer'} onClick=${() => !r.sc.original && setTableSc(r.sc.id)} title=${r.sc.original ? '' : '押すと、このシナリオにしたときの将来のお金の変化が下に出ます'}>
           <td><input type="checkbox" checked=${shown.includes(r.sc.id) || r.sc.id === loan.scenario_id} onChange=${e => setShown(e.target.checked ? [...shown, r.sc.id] : shown.filter(x => x !== r.sc.id))} /></td>
           <td><i class="sw" style=${{ background: r.color }}></i>${r.sc.name}${r.sc.desc && html`<div class="muted small">${r.sc.desc}</div>`}</td>
           <td class="num">${r.sum.nextReview ? html`${yen(r.sum.nextReview.pay)}<div class="muted small">${ymShort(r.sum.nextReview.ym)}〜</div>` : '—'}</td>
@@ -98,11 +109,15 @@ function LoanView({ loan, s, onEdit }) {
       </table></div>
       <p class="hint">「見通しに使う」で選んだシナリオの返済額が、将来の見通しの住宅関連費に入ります。「当初の想定」は借入時の金利が完済まで続いた場合で、「利息の総額」の下の数字はそれとの差（利上げで増えた利息）です。利息は 残高×年利÷12（円未満切り捨て）で計算しているため、銀行の返済予定表と数円ずれることがあります。</p>
     <//>
+    ${sim && !Array.isArray(sim.plan.housing) ? html`<div class="note-line">いまの将来の見通しは、住宅ローンの返済を使っていません（${Ref('plan')}の支出の表の「住居費」で計算）。返済額を見通しに入れるには、前提の「住宅関連費」で「住宅関連費の表に切り替える」を押します。</div>`
+      : trial ? html`<${Impact} aLabel=${`見通しでいま使っている「${(results.find(r => r.sc.id === usedId) || results[0]).sc.name}」`} bLabel=${`表で選んだ「${pickSc.sc.name}」`} a=${sim.det} b=${trial.det} retire=${ra} title=${`「${pickSc.sc.name}」を見通しに使うと、将来のお金がどう変わるか`} note=${`返済額の差は支出の「住宅」に入ります。右端の「見通しに使う」を選ぶと、将来の見通しがこのシナリオになります`} />`
+      : html`<div class="note-line">将来の見通しでは「${(results.find(r => r.sc.id === usedId) || results[0]).sc.name}」の返済額を、支出の「住宅」に入れています（${Ref('future')}）。表のほかの行を押すと、そのシナリオにしたときに将来のお金（年ごとの収支・金融資産）がどう変わるかがここに出ます。</div>`}
     <${ScenarioEditor} loan=${loan} save=${save} lastRate=${lastRate} nextReview=${nextReview} />
     <div class="grid g-2">
       <${History} loan=${loan} save=${save} />
       <${Prepays} loan=${loan} save=${save} />
     </div>
+    ${noPre && Array.isArray(sim.plan.housing) && html`<${Impact} aLabel="繰上返済なし" bLabel="いま入れている繰上返済あり" a=${noPre.det} b=${sim.det} retire=${ra} title="繰上返済を入れると、将来のお金がどう変わるか" note="繰上返済の年は支出の「住宅」が増え、そのあとは返済が減ります。繰上返済は見通しにそのまま入っています" />`}
     <${ScheduleTable} results=${results} sel=${tableSc} setSel=${setTableSc} today=${today} />`
 }
 
@@ -137,13 +152,13 @@ function History({ loan, save }) {
   return html`<${Card} title="実績" sub="銀行の「金利変更のお知らせ」と返済予定表の数字。過去はこの実績で計算します" pad=${false}>
     <div class="card-b">
       <b class="small">金利（その月の返済から）</b>
-      <table class="tbl small edit"><tbody>${rates.map((r, i) => html`<tr><td><input type="month" class="cell-in" value=${r.from} onChange=${e => upd('rates', rates, i, { from: e.target.value })} /></td><td><input type="number" step="0.001" class="cell-in num" value=${r.rate} onChange=${e => upd('rates', rates, i, { rate: Number(e.target.value) })} />%</td><td><button class="icon-btn" aria-label="削除" onClick=${() => del('rates', rates, i)}>✕</button></td></tr>`)}</tbody></table>
+      <table class="tbl small edit inl"><tbody>${rates.map((r, i) => html`<tr><td><input type="month" class="cell-in" value=${r.from} onChange=${e => upd('rates', rates, i, { from: e.target.value })} /></td><td><input type="number" step="0.001" class="cell-in num" value=${r.rate} onChange=${e => upd('rates', rates, i, { rate: Number(e.target.value) })} />%</td><td><button class="icon-btn" aria-label="削除" onClick=${() => del('rates', rates, i)}>✕</button></td></tr>`)}</tbody></table>
       <button class="btn small ghost" onClick=${() => save({ rates: [...rates, { from: rates.length ? ymAdd(rates[rates.length - 1].from, 6) : first, rate: rates.length ? rates[rates.length - 1].rate : 0.5 }] })}>＋ 金利</button>
       <b class="small" style="display:block;margin-top:12px">返済額（銀行の額。空ならこの画面で計算）</b>
-      <table class="tbl small edit"><tbody>${pays.map((r, i) => html`<tr><td><input type="month" class="cell-in" value=${r.from} onChange=${e => upd('payments', pays, i, { from: e.target.value })} /></td><td><input type="number" class="cell-in num" value=${r.amount} onChange=${e => upd('payments', pays, i, { amount: Number(e.target.value) })} />円</td><td><button class="icon-btn" aria-label="削除" onClick=${() => del('payments', pays, i)}>✕</button></td></tr>`)}</tbody></table>
+      <table class="tbl small edit inl"><tbody>${pays.map((r, i) => html`<tr><td><input type="month" class="cell-in" value=${r.from} onChange=${e => upd('payments', pays, i, { from: e.target.value })} /></td><td><input type="number" class="cell-in num" value=${r.amount} onChange=${e => upd('payments', pays, i, { amount: Number(e.target.value) })} />円</td><td><button class="icon-btn" aria-label="削除" onClick=${() => del('payments', pays, i)}>✕</button></td></tr>`)}</tbody></table>
       <button class="btn small ghost" onClick=${() => save({ payments: [...pays, { from: pays.length ? ymAdd(pays[pays.length - 1].from, 60) : first, amount: pays.length ? pays[pays.length - 1].amount : 0 }] })}>＋ 返済額</button>
       <b class="small" style="display:block;margin-top:12px">残高の照合（返済予定表のその月の返済後の残高）</b>
-      <table class="tbl small edit"><tbody>${acts.map((r, i) => html`<tr><td><input type="month" class="cell-in" value=${r.ym} onChange=${e => upd('actuals', acts, i, { ym: e.target.value })} /></td><td><input type="number" class="cell-in num" value=${r.balance} onChange=${e => upd('actuals', acts, i, { balance: Number(e.target.value) })} />円</td><td><button class="icon-btn" aria-label="削除" onClick=${() => del('actuals', acts, i)}>✕</button></td></tr>`)}</tbody></table>
+      <table class="tbl small edit inl"><tbody>${acts.map((r, i) => html`<tr><td><input type="month" class="cell-in" value=${r.ym} onChange=${e => upd('actuals', acts, i, { ym: e.target.value })} /></td><td><input type="number" class="cell-in num" value=${r.balance} onChange=${e => upd('actuals', acts, i, { balance: Number(e.target.value) })} />円</td><td><button class="icon-btn" aria-label="削除" onClick=${() => del('actuals', acts, i)}>✕</button></td></tr>`)}</tbody></table>
       <button class="btn small ghost" onClick=${() => save({ actuals: [...acts, { ym: toYm(new Date()), balance: 0 }] })}>＋ 残高</button>
     </div>
   <//>`
@@ -153,7 +168,7 @@ function Prepays({ loan, save }) {
   const list = [...(loan.prepays || [])].sort((a, b) => (a.ym < b.ym ? -1 : 1))
   const upd = (i, patch) => save({ prepays: list.map((x, j) => (j === i ? { ...x, ...patch } : x)) })
   return html`<${Card} title="繰上返済（もしも）" sub="入れると、すべてのシナリオに効きます。期間短縮＝返済額はそのまま早く終わる／返済額軽減＝終わりはそのまま毎月が減る">
-    <table class="tbl small edit"><tbody>${list.map((r, i) => html`<tr>
+    <table class="tbl small edit inl"><tbody>${list.map((r, i) => html`<tr>
       <td><input type="month" class="cell-in" value=${r.ym} onChange=${e => upd(i, { ym: e.target.value })} /></td>
       <td><input type="number" class="cell-in num" value=${r.amount} onChange=${e => upd(i, { amount: Number(e.target.value) })} />円</td>
       <td><select class="cell-in" value=${r.mode} onChange=${e => upd(i, { mode: e.target.value })}>${[['shorten', '期間短縮'], ['reduce', '返済額軽減']].map(([k, l]) => html`<option value=${k} selected=${r.mode === k}>${l}</option>`)}</select></td>

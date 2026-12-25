@@ -1,6 +1,7 @@
 // お金：収入と税。月の額面・賞与から、社会保険料・所得税・住民税・手取り、ふるさと納税の上限、住宅ローン控除の効き方を年ごと・月ごとに
 import { stripLinked } from '../policies.js'
 import { html, useState, useMemo, round, cls } from '../lib.js'
+import { Ref, ChangeAt } from './money-ref.js'
 import { api } from '../store.js'
 import { Card, Stat, Tabs, Modal, useLocal } from '../ui.js'
 import { LineChart } from '../charts.js'
@@ -31,7 +32,7 @@ export function IncomeTax({ s, sim }) {
   const cur = sel
   const sw = useMemo(() => { const g = []; for (let v = 400; v <= 4000; v += 100) g.push(v * 10000); return sweep(plan, ctx, cur.year, g) }, [plan, ctx, cur.year])
   const hist = Object.fromEntries((plan.salary?.history || []).map(h => [Number(h.year), h]))
-  const histRows = (plan.salary?.history || []).map(h => { const r = incomeYear({ ...plan, salary: { ...(plan.salary || {}), periods: [{ from: `${h.year}-01`, monthly: Number(h.pay) / 12 / 10000 }], bonuses: [], extra: 0, growth: 0, endYm: null } }, ctx, Number(h.year)); return { h, r, socialCalc: r.si.total } }).sort((a, b) => b.h.year - a.h.year)
+  const histRows = (plan.salary?.history || []).map(h => { const r = incomeYear({ ...plan, salary: { ...(plan.salary || {}), periods: [{ from: `${h.year}-01`, monthly: Number(h.pay) / 12 / 10000 }], bonuses: [], bonusByYear: null, extra: 0, growth: 0, endYm: null } }, ctx, Number(h.year)); return { h, r, socialCalc: r.si.total } }).sort((a, b) => b.h.year - a.h.year).slice(0, 3)
   const end = salaryEndYm(plan, s.profile)
   const nr = cur.gross ? cur.netOwn / cur.gross : 0
   if (!plan.salary) return html`<${Card} title="収入と税" sub="月の額面と賞与を入れると、社会保険料・所得税・住民税・手取りを年ごと・月ごとに出します">
@@ -68,7 +69,7 @@ export function IncomeTax({ s, sim }) {
           <td>${h.year}</td><td class="num">${W(h.pay)}</td><td class="num">${W(h.social)}</td><td class="num muted">${W(r.si.total)}</td><td class="num">${W(h.withheld)}</td><td class="num">${W(r2.tax.incomeTax)}</td>
           <td class=${cls('num', Math.abs(d) > Number(h.withheld) * 0.03 && 'neg')}>${d >= 0 ? '+' : ''}${W(d, 2)}</td></tr>` })}</tbody>
       </table></div>
-      <p class="hint" style="padding:0 16px">計算の社会保険料は、支払額を12か月に均して出した目安です（賞与の上限などで実績とずれます）。2024年分は定額減税（1人3万円）を引いています。</p>
+      <p class="hint" style="padding:0 16px">直近3年。いまの前提（控除・料率）で支払額から計算した額との差なので、控除が年によって違うとずれます。計算の社会保険料は、支払額を12か月に均して出した目安です（賞与の上限などで実績とずれます）。2024年分は定額減税（1人3万円）を引いています。すべての年を票の数字どおりに検算するには${Ref('salary')}の「源泉徴収票」へ。</p>
     <//>`}
     <p class="hint">税・社会保険料は2026年12月時点の制度（基礎控除62万・給与所得控除の上限195万・子ども・子育て支援金・厚生年金の上限の引き上げ）で計算した目安です。給与が2,000万円を超える年は年末調整がないため、確定申告（3月）で差額を納めるか還付を受けます。</p>
     ${open && html`<${IncomeModal} sim=${sim} s=${s} onClose=${() => setOpen(false)} />`}`
@@ -77,7 +78,7 @@ export function IncomeTax({ s, sim }) {
 function TaxTable({ years, hist }) {
   const L = (label, f, o = {}) => html`<tr class=${cls(o.b && 'b', o.sep && 'yend')}><td class=${cls(o.sub && 'muted')}>${o.sub ? '　' : ''}${label}</td>${years.map(r => html`<td class=${cls('num', o.neg && 'muted')}>${f(r)}</td>`)}</tr>`
   return html`<${Card} title="税の計算" sub="万円。源泉徴収票と同じ並び。住民税はその年の所得の分（払うのは翌年6月〜翌々年5月）" pad=${false}>
-    <div class="tbl-wrap"><table class="tbl small">
+    <div class="tbl-wrap full-h"><table class="tbl small">
       <thead><tr><th></th>${years.map(r => html`<th class="num">${r.year}年${hist[r.year] ? html`<br /><small class="muted">実績あり</small>` : ''}</th>`)}</tr></thead>
       <tbody>
         ${L('給与の収入', r => W(r.gross), { b: true })}
@@ -110,7 +111,7 @@ function TaxTable({ years, hist }) {
 function MonthTable({ rows }) {
   const sum = k => rows.reduce((x, r) => x + r[k], 0)
   return html`<${Card} title="月ごとの手取り（これから12か月）" sub="万円。所得税は年の税を額面の割合で配った目安。住民税は6月に前の年の所得の分へ切り替わります" pad=${false}>
-    <div class="tbl-wrap"><table class="tbl small">
+    <div class="tbl-wrap full-h"><table class="tbl small">
       <thead><tr><th>月</th><th class="num">給与</th><th class="num">賞与</th><th class="num">社会保険料</th><th class="num">所得税</th><th class="num">住民税</th><th class="num">手取り</th></tr></thead>
       <tbody>${rows.map(r => html`<tr class=${cls(r.bonus && 'b', r.ym.endsWith('-06') && 'yend')}>
         <td>${r.ym.replace('-', '/')}</td><td class="num">${W(r.pay)}</td><td class="num">${r.bonus ? W(r.bonus) : ''}</td><td class="num muted">${W(r.si)}</td><td class="num muted">${W(r.incomeTax)}</td><td class="num muted">${W(r.resident)}</td><td class="num b">${W(r.net)}</td></tr>`)}
@@ -157,6 +158,8 @@ function IncomeModal({ sim, s, onClose }) {
   return html`<${Modal} title="額面・控除" wide onClose=${onClose} footer=${html`<span style="flex:1"></span><button class="btn ghost" onClick=${onClose}>キャンセル</button><button class="btn" onClick=${save}>保存</button>`}>
     <p class="hint" style="margin:0 0 10px">それぞれの値の右の印で、出どころを分けられます：<b>書類・実績</b>（給与明細・源泉徴収票・保険の証券など）、<b>推定（根拠あり）</b>（書類から逆算した・Claude が根拠を示して見積もった値。根拠をメモに）、<b>仮の値</b>（あとで確かめる）。印は「収入と税」の上にも一覧で出ます。</p>
     <div class="form">
+      ${S.sheet ? html`<div class="field full"><div class="card setup"><div><b>月の額面・賞与・昇給率は${Ref('salary')}から</b>
+        <p class="sub">いまの月の額面 ${(S.periods || []).length ? `${S.periods[S.periods.length - 1].monthly}万円（${S.periods[S.periods.length - 1].from}から）` : '—'}・賞与 ${(S.bonuses || []).map(b => `${b.month}月 ${b.amount}万円`).join('・') || '—'}（${S.bonusYear || Y}年）・昇給率 ${S.growth ?? 0}%/年。それより後の年は、この昇給率で伸ばします。　${ChangeAt('salary')}</p></div></div></div>` : html`
       <div class="field full">${lab('月の額面（万円）', 'salary.periods')}
         <table class="tbl edit small"><thead><tr><th>いつから</th><th class="num">月の額面</th><th></th></tr></thead><tbody>
           ${(S.periods || []).map((p, i) => html`<tr><td><input class="cell-in" type="month" value=${p.from} onInput=${e => upS(n => { n.periods[i].from = e.target.value })} /></td><td>${ni(p.monthly, v => upS(n => { n.periods[i].monthly = v }))}</td><td><button class="icon-btn" onClick=${() => upS(n => { n.periods.splice(i, 1) })}>✕</button></td></tr>`)}
@@ -169,7 +172,7 @@ function IncomeModal({ sim, s, onClose }) {
         </tbody></table>
         <button class="link small" onClick=${() => upS(n => { (n.bonuses ||= []).push({ month: 12, amount: 100 }) })}>＋ 賞与を足す</button></div>
       ${row('賞与の額の年', ni(S.bonusYear, v => upS(n => { n.bonusYear = v }), { step: 1, ph: String(Y) }), 'この年より後は昇給率で伸ばします', 'salary.bonusYear')}
-      ${row('昇給率（%/年）', ni(S.growth, v => upS(n => { n.growth = v }), { step: 0.1 }), '', 'salary.growth')}
+      ${row('昇給率（%/年）', ni(S.growth, v => upS(n => { n.growth = v }), { step: 0.1 }), '', 'salary.growth')}`}
       ${row('そのほかの課税される手当（万円/年）', ni(S.extra, v => upS(n => { n.extra = v })), '', 'salary.extra')}
       ${row('給与が終わる月', html`<input type="month" value=${S.endYm || ''} onInput=${e => upS(n => { n.endYm = e.target.value || null })} />`, `空欄なら退職する年齢（${s.profile.retire_age || 65}歳）の誕生月`, 'salary.endYm')}
       <div class="field full">${lab('社会保険料の料率（本人負担・%）', 'tax.rates')}
@@ -180,8 +183,8 @@ function IncomeModal({ sim, s, onClose }) {
         <div class="hint">2011年までの契約は旧制度。控除は所得税12万・住民税7万まで。</div></div>
       ${row('地震保険料（円/年）', ni(T.quake, v => upT(n => { n.quake = v })), '', 'tax.quake')}
       ${row('医療費（円/年）', ni(T.medical, v => upT(n => { n.medical = v })), '10万円（所得の5%）を超えた分が控除', 'tax.medical')}
-      ${row('パートナーの給与（額面・万円/年）', ni(T.spouseIncome, v => upT(n => { n.spouseIncome = v })), html`配偶者控除・配偶者特別控除の判定にだけ使います（本人の所得が1,000万円を超える年は控除なし）。<b>見通しの収入には入りません</b>。世帯の収入としてのパートナーの給与は「前提」の収入の表で決めます`, 'tax.spouseIncome')}
-      ${row('ふるさと納税（毎年・万円）', ni(T.furusatoDefault, v => upT(n => { n.furusatoDefault = v })), '空欄ならしない。上限は「収入と税」の数字で確かめてください', 'tax.furusatoDefault')}
+      ${row('パートナーの給与（額面・万円/年）', ni(T.spouseIncome, v => upT(n => { n.spouseIncome = v })), html`配偶者控除・配偶者特別控除の判定にだけ使います（本人の所得が1,000万円を超える年は控除なし）。<b>見通しの収入には入りません</b>。世帯の収入としてのパートナーの給与は${Ref('plan')}の収入の表で決めます`, 'tax.spouseIncome')}
+      ${row('ふるさと納税（毎年・万円）', ni(T.furusatoDefault, v => upT(n => { n.furusatoDefault = v })), '空欄ならしない。上限は、このタブの上の「ふるさと納税の上限（目安）」で確かめてください', 'tax.furusatoDefault')}
       ${row('住宅ローン控除の最後の年分', ni(T.housingUntil, v => upT(n => { n.housingUntil = v }), { step: 1, ph: hu ? String(hu) : '' }), '入居の年から10年（2019/10〜2020年の入居などは13年）', 'tax.housingUntil')}
       ${row('住宅ローン控除の上限（万円/年）', ni(T.housingCap, v => upT(n => { n.housingCap = v }), { ph: '40' }), '年末残高×1%と、この額の小さいほう', 'tax.housingCap')}
       <div class="field full"><label>源泉徴収票の実績（検算用・円）</label>

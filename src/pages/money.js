@@ -1,5 +1,6 @@
 // お金：個人のバランスシート・将来キャッシュフロー・モンテカルロ（ツインが1,000通りの未来を生きる）・前提の編集
-import { html, useState, useMemo, useEffect, todayKey, fmtDate, keyToDate, man, pct, round, uuid, cls, ageAt, sum, birthdayIssue, isExpected } from '../lib.js'
+import { html, useState, useMemo, useEffect, todayKey, fmtDate, keyToDate, man, pct, round, uuid, cls, ageAt, sum, birthdayIssue, isExpected, lockIf } from '../lib.js'
+import { Ref, ChangeAt } from './money-ref.js'
 import { useStore, api } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, Modal, useLocal, go, Stat } from '../ui.js'
 import { Icon } from '../icons.js'
@@ -9,6 +10,9 @@ import { KIND_LABEL } from '../analysis.js'
 import { useSim, computeSim, currentPlan } from '../derived.js'
 import { stripLinked } from '../policies.js'
 import { LivingFromBook } from './money-living.js'
+import { PlanMap, ExpenseTable } from './money-plan-parts.js'
+import { Impact } from './money-impact.js'
+import { salaryMode, payoutMode } from '../flows-plus.js'
 import { PeopleIssues } from './common.js'
 import { useFin } from '../store.js'
 import { Kakei, Daily, TxBrowser } from './money-kakei.js'
@@ -20,10 +24,11 @@ import { Espp } from './money-espp.js'
 import { Dc } from './money-dc.js'
 import { AssetBook } from './money-book.js'
 import { IncomeTax } from './money-income.js'
+import { SalarySheet } from './money-salary.js'
 import { Payout } from './money-payout.js'
 import { Benefits } from './money-benefits.js'
 import { Subs } from './money-subs.js'
-import { RecordModal, AccountModal, detailLines, unitText } from './money-record.js'
+import { RecordModal, AccountModal, detailLines, unitText, lineAsOf } from './money-record.js'
 import { man1 } from '../fin.js'
 
 const KIND_COLOR = { cash: 'var(--s1)', fx: 'var(--s2)', invest: 'var(--s3)', pension: 'var(--s7)', realestate: 'var(--s4)', insurance: 'var(--s5)', other: 'var(--s6)', loan: 'var(--s8)', debt: 'var(--s2)' }
@@ -34,7 +39,7 @@ const manAxis = manTick
 const FIN_TABS = ['kakei', 'tx', 'daily', 'subs', 'assets', 'espp', 'dc', 'import']
 // 2段のタブ：いまの記録／これからの見通し。前の「キャッシュフロー」「シミュレーション」は「将来の見通し」に
 const TAB_NOW = [['bs', 'バランスシート'], ['kakei', '家計'], ['tx', '明細'], ['daily', '毎日の支出'], ['subs', 'サブスク'], ['assets', '資産の区分'], ['espp', '持株会'], ['dc', 'DC'], ['import', '取り込み']]
-const TAB_FUT = [['future', '将来の見通し'], ['income', '収入と税'], ['payout', '老後の受け取り'], ['benefits', '子育ての給付'], ['loan', '住宅ローン'], ['plan', '前提']]
+const TAB_FUT = [['future', '将来の見通し'], ['income', '収入と税'], ['salary', '年収シート'], ['payout', '老後の受け取り'], ['benefits', '子育ての給付'], ['loan', '住宅ローン'], ['plan', '前提']]
 const TAB_ALIAS = { cf: 'future', mc: 'future' }
 export function Money({ sub }) {
   const s = useStore()
@@ -56,9 +61,10 @@ export function Money({ sub }) {
     ${t === 'bs' && html`<${BalanceSheet} s=${s} sim=${sim} />`}
     ${t === 'future' && html`<${Future} s=${s} sim=${sim} />`}
     ${t === 'income' && html`<${IncomeTax} s=${s} sim=${sim} />`}
+    ${t === 'salary' && html`<${SalarySheet} s=${s} sim=${sim} />`}
     ${t === 'payout' && html`<${Payout} s=${s} sim=${sim} />`}
     ${t === 'benefits' && html`<${Benefits} s=${s} sim=${sim} />`}
-    ${t === 'loan' && html`<${LoanTab} s=${s} />`}
+    ${t === 'loan' && html`<${LoanTab} s=${s} sim=${sim} />`}
     ${t === 'plan' && html`<${PlanEditor} s=${s} sim=${sim} />`}
     ${fin && !finReady && (s.finError ? html`<div class="card errbox"><b>家計のデータを読み込めませんでした</b><p>${s.finError}</p></div>` : html`<div class="loading">家計のデータを読み込み中…</div>`)}
     ${fin && finReady && t === 'kakei' && html`<${Kakei} s=${s} />`}
@@ -108,16 +114,16 @@ function BalanceSheet({ s, sim }) {
   const totAt = Object.values(byKind).reduce((x, v) => x + v, 0)
   const debtAt = accounts.filter(a => a.kind === 'loan' || a.kind === 'debt').reduce((x, a) => x + Number(lbAt[a.id]?.amount || 0), 0)
   const snapLabel = d => `${d.slice(0, 4)}年${Number(d.slice(5, 7))}月（${Number(d.slice(5, 7))}/${Number(d.slice(8))}）`
-  const seed = () => api.addMany('ld_accounts', [['普通預金', 'cash'], ['定期預金', 'cash'], ['NISA', 'invest'], ['特定口座', 'invest'], ['確定拠出年金（DC）', 'pension'], ['自宅（時価の目安）', 'realestate'], ['住宅ローン', 'loan']].map(([name, kind]) => ({ name, kind, archived: false })))
-  if (!accounts.length) return html`<${Empty} icon="🏦" title="個人のバランスシート" text="預金・投資・年金・不動産・ローンなどの科目を作り、ときどき残高を記録します。純資産の推移と、キャッシュフローの出発点になります。"
+  const seed = () => api.addMany('ld_accounts', [['普通預金', 'cash'], ['定期預金', 'cash'], ['NISA', 'invest'], ['特定口座', 'invest'], ['確定拠出年金（DC）', 'pension'], ['自宅', 'realestate'], ['住宅ローン', 'loan']].map(([name, kind]) => ({ name, kind, archived: false })))
+  if (!accounts.length) return html`<${Empty} icon="🏦" title="個人のバランスシート" text="預金・投資・年金・自宅・ローンなどの科目を作り、ときどき残高を記録します。純資産の推移と、キャッシュフローの出発点になります。"
     action=${html`<div class="row-c"><button class="btn" onClick=${seed}>よく使う科目をまとめて作る</button><button class="btn ghost" onClick=${() => setAcc({ kind: 'cash' })}>1つずつ作る</button></div>`} />
-    ${acc && html`<${AccountModal} value=${acc} onClose=${() => setAcc(null)} />`}`
+    ${acc && html`<${AccountModal} value=${acc} balances=${s.ld_balances} onClose=${() => setAcc(null)} />`}`
   return html`
     <div class="stats">
       <${Stat} label="純資産" value=${man(fa.net)} delta=${prev ? man(last.net - prev.net, { sign: true }) : null} good=${prev ? last.net >= prev.net : null} sub=${prev ? `前回（${fmtDate(prev.d)}）比` : ''} />
       <${Stat} label="総資産" value=${man(fa.total)} />
       <${Stat} label="負債" value=${man(fa.debt)} />
-      <${Stat} label="金融資産（不動産を除く）" value=${man(fa.fin)} sub="シミュレーションの出発点" />
+      <${Stat} label="金融資産（自宅を除く）" value=${man(fa.fin)} sub="シミュレーションの出発点" />
       <${Stat} label="現預金（円）" value=${man(fa.cash)} sub=${[sim.flows[0] ? `生活費の ${round(fa.cash / (sim.flows[0].expense / 12), 1)}ヶ月分` : '', fa.fx ? `ほかに外貨預金 ${man(fa.fx)}` : ''].filter(Boolean).join('・')} />
     </div>
     <${NetWorthChart} s=${s} onRecord=${() => setRec(true)} onPick=${r => { const d = snaps.find(x => x.startsWith(r.ym)); if (d) { setAt(d === snaps[0] ? "" : d); document.getElementById("bs-table")?.scrollIntoView({ behavior: "smooth", block: "start" }) } }} />
@@ -129,9 +135,9 @@ function BalanceSheet({ s, sim }) {
         <p class="muted small" style="margin-top:8px">負債 ${man(debtAt)}・純資産 ${man(totAt - debtAt)}</p>
       <//>
     </div>
-    <p class="hint">住宅ローンは「住宅ローン」のタブで返済を計算し、将来の見通しでは返済額を住宅関連費（支出）に、残高を純資産から差し引いて出します。金融資産（出発点）からは差し引いていません。</p>
+    <p class="hint">住宅ローンは${Ref('loan')}で返済を計算し、将来の見通しでは返済額を住宅関連費（支出）に、残高を純資産から差し引いて出します。金融資産（出発点）からは差し引いていません。</p>
     ${rec && html`<${RecordModal} s=${s} onClose=${() => setRec(false)} />`}
-    ${acc && html`<${AccountModal} value=${acc} onClose=${() => setAcc(null)} />`}`
+    ${acc && html`<${AccountModal} value=${acc} balances=${s.ld_balances} onClose=${() => setAcc(null)} />`}`
   function BsTableFn() { return html`<${Card} id="bs-table" title="科目" sub=${at ? `${snapLabel(at)}時点の残高（その日までの最新の記録）` : '最新の残高'} pad=${false} right=${html`<select class="small" value=${at} onChange=${e => setAt(e.target.value)} title="いつの断面を見るか"><option value="">いま（最新）</option>${snaps.map(d => html`<option value=${d} selected=${at === d}>${snapLabel(d)}</option>`)}</select><button class="btn small ghost" onClick=${() => setAcc({ kind: 'cash' })}><${Icon} name="plus" size="14" /> 科目</button><button class="btn small" onClick=${() => setRec(true)}>残高を記録</button>`}>
       <div class="tbl-wrap"><table class="tbl">
         <thead><tr><th>科目</th><th>種類</th><th class="num">${at ? '残高' : '最新残高'}</th><th class="num" title=${prevKey ? `${snapLabel(prevKey)}との差` : ''}>前の月との差</th><th>記録日</th><th>推移</th></tr></thead>
@@ -141,7 +147,7 @@ function BalanceSheet({ s, sim }) {
           <td class=${cls('num small', dv != null && dv !== 0 && ((dv > 0) !== neg ? 'pos' : 'neg'))}>${dv == null || Math.abs(dv) < 0.005 ? '' : (neg ? (dv > 0 ? '−' : '＋') + man(Math.abs(dv)) : man(dv, { sign: true }))}</td>
           <td class=${cls('muted', v && at && v.as_of.slice(0, 7) !== at.slice(0, 7) && 'warn')} title=${v && at && v.as_of.slice(0, 7) !== at.slice(0, 7) ? 'この月の記録がないので、それより前の最新の記録' : ''}>${v ? fmtDate(v.as_of) : ''}</td>
           <td><${Spark} values=${hist.slice(-12)} color=${KIND_COLOR[a.kind]} width=${90} height=${24} /></td></tr>
-          ${lines && open[a.id] && lines.map(l => html`<tr class="sub-line"><td><span class="ind">${l.name}</span> <small class="muted">${unitText(l, l)}</small></td><td class="muted small">${l.ccy !== 'JPY' ? `${l.ccy}建て` : ''}</td><td class="num small">${l.yen != null ? man1(l.yen) : '—'}</td><td></td><td class="muted small">${v.detail.fx?.[l.ccy] ? `1${l.ccy}＝${v.detail.fx[l.ccy]}円` : ''}</td><td></td></tr>`)}` })}</tbody>
+          ${lines && open[a.id] && lines.map(l => html`<tr class="sub-line"><td><span class="ind">${l.name}</span> <small class="muted">${unitText(l, l)}</small></td><td class="muted small">${l.ccy !== 'JPY' ? `${l.ccy}建て` : ''}</td><td class="num small">${l.yen != null ? man1(l.yen) : '—'}</td><td></td><td class="muted small">${(() => { const ld = lineAsOf(v, (v.detail.lines || []).find(x => x.id === l.id)); return ld && ld !== v.as_of ? html`<span class="warn-i" title="この内訳は前の記録の値を引き継いでいます">${fmtDate(ld)}</span><br />` : '' })()}${v.detail.fx?.[l.ccy] ? `1${l.ccy}＝${v.detail.fx[l.ccy]}円` : ''}</td><td></td></tr>`)}` })}</tbody>
       </table></div>
     <//>` }
 }
@@ -154,7 +160,7 @@ const NW_GROUPS = [
   { key: 'espp', label: '持株', color: 'var(--s1)', test: a => a.kind === 'invest' && /持株/.test(a.name) },
   { key: 'ins', label: '保険', color: 'var(--s6)', test: a => a.kind === 'insurance' },
   { key: 'other', label: 'その他の資産', color: 'var(--s7)', test: a => a.kind === 'other' },
-  { key: 'home', label: '不動産', color: 'var(--s5)', test: a => a.kind === 'realestate', off: true },
+  { key: 'home', label: '自宅', color: 'var(--s5)', test: a => a.kind === 'realestate', off: true },
   { key: 'loan', label: '住宅ローン', color: 'var(--s8)', neg: true, test: a => a.kind === 'loan' },
   { key: 'debt', label: 'その他の負債', color: '#f0a3a3', neg: true, test: a => a.kind === 'debt' },
 ]
@@ -284,13 +290,16 @@ function PlanEditor({ s, sim }) {
   const T = (o, k, get) => html`<input class="cell-in" value=${o[k]} onInput=${e => upd(n => { get(n)[k] = e.target.value })} />`
   return html`
     <div class="savebar ${dirty ? 'on' : ''}"><span>${dirty ? '未保存の変更があります' : sim.plan.sample ? 'いまはサンプル値です。下の数字を自分の値に直して「保存」' : '保存済み'}</span><span class="muted small">試算：${preview.det.dep ? `${preview.det.dep}歳で資産が尽きる` : `${preview.det.endAge}歳時点の資産 ${man(preview.det.endAssets)}`}・リタイア時 ${man(preview.det.atRetire)}</span><span style="flex:1"></span>${dirty && html`<button class="btn ghost small" onClick=${discard}>変更を捨てる</button>`}<button class="btn ghost small" onClick=${reset}>初期値に戻す</button><button class="btn small" disabled=${!dirty} onClick=${save}>保存</button></div>
+    <${PlanMap} salOn=${salaryMode(p)} />
+    ${dirty && html`<${Impact} aLabel="保存済みの前提" bLabel="いま画面で直している前提" a=${sim.det} b=${preview.det} retire=${s.profile.retire_age || 65} title="保存していない変更で、見通しがどう変わるか" note="保存すると、将来の見通しが「後」の値になります" />`}
     <div class="grid g-3">
       <${Card} title="基本">
         <div class="form">
           <div class="field"><label>シミュレーションの終わり</label><div class="inp-u"><input type="number" value=${p.endAge} onInput=${e => upd(n => { n.endAge = Number(e.target.value) })} /><span>歳</span></div></div>
           <div class="field"><label>インフレ率</label><div class="inp-u"><input type="number" step="0.1" value=${p.inflation} onInput=${e => upd(n => { n.inflation = Number(e.target.value) })} /><span>%/年</span></div></div>
-          <div class="field"><label>期待リターン（運用資産全体${p.buckets ? '。区分ごとの前提があればそちらを使う' : ''}）</label><div class="inp-u"><input type="number" step="0.1" value=${p.returnMean} onInput=${e => upd(n => { n.returnMean = Number(e.target.value) })} /><span>%/年</span></div></div>
+          <div class="field"><label>想定の利回り（運用資産全体${p.buckets ? '。区分ごとの前提があればそちらを使う' : ''}）</label><div class="inp-u"><input type="number" step="0.1" value=${p.returnMean} onInput=${e => upd(n => { n.returnMean = Number(e.target.value) })} /><span>%/年</span></div></div>
           <div class="field"><label>変動の大きさ（標準偏差）</label><div class="inp-u"><input type="number" step="0.5" value=${p.returnVol} onInput=${e => upd(n => { n.returnVol = Number(e.target.value) })} /><span>%</span></div></div>
+          ${p.buckets && html`<div class="field full"><p class="hint" style="margin:0">この利回りと変動は、下の「区分ごとの前提」で空欄にした区分（投信・DC など）だけに使います。区分に値を入れたときは、そちらが優先です。${Ref('future')}のスライダー（想定の利回り・変動）は、その場で同じ差を足して試すだけで、「この条件で保存」を押すとここに書き込まれます。</p></div>`}
           <div class="field full"><label>出発点の金融資産</label><div class="inp-u"><input type="number" placeholder=${`空欄ならバランスシートから（いま ${man(sim.fa.fin)}）`} value=${p.initialAssets ?? ''} onInput=${e => upd(n => { n.initialAssets = e.target.value === '' ? null : Number(e.target.value) })} /><span>万円</span></div></div>
           <label class="check full"><input type="checkbox" checked=${p.includeEvents} onChange=${e => upd(n => { n.includeEvents = e.target.checked })} /> 未来年表の出来事の「費用」を支出に入れる</label>
         </div>
@@ -301,38 +310,27 @@ function PlanEditor({ s, sim }) {
         <${EduUnits} p=${p} upd=${upd} />
       <//>
     </div>
-    <${Card} title="収入（手取り・万円/年）" sub=${`年齢は本人の年齢（いま ${age}歳）。伸び率は毎年の増加率`} pad=${false}>
+    <${Card} title="収入（手取り・万円/年）" sub=${`年齢は本人の年齢（いま ${age}歳）。伸び率は毎年の増加率。${salaryMode(p) ? '本人の給与は年収シートの額面から計算するので、ここではパートナー・その他の収入を入れる' : ''}`} pad=${false}>
       <div class="tbl-wrap"><table class="tbl edit">
         <thead><tr><th>名前</th><th>誰の</th><th>種類</th><th class="num">金額</th><th class="num">何歳から</th><th class="num">何歳まで</th><th class="num">伸び率%</th><th></th></tr></thead>
-        <tbody>${p.incomes.map((x, i) => html`<tr>
-          <td>${T(x, 'name', n => n.incomes[i])}</td>
-          <td><select class="cell-in" value=${x.who} onChange=${e => upd(n => { n.incomes[i].who = e.target.value })}>${[['self', '本人'], ['partner', 'パートナー'], ['other', 'その他']].map(([k, l]) => html`<option value=${k} selected=${x.who === k}>${l}</option>`)}</select></td>
+        <tbody>${p.incomes.map((x, i) => { const off = salaryMode(p) && x.who === 'self' && x.type === 'work'; return html`<tr class=${off ? 'row-from' : ''}>
+          <td>${lockIf(off, T(x, 'name', n => n.incomes[i]))}${off && html`<div class="from-note">${Ref('salary')}より（本人の給与は年収シートの額面から計算するので、この行は使っていません）</div>`}</td>
+          ${lockIf(off, html`<td><select class="cell-in" value=${x.who} onChange=${e => upd(n => { n.incomes[i].who = e.target.value })}>${[['self', '本人'], ['partner', 'パートナー'], ['other', 'その他']].map(([k, l]) => html`<option value=${k} selected=${x.who === k}>${l}</option>`)}</select></td>
           <td><select class="cell-in" value=${x.type} onChange=${e => upd(n => { n.incomes[i].type = e.target.value })}>${[['work', '勤労'], ['pension', '年金'], ['other', 'その他']].map(([k, l]) => html`<option value=${k} selected=${x.type === k}>${l}</option>`)}</select></td>
-          <td>${N(x, 'amount', { get: n => n.incomes[i] })}</td><td>${N(x, 'from', { get: n => n.incomes[i] })}</td><td>${N(x, 'to', { get: n => n.incomes[i] })}</td><td>${N(x, 'growth', { get: n => n.incomes[i], step: 0.1 })}</td>
-          <td><button class="icon-btn" onClick=${() => upd(n => { n.incomes.splice(i, 1) })} aria-label="削除">✕</button></td></tr>`)}</tbody>
+          <td>${N(x, 'amount', { get: n => n.incomes[i] })}</td><td>${N(x, 'from', { get: n => n.incomes[i] })}</td><td>${N(x, 'to', { get: n => n.incomes[i] })}</td><td>${N(x, 'growth', { get: n => n.incomes[i], step: 0.1 })}</td>`)}
+          <td><button class="icon-btn" onClick=${() => upd(n => { n.incomes.splice(i, 1) })} aria-label="削除">✕</button></td></tr>` })}</tbody>
       </table></div>
       <div class="card-f"><button class="btn small soft" onClick=${() => upd(n => { n.incomes.push({ id: uuid(), name: '収入', who: 'self', type: 'other', amount: 0, from: age, to: age + 10, growth: 0 }) })}><${Icon} name="plus" size="14" /> 収入を追加</button></div>
     <//>
+    <${ExpenseTable} s=${s} p=${p} upd=${upd} age=${age} rows=${preview.det.rows} retire=${s.profile.retire_age || 65} />
     <${LivingFromBook} s=${s} p=${p} upd=${upd} age=${age} />
-    <${Card} title="支出（万円/年）" sub="インフレ連動にした項目は、インフレ率で毎年増えます。教育費・未来の出来事の費用は自動で入るので、ここには入れない" pad=${false}>
-      <div class="tbl-wrap"><table class="tbl edit">
-        <thead><tr><th>名前</th><th>種類</th><th class="num">金額</th><th class="num">何歳から</th><th class="num">何歳まで</th><th style="text-align:center">インフレ連動</th><th></th></tr></thead>
-        <tbody>${p.expenses.map((x, i) => html`<tr>
-          <td>${T(x, 'name', n => n.expenses[i])}</td>
-          <td><select class="cell-in" value=${x.type} onChange=${e => upd(n => { n.expenses[i].type = e.target.value })}>${Object.entries(EXPENSE_TYPES).map(([k, l]) => html`<option value=${k} selected=${x.type === k}>${l}</option>`)}</select></td>
-          <td>${N(x, 'amount', { get: n => n.expenses[i] })}</td><td>${N(x, 'from', { get: n => n.expenses[i] })}</td><td>${N(x, 'to', { get: n => n.expenses[i] })}</td>
-          <td><input type="checkbox" checked=${x.inflate} onChange=${e => upd(n => { n.expenses[i].inflate = e.target.checked })} /></td>
-          <td><button class="icon-btn" onClick=${() => upd(n => { n.expenses.splice(i, 1) })} aria-label="削除">✕</button></td></tr>`)}</tbody>
-      </table></div>
-      <div class="card-f"><button class="btn small soft" onClick=${() => upd(n => { n.expenses.push({ id: uuid(), name: '支出', type: 'other', amount: 0, from: age, to: age + 10, inflate: true }) })}><${Icon} name="plus" size="14" /> 支出を追加</button></div>
-    <//>
     <${HousingCard} s=${s} p=${p} upd=${upd} sim=${preview} age=${age} />
     <${BucketsCard} s=${s} p=${p} upd=${upd} sim=${preview} />
     <${Card} title="一時的な収入・支出（万円）" sub="退職金・相続・保険の満期（＋）、住宅の頭金など（−）。未来年表の出来事の費用は自動で入ります" pad=${false}>
       <div class="tbl-wrap"><table class="tbl edit">
         <thead><tr><th>名前</th><th class="num">何歳のとき</th><th class="num">金額（＋収入／−支出）</th><th></th></tr></thead>
-        <tbody>${p.oneoffs.map((x, i) => html`<tr><td>${T(x, 'name', n => n.oneoffs[i])}</td><td>${N(x, 'age', { get: n => n.oneoffs[i] })}</td><td>${N(x, 'amount', { get: n => n.oneoffs[i] })}</td>
-          <td><button class="icon-btn" onClick=${() => upd(n => { n.oneoffs.splice(i, 1) })} aria-label="削除">✕</button></td></tr>`)}</tbody>
+        <tbody>${p.oneoffs.map((x, i) => { const off = payoutMode(p) && /退職/.test(x.name || ''); return html`<tr class=${off ? 'row-from' : ''}>${lockIf(off, html`<td>${T(x, 'name', n => n.oneoffs[i])}${off && html`<div class="from-note">${Ref('payout')}より（退職金は老後の受け取りの退職金の表・パターンで計算するので、この行は使っていません）</div>`}</td><td>${N(x, 'age', { get: n => n.oneoffs[i] })}</td><td>${N(x, 'amount', { get: n => n.oneoffs[i] })}</td>`)}
+          <td><button class="icon-btn" onClick=${() => upd(n => { n.oneoffs.splice(i, 1) })} aria-label="削除">✕</button></td></tr>` })}</tbody>
       </table></div>
       <div class="card-f"><button class="btn small soft" onClick=${() => upd(n => { n.oneoffs.push({ id: uuid(), name: '一時金', age: age + 5, amount: 0 }) })}><${Icon} name="plus" size="14" /> 追加</button></div>
     <//>`

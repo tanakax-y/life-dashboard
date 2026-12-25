@@ -1699,6 +1699,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 .rec-name { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .rec-when { color: var(--muted); font-size: 11.5px; }
 .rec-when.warn { color: #b7791f; font-weight: 600; }
+.warn-t { color: #b7791f; font-size: 11.5px; font-weight: 600; display: block; margin-top: 2px; }
 .rec-row input { width: 100%; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border2); background: var(--surface); text-align: right; }
 .rec-row input.edited { border-color: var(--accent); background: var(--accent-weak); }
 .rec-shares { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -1742,7 +1743,11 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 .tbl.edit td.pol-name { min-width: 170px; }
 /* 家計：支出の日・月・年を横一列に */
 .spend3 { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr); gap: 14px; }
-.spend3 > div { min-width: 0; }
+.spend3 { grid-template-rows: auto auto auto; row-gap: 0; }
+.spend3 > div { min-width: 0; display: grid; grid-row: span 3; grid-template-rows: subgrid; align-content: start; }
+.spend3 > div > * { min-width: 0; }
+.spend3 .legend { margin: 6px 0 0; }
+.spend3 > div > .muted.small { margin-top: 6px; }
 .spend3 .sub-h { margin: 4px 0 2px; font-size: 13px; }
 .spend3 .sub-h small { font-weight: 400; margin-left: 4px; }
 .month-nav.small b { min-width: 6.5em; font-size: 13px; }
@@ -1765,3 +1770,158 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 .gr-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .gr-t small { margin-left: 4px }
 .gr-row select { max-width: 9.5em; font-size: 12px }
+@media (max-width: 900px) { .spend3 { grid-template-columns: minmax(0, 1fr); } .spend3 > div { margin-bottom: 14px; } }
+.bal-hist td { vertical-align: top; }
+.bal-hist .cell-in[type=date] { width: 140px; }
+.bh-lines { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
+.warn-i { color: #b7791f; }
+.bal-hist th:first-child { width: 150px; } .bal-hist th:nth-child(2) { width: 110px; } .bal-hist th:last-child { width: 32px; }
+/* 年収シート */
+.card .tbl-wrap.sal-wrap { max-height: 76vh; }
+.sal-tbl thead th { position: sticky; background: var(--surface); z-index: 2; }
+.sal-tbl thead tr:first-child th { top: 0; height: 22px; }
+.sal-tbl thead tr:nth-child(2) th { top: 22px; box-shadow: inset 0 -1px 0 var(--border); }
+.sal-tbl thead th.sticky-c { z-index: 3; }
+
+
+.sal-tbl td, .sal-tbl th { padding: 3px 5px; white-space: nowrap; }
+.sal-tbl .sal-in { background: color-mix(in oklab, #f2d43a 16%, var(--surface)); border: 1px solid transparent; border-radius: 4px; padding: 2px 4px; text-align: right; }
+.sal-tbl .sal-in:focus { border-color: var(--accent); outline: none; }
+.sal-tbl .sal-in::placeholder { color: var(--text3); font-style: italic; }
+.sal-tbl .sal-memo { width: 140px; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 2px 4px; }
+.sal-tbl .sal-memo:focus { border-color: var(--accent); background: var(--surface); }
+.sal-tbl tr.proj td:not(.sticky-c) { font-style: italic; }
+.sal-tbl tr.proj td.b { font-weight: 500; }
+.sal-tbl .sal-gross { background: color-mix(in oklab, var(--accent) 6%, transparent); }
+.sal-tbl th.gs-h { white-space: normal; min-width: 80px; max-width: 110px; line-height: 1.25; vertical-align: bottom; }
+.sal-tbl tr.now td.sticky-c { background: color-mix(in oklab, var(--accent) 10%, var(--surface)); }
+
+/* ---- 入力欄と自動の値を見分ける（お金ボード共通）：黄色い欄＝入力、白地の数字＝自動・計算 ---- */
+:root { --inp: color-mix(in oklab, #f2d43a 14%, var(--surface)); --inp-b: color-mix(in oklab, #c9a800 30%, transparent); }
+.tbl.edit input.cell-in, .fld input.cell-in, .tbl.edit textarea.cell-in { background: var(--inp); border-color: var(--inp-b); }
+.tbl.edit input.cell-in:focus, .fld input.cell-in:focus { background: var(--surface); border-color: var(--accent); }
+.tbl.edit select.cell-in { border-color: var(--border2); background: var(--surface); }
+.tbl.edit input.cell-in::placeholder { color: var(--text2); font-style: italic; opacity: .75; }
+.auto-v { font-variant-numeric: tabular-nums; color: var(--text2); }
+.auto-v.struck { text-decoration: line-through; color: var(--muted); }
+.good-t { color: var(--good-ink); } .bad-t { color: var(--critical); }
+
+/* 区分ごとの前提：ラベル・入力・単位を1つのまとまりに */
+.fset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.fld { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12.5px; }
+.fld-l { color: var(--text2); }
+.fld-u { color: var(--muted); font-size: 11.5px; }
+.tbl.edit .fld .cell-in.num { display: inline-block; margin: 0; }
+.tbl.edit .fld select.cell-in { width: auto; min-width: 0; }
+.bk-tbl td { vertical-align: middle; padding-top: 8px; padding-bottom: 8px; }
+.bk-tbl td:nth-child(4) { min-width: 210px; }
+.nowrap { white-space: nowrap; }
+
+/* 前提の地図 */
+.plan-map { padding: 0; margin-bottom: 14px; }
+.plan-map > summary { cursor: pointer; padding: 12px 16px; list-style: none; }
+.plan-map > summary::before { content: '▸ '; color: var(--muted); }
+.plan-map[open] > summary::before { content: '▾ '; }
+.plan-map-b { padding: 0 16px 14px; }
+.plan-flow { margin: 0 0 10px 18px; padding: 0; font-size: 13px; line-height: 1.7; }
+.tag-here { display: inline-block; padding: 1px 7px; border-radius: 6px; background: var(--accent-weak); color: var(--accent-ink); font-size: 12px; margin-right: 4px; }
+.plan-map td a { margin-right: 8px; white-space: nowrap; }
+
+/* 使っていない行 */
+.row-off td { opacity: .55; }
+.row-off td:first-child { opacity: 1; }
+.row-off td:first-child .cell-in { opacity: .55; text-decoration: line-through; }
+.off-note { font-size: 11.5px; color: var(--serious); padding: 0 8px 2px; }
+
+/* 支出の表 */
+.exp-tbl .src-c { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hint-box { margin: 0 16px 10px; padding: 10px 14px; border-radius: 10px; background: var(--surface2); font-size: 12.5px; line-height: 1.7; }
+.hint-box p { margin: 0 0 4px; }
+.liv-shape { padding: 0 16px 8px; }
+.btn.tiny { padding: 2px 8px; font-size: 11.5px; margin-right: 4px; }
+
+/* 変えると、どこがどう変わるか */
+.imp-cols { display: grid; grid-template-columns: minmax(220px, 1fr) 2fr; gap: 16px; padding: 0 16px 10px; }
+@media (max-width: 900px) { .imp-cols { grid-template-columns: 1fr; } }
+.imp-h { font-size: 12px; color: var(--text2); font-weight: 600; margin: 4px 0 6px; }
+.imp-tbl td.num { white-space: nowrap; }
+.imp-ret td { background: var(--accent-weak); }
+.note-line { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; background: var(--surface2); font-size: 12.5px; color: var(--text2); }
+
+/* ほかのタブの値を使うとき：「〇〇から」のリンクと「変えるときは 〇〇 →」 */
+a.ref { color: var(--accent-ink); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--accent) 40%, transparent); text-underline-offset: 2px; }
+a.ref:hover { text-decoration-color: var(--accent); }
+a.ref-go { display: inline-block; padding: 0 8px; border-radius: 6px; background: var(--accent-weak); color: var(--accent-ink); font-size: 12px; white-space: nowrap; text-decoration: none; }
+a.ref-go:hover { filter: brightness(.96); }
+.retire-note { display: grid; gap: 2px; margin: -2px 0 10px; padding: 8px 10px; border-radius: 8px; background: var(--surface2); }
+.save-list { margin-top: 10px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border2); }
+.save-list ul { margin: 4px 0 4px 18px; padding: 0; line-height: 1.7; }
+.loan-cmp tr.picked td { background: color-mix(in oklab, var(--accent) 10%, var(--surface)); }
+.loan-cmp tr.picked td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.tbl.edit.inl td { white-space: nowrap; }
+.tbl.edit.inl .cell-in.num { display: inline-block; width: 110px; margin-right: 4px; }
+.imp-ab { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 0 16px 10px; font-size: 12.5px; }
+.imp-ab i { display: inline-block; width: 18px; height: 0; border-top: 2px dashed var(--muted2); vertical-align: middle; margin-right: 6px; }
+.imp-ab i.ab-b { border-top: 2px solid var(--s1); }
+.imp-c { white-space: nowrap; line-height: 1.35; }
+.imp-tbl td { vertical-align: top; }
+.rsv-ctl { padding: 0 16px 8px; }
+.rsv-tbl td.rsv-best { background: color-mix(in oklab, var(--s3) 16%, var(--surface)); }
+.rsv-tbl tr.rsv-base td { background: var(--surface2); }
+.rsv-read { margin: 10px 16px; padding: 10px 14px; border-radius: 10px; background: var(--surface2); line-height: 1.7; }
+.rsv-grid { padding: 0 16px 8px; }
+.rsv-grid .tbl { width: auto; }
+.rsv-cell { min-width: 84px; }
+.rsv-grid .imp-h select { display: inline-block; width: auto; margin: 0 4px; padding: 2px 6px; }
+.sal-tbl .sal-in.est { font-style: italic; color: var(--text2); }
+.sal-tbl td.i { font-style: italic; }
+.sal-tbl .sal-pos { width: 56px; }
+.sal-tbl .sal-grade { width: 40px; }
+.sal-tbl .sal-pos, .sal-tbl .sal-grade { min-width: 0; padding-left: 3px; padding-right: 3px; font-size: 11px; }
+/* 入力欄は薄い黄色（選択も）。ほかのタブから引用していて、ここで直せない欄は白（枠はそのまま）で、入力できない */
+.tbl.edit select.cell-in, .fld select.cell-in { background: var(--inp); border-color: var(--inp-b); }
+input:disabled, select:disabled, textarea:disabled,
+.tbl.edit input.cell-in:disabled, .tbl.edit select.cell-in:disabled, .fld input.cell-in:disabled, .fld select.cell-in:disabled, .sal-tbl .sal-in:disabled {
+  background: var(--surface) !important; border-color: var(--border) !important; color: var(--text2); cursor: not-allowed; opacity: 1; -webkit-text-fill-color: var(--text2);
+}
+.from-note { font-size: 11.5px; color: var(--text2); padding: 2px 4px 0; white-space: normal; }
+.from-note a.ref { font-weight: 600; }
+.row-from td { background: color-mix(in oklab, var(--surface2) 60%, transparent); }
+/* アプリ全体：入力欄・選択は薄い黄色 */
+.field input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]), .field select, .field textarea,
+.inp-u input, input.cell-in:not([type=checkbox]), select.cell-in, textarea.cell-in, .sal-tbl .sal-memo {
+  background: var(--inp); border-color: var(--inp-b);
+}
+.tbl .use-c { text-align: center; position: sticky; left: 0; background: var(--surface); z-index: 1; }
+.tbl tr.now .use-c { background: inherit; }
+.back-act { display: block; margin: 2px auto 0; white-space: nowrap; }
+.tiny { font-size: 10.5px; }
+.card .tbl-wrap.full-h { max-height: none; }
+/* 年ごとの明細：年・年齢は横にスクロールしても残す。列は金額に合わせて狭く、見出しは折り返す */
+.tbl.fut td { padding: 4px 6px; }
+.tbl.fut thead tr:nth-child(2) th { white-space: normal; max-width: 64px; min-width: 40px; line-height: 1.25; vertical-align: bottom; padding: 4px 6px; font-size: 11px; }
+.tbl.fut th.sub-col { max-width: 76px; }
+.tbl.fut th.grp { white-space: nowrap; height: 26px; box-sizing: border-box; }
+.tbl.fut .stk1, .tbl.fut .stk2 { position: sticky; z-index: 1; background: var(--surface); }
+.tbl.fut .stk1 { left: 0; min-width: 44px; width: 44px; }
+.tbl.fut .stk2 { left: 44px; min-width: 36px; width: 36px; box-shadow: inset -1px 0 0 var(--line); }
+.tbl.fut thead tr th.stk1, .tbl.fut thead tr th.stk2 { z-index: 5; left: 0; background: var(--surface); }
+.tbl.fut thead tr th.stk2 { left: 44px; }
+.tbl.fut tr.now td.stk1, .tbl.fut tr.now td.stk2 { background: color-mix(in srgb, var(--s1) 6%, var(--surface)); }
+.tbl.fut tr.click:hover td.stk1, .tbl.fut tr.click:hover td.stk2 { background: var(--surface2); }
+.tbl.fut .kid-c, .tbl.fut .kid-h { white-space: nowrap; }
+/* まとまり：上の段の見出しが下の段のどこまでかを、左の線と交互の色で */
+.tbl.fut .gs { border-left: 2px solid var(--border2); }
+.tbl.fut th.grp.gb1, .tbl.fut thead th.gb1 { background: color-mix(in srgb, var(--s1) 7%, var(--surface)); }
+.tbl.fut th.grp { border-bottom: 2px solid var(--border2); }
+.tbl.fut .grp-l { font-weight: 700; color: var(--text); }
+.tbl.fut thead tr th.ps0 { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); border-top: 3px solid var(--accent); }
+.tbl.fut thead tr th.ps1 { background: color-mix(in srgb, var(--s3) 12%, var(--surface)); border-top: 3px solid var(--s3); }
+.tbl.fut .pstart { border-left: 2px dotted var(--accent); }
+.tbl.fut .pend { border-right: 2px dotted var(--accent); }
+.tbl.fut .sub-close { font-weight: 700; white-space: nowrap; }
+/* このページで決めた額が入っているマス */
+.tbl.fut td.mine { background: color-mix(in srgb, var(--s2) 16%, transparent); }
+.tbl.fut th.mine-h::before { content: '●'; color: var(--s2); font-size: 9px; margin-right: 2px; }
+.mine-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; background: color-mix(in srgb, var(--s2) 30%, transparent); }
+.fut-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 0 16px 8px; }

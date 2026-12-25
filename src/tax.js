@@ -163,7 +163,8 @@ export function annualTax(input) {
   const base = itRaw - hIt
   // 2024年分だけの定額減税（所得税3万×本人・同一生計配偶者・扶養親族。合計所得1,805万以下）
   const teigaku = y === 2024 && total <= 18050000 ? 30000 * (1 + (Number(input.teigakuPeople) || 0)) : 0
-  const incomeTax = Math.max(0, floorTo(base * (1 + FUKKO), 100) - teigaku)
+  // 定額減税は所得税（復興税の前）から引き、復興特別所得税は引いたあとの額に 2.1%
+  const incomeTax = floorTo(Math.max(0, base - teigaku) * (1 + FUKKO), 100)
   // 住民税
   const dedJ = social + lifeJ + quakeJ + med + fuyoJ + spJ + kisoJ
   const taxableJ = floorTo(Math.max(0, total - dedJ), 1000)
@@ -263,6 +264,9 @@ export function salaryMonths(sal, year) {
     months.push({ ym, pay: Math.round(pay) })
   }
   const bYear = Number(sal.bonusYear) || lastY
-  const bonuses = (sal.bonuses || []).map(b => ({ ym: `${year}-${String(b.month).padStart(2, '0')}`, amount: Math.round((Number(b.amount) || 0) * (year > bYear ? (1 + g) ** (year - bYear) : 1)) }))
+  // 年ごとの賞与（年収シートから）：その年か、それより前でいちばん近い年の額。最後の年より後は昇給率で伸ばす
+  const bys = sal.bonusByYear ? Object.keys(sal.bonusByYear).map(Number).filter(y => y <= year) : []
+  const src = bys.length ? { list: sal.bonusByYear[Math.max(...bys)], from: Math.max(...bys) } : { list: sal.bonuses || [], from: bYear }
+  const bonuses = src.list.map(b => ({ ym: `${year}-${String(b.month).padStart(2, '0')}`, amount: Math.round((Number(b.amount) || 0) * (year > src.from ? (1 + g) ** (year - src.from) : 1)) }))
   return { months, bonuses }
 }

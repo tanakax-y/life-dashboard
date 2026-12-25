@@ -1,5 +1,6 @@
 // お金：確定拠出年金（DC）。月ごとの評価額・掛金の累計（元本）は ld_asset_book の bucket 'dc'（万円）。実績のあとは月ごとに試算する
 import { html, useState, useMemo, useEffect, useRef, cls, round, ageAt } from '../lib.js'
+import { Ref, ChangeAt } from './money-ref.js'
 import { api } from '../store.js'
 import { Card, Stat, Tabs, Modal, Empty, useLocal } from '../ui.js'
 import { LineChart, Columns, manTick } from '../charts.js'
@@ -78,7 +79,7 @@ export function Dc({ s }) {
           series=${[{ name: '評価額', color: 'var(--s7)', points: actV.filter(r => r.value != null).map(r => ({ x: ymTs(r.ym), y: r.value })) }, { name: '評価額（試算）', color: 'var(--s7)', dash: '5 4', points: [...join, ...fcV].map(r => ({ x: ymTs(r.ym), y: r.value })) }, { name: '掛金の累計', color: 'var(--s7)', dash: '2 3', width: 1.2, points: view.filter(r => r.cost != null).map(r => ({ x: ymTs(r.ym), y: r.cost })) }]}
           tipFmt=${x => { const r = view.find(q => ymTs(q.ym) === x); return r && html`<b>${ymLabel(r.ym)}${r.forecast ? '（試算）' : ''}</b><div>評価額 ${man1(r.value)}</div><div>掛金の累計 ${man1(r.cost)}</div><div>運用益 ${man1(r.value - r.cost, { sign: true })}</div>` }} />
       <//>
-      <${Card} title="年ごとの運用益" sub="評価額の増加 − 掛金・万円。薄い棒は試算を含む年。持株会・証券口座の年ごとの運用益は「資産の区分」に">
+      <${Card} title="年ごとの運用益" sub=${html`評価額の増加 − 掛金・万円。薄い棒は試算を含む年。持株会・証券口座の年ごとの運用益は${Ref('book')}に`}>
         <${Columns} height=${240} data=${years.map(([y, o]) => ({ x: Number(y), label: y.slice(2), value: o.gain, color: o.fc ? 'color-mix(in srgb, var(--s7) 45%, transparent)' : undefined, o }))} yFmt=${v => round(v, 0)} color="var(--s7)"
           tipFmt=${d => html`<b>${d.x}年${d.o.fc ? '（試算を含む）' : ''}</b><div>運用益 ${man1(d.o.gain, { sign: true })}</div><div>掛金 ${man1(d.o.flow)}</div>`} />
       <//>
