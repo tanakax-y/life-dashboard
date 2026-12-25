@@ -1,5 +1,6 @@
 // お金・前提：前提の地図（どの数字がどこから来て、見通しのどこに効くか）と、支出の表（自動の値と手で直す値を分ける）
-import { html, useState, uuid, man } from '../lib.js'
+import { html, useState, uuid, man, lockIf, cls } from '../lib.js'
+import { Ref } from './money-ref.js'
 import { Card, go } from '../ui.js'
 import { Icon } from '../icons.js'
 import { BalanceBars, manTick } from '../charts.js'
@@ -48,6 +49,10 @@ export function LivingShape({ rows, retire }) {
 
 const num = v => (v === '' || v == null ? null : Number(v))
 const autoOf = e => (e.book ? Number(e.auto ?? e.amount) : null)
+// 万円の表示：小数第1位まで（計算の端数 21.849999… を出さない）
+const f1 = v => (v == null || isNaN(v) ? '' : String(Math.round(Number(v) * 10) / 10))
+// 別の表から入るので、この行は使わない：住宅ローンの住宅関連費の表・子育ての給付の保険の表
+const offOf = (p, x) => (x.type === 'housing' && Array.isArray(p.housing) ? 'loan' : x.type === 'insurance' && p.policies?.length ? 'benefits' : null)
 
 export function ExpenseTable({ p, upd, age, rows, retire }) {
   const [hint, setHint] = useState(false)
@@ -63,24 +68,24 @@ export function ExpenseTable({ p, upd, age, rows, retire }) {
   return html`<${Card} title="支出（万円/年・いまのお金の価値で）" sub=${`いまの年齢 ${age}歳で入っている生活費・ゆとり費 ${Math.round(total)}万円/年。インフレ連動の行は、この額からインフレ率で毎年増えます。教育費・住宅ローン・保険・未来年表の出来事の費用は別の表から自動で入るので、ここには入れない`} pad=${false}
       right=${html`<button class="btn small ghost" onClick=${() => setHint(!hint)}>${hint ? '閉じる' : '使い方'}</button>`}>
     ${hint && html`<div class="hint-box">
-      <p><b>黄色い欄が入力欄</b>、白い数字は自動で入った値です。家計の実績から作った行は「実績から」に自動の額が入り、その右の欄に数字を入れるとそちらを使います（空欄に戻すと自動の額）。</p>
+      <p><b>黄色い欄が入力欄</b>、白い数字は自動で入った値です。<b>白い欄</b>は、ほかのタブの表から入るのでこの行は使わず、入力もできません（「〇〇より」のリンク先で変えます）。家計の実績から作った行は「実績から」に自動の額が入り、その右の欄に数字を入れるとそちらを使います（空欄に戻すと自動の額）。</p>
       <p><b>年齢で額を変える</b>：行の「分ける」で同じ項目を2行にして、何歳から何歳までを分けます。例：子どもが独立したら食費を減らす → 「生活費：食費」を分けて、独立後の行の額を下げる。</p>
       <p><b>将来の見通しの「生活費・ゆとり費を増減」</b>は、この表の生活費・ゆとり費の行を全部まとめて同じ割合で増減して試すものです（毎年の伸び率ではなく、額の水準）。</p>
     </div>`}
     <${LivingShape} rows=${rows} retire=${retire} />
     <div class="tbl-wrap"><table class="tbl edit exp-tbl">
       <thead><tr><th>名前</th><th>種類</th><th class="num">実績から<br /><small>（自動）</small></th><th class="num">使う額<br /><small>（入力・直す）</small></th><th class="num">何歳から</th><th class="num">何歳まで</th><th style="text-align:center">インフレ<br />連動</th><th>出どころ</th><th></th></tr></thead>
-      <tbody>${p.expenses.map((x, i) => { const au = autoOf(x), over = x.book && x.override != null; return html`<tr class=${age > x.to ? 'muted' : ''}>
-        <td><input class="cell-in" value=${x.name} onInput=${e => set(i, o => { o.name = e.target.value })} /></td>
+      <tbody>${p.expenses.map((x, i) => { const au = autoOf(x), over = x.book && x.override != null, off = offOf(p, x); return html`<tr class=${cls(age > x.to && 'muted', off && 'row-from')}>${lockIf(off, html`
+        <td><input class="cell-in" value=${x.name} onInput=${e => set(i, o => { o.name = e.target.value })} />${off && html`<div class="from-note">${off === 'loan' ? html`${Ref('loan')}の「住宅関連費」の表より` : html`${Ref('benefits')}の保険の表より`}（この行は使っていません）</div>`}</td>
         <td><select class="cell-in" value=${x.type} onChange=${e => set(i, o => { o.type = e.target.value })}>${Object.entries(EXPENSE_TYPES).map(([k, l]) => html`<option value=${k} selected=${x.type === k}>${l}</option>`)}</select></td>
-        <td class="num">${x.book ? html`<span class=${over ? 'auto-v struck' : 'auto-v'}>${au}</span>` : html`<span class="muted">—</span>`}</td>
+        <td class="num">${x.book ? html`<span class=${over ? 'auto-v struck' : 'auto-v'}>${f1(au)}</span>` : html`<span class="muted">—</span>`}</td>
         <td class="num">${x.book
-          ? NI(x.override, v => set(i, o => { o.auto = autoOf(o); o.override = v; o.amount = v ?? o.auto }), { ph: String(au) })
+          ? NI(x.override, v => set(i, o => { o.auto = autoOf(o); o.override = v; o.amount = v ?? o.auto }), { ph: f1(au) })
           : NI(x.amount, v => set(i, o => { o.amount = v ?? 0 }))}</td>
         <td class="num">${NI(x.from, v => set(i, o => { o.from = v ?? 0 }), { w: 56 })}</td>
         <td class="num">${NI(x.to, v => set(i, o => { o.to = v ?? 0 }), { w: 56 })}</td>
         <td style="text-align:center"><input type="checkbox" checked=${x.inflate} onChange=${e => set(i, o => { o.inflate = e.target.checked })} /></td>
-        <td class="small muted src-c" title=${x.note || ''}>${x.book ? `家計の実績${x.note ? `（${x.note}）` : ''}` : '手入力'}</td>
+        <td class="small muted src-c" title=${x.note || ''}>${off ? '—' : x.book ? `家計の実績${x.note ? `（${x.note}）` : ''}` : '手入力'}</td>`)}
         <td class="nowrap"><button class="btn tiny ghost" title="同じ項目を年齢で2行に分ける" onClick=${() => split(i)}>分ける</button><button class="icon-btn" onClick=${() => upd(n => { n.expenses.splice(i, 1) })} aria-label="削除">✕</button></td></tr>` })}</tbody>
     </table></div>
     <div class="card-f"><button class="btn small soft" onClick=${() => upd(n => { n.expenses.push({ id: uuid(), name: '支出', type: 'other', amount: 0, from: age, to: age + 10, inflate: true }) })}><${Icon} name="plus" size="14" /> 支出を追加</button>

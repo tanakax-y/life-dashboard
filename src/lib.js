@@ -8,7 +8,9 @@ export { render, useState, useEffect, useRef, useMemo, useCallback, useLayoutEff
 function NumIn(p) {
   const [txt, setTxt] = useStateP(null)
   const { value, onInput, onBlur, ...rest } = p
-  return h('input', { ...rest, value: txt ?? value, onInput: e => { setTxt(e.target.value); onInput && onInput(e) }, onBlur: e => { setTxt(null); onBlur && onBlur(e) } })
+  // 計算の端数（21.849999999999998 など）は、表示のときに丸める
+  const shown = typeof value === 'number' && isFinite(value) ? String(Number(value.toFixed(8))) : value
+  return h('input', { ...rest, value: txt ?? shown, onInput: e => { setTxt(e.target.value); onInput && onInput(e) }, onBlur: e => { setTxt(null); onBlur && onBlur(e) } })
 }
 const fixNum = v => {
   if (Array.isArray(v)) { for (const x of v) fixNum(x); return }
@@ -18,6 +20,14 @@ const fixNum = v => {
   if (v.props.children) fixNum(v.props.children)
 }
 export const html = (...a) => { const r = rawHtml(...a); fixNum(r); return r }
+// ほかのタブの値を引用していて、ここでは使わない・直せない欄：中の入力欄・選択をすべて入力できなくする（白い欄で表示）
+export const lockIf = (on, v) => {
+  if (!on) return v
+  const walk = n => { if (Array.isArray(n)) return n.forEach(walk); if (!n || typeof n !== 'object' || !n.props) return
+    if (n.type === 'input' || n.type === 'select' || n.type === 'textarea' || n.type === NumIn) n.props = { ...n.props, disabled: true }
+    if (n.props.children) walk(n.props.children) }
+  walk(v); return v
+}
 
 export const uuid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID()
   : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16) }))

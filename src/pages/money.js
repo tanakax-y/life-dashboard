@@ -1,5 +1,5 @@
 // お金：個人のバランスシート・将来キャッシュフロー・モンテカルロ（ツインが1,000通りの未来を生きる）・前提の編集
-import { html, useState, useMemo, useEffect, todayKey, fmtDate, keyToDate, man, pct, round, uuid, cls, ageAt, sum, birthdayIssue, isExpected } from '../lib.js'
+import { html, useState, useMemo, useEffect, todayKey, fmtDate, keyToDate, man, pct, round, uuid, cls, ageAt, sum, birthdayIssue, isExpected, lockIf } from '../lib.js'
 import { Ref, ChangeAt } from './money-ref.js'
 import { useStore, api } from '../store.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, Modal, useLocal, go, Stat } from '../ui.js'
@@ -312,11 +312,11 @@ function PlanEditor({ s, sim }) {
     <${Card} title="収入（手取り・万円/年）" sub=${`年齢は本人の年齢（いま ${age}歳）。伸び率は毎年の増加率。${salaryMode(p) ? '本人の給与は年収シートの額面から計算するので、ここではパートナー・その他の収入を入れる' : ''}`} pad=${false}>
       <div class="tbl-wrap"><table class="tbl edit">
         <thead><tr><th>名前</th><th>誰の</th><th>種類</th><th class="num">金額</th><th class="num">何歳から</th><th class="num">何歳まで</th><th class="num">伸び率%</th><th></th></tr></thead>
-        <tbody>${p.incomes.map((x, i) => { const off = salaryMode(p) && x.who === 'self' && x.type === 'work'; return html`<tr class=${off ? 'row-off' : ''} title=${off ? '本人の給与は「年収シート」の額面から計算しているので、この行は見通しに使っていません' : ''}>
-          <td>${T(x, 'name', n => n.incomes[i])}${off && html`<div class="off-note">使っていません：本人の給与は<a href="#/money/salary">年収シート</a>の額面から計算</div>`}</td>
-          <td><select class="cell-in" value=${x.who} onChange=${e => upd(n => { n.incomes[i].who = e.target.value })}>${[['self', '本人'], ['partner', 'パートナー'], ['other', 'その他']].map(([k, l]) => html`<option value=${k} selected=${x.who === k}>${l}</option>`)}</select></td>
+        <tbody>${p.incomes.map((x, i) => { const off = salaryMode(p) && x.who === 'self' && x.type === 'work'; return html`<tr class=${off ? 'row-from' : ''}>
+          <td>${lockIf(off, T(x, 'name', n => n.incomes[i]))}${off && html`<div class="from-note">${Ref('salary')}より（本人の給与は年収シートの額面から計算するので、この行は使っていません）</div>`}</td>
+          ${lockIf(off, html`<td><select class="cell-in" value=${x.who} onChange=${e => upd(n => { n.incomes[i].who = e.target.value })}>${[['self', '本人'], ['partner', 'パートナー'], ['other', 'その他']].map(([k, l]) => html`<option value=${k} selected=${x.who === k}>${l}</option>`)}</select></td>
           <td><select class="cell-in" value=${x.type} onChange=${e => upd(n => { n.incomes[i].type = e.target.value })}>${[['work', '勤労'], ['pension', '年金'], ['other', 'その他']].map(([k, l]) => html`<option value=${k} selected=${x.type === k}>${l}</option>`)}</select></td>
-          <td>${N(x, 'amount', { get: n => n.incomes[i] })}</td><td>${N(x, 'from', { get: n => n.incomes[i] })}</td><td>${N(x, 'to', { get: n => n.incomes[i] })}</td><td>${N(x, 'growth', { get: n => n.incomes[i], step: 0.1 })}</td>
+          <td>${N(x, 'amount', { get: n => n.incomes[i] })}</td><td>${N(x, 'from', { get: n => n.incomes[i] })}</td><td>${N(x, 'to', { get: n => n.incomes[i] })}</td><td>${N(x, 'growth', { get: n => n.incomes[i], step: 0.1 })}</td>`)}
           <td><button class="icon-btn" onClick=${() => upd(n => { n.incomes.splice(i, 1) })} aria-label="削除">✕</button></td></tr>` })}</tbody>
       </table></div>
       <div class="card-f"><button class="btn small soft" onClick=${() => upd(n => { n.incomes.push({ id: uuid(), name: '収入', who: 'self', type: 'other', amount: 0, from: age, to: age + 10, growth: 0 }) })}><${Icon} name="plus" size="14" /> 収入を追加</button></div>
