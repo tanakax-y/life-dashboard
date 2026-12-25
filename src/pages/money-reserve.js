@@ -40,7 +40,7 @@ export function ReserveCard({ r, plan }) {
       <label class="fld"><input type="checkbox" checked=${o.protect} onChange=${e => set('protect')(e.target.checked)} /><span>下落の年は投資を売らず、現金から払う（取り置きを投資から戻すのは上がった年だけ）</span></label>
       <span class="fld"><span class="fld-l">ほかに試す額</span>${NI(o.extra, set('extra'), { step: 500, w: 70 })}<span class="fld-u">万円</span></span>
     </div>
-    <p class="muted small" style="padding:0 16px">はじめの値は、いまの前提の投信・持株会・DC を残高で重みづけした想定の利回り ${round(r.riskMean, 1)}%・変動 ${round(r.riskVol, 1)}%。現金の利回りは区分ごとの前提の現預金。</p>
+    <p class="muted small" style="padding:0 16px">ここの利回り・変動・インフレは、<b>このカードの中だけで試す値</b>です（前提・区分ごとの前提には書き込みません。将来の見通しの数字も変わりません）。はじめの値は、区分ごとの前提の投信・持株会・DC を残高で重みづけした想定の利回り ${round(r.riskMean, 1)}%・変動 ${round(r.riskVol, 1)}%。現金の利回りは区分ごとの前提の現預金。</p>
     <div class="tbl-wrap"><table class="tbl small rsv-tbl">
       <thead><tr><th class="num">現金で取り置く額<br /><small>いまの価値</small></th><th class="num">尽きない確率</th><th class="num">${end}歳の金融資産<br /><small>下位10%</small></th><th class="num"><br /><small>中央値</small></th><th class="num"><br /><small>上位10%</small></th>
         <th class="num" title="同じ相場の人生どうしで比べて、取り置きなしより最後の資産が多くなった割合">取り置きなしより<br />多くなる確率</th><th class="num" title="同じ相場の人生どうしの差（取り置きあり − なし）の中央値と、下位10%〜上位10%">取り置きなしとの差<br /><small>中央値（下位10%〜上位10%）</small></th>

@@ -12,7 +12,7 @@ import { stripLinked } from '../policies.js'
 import { LivingFromBook } from './money-living.js'
 import { PlanMap, ExpenseTable } from './money-plan-parts.js'
 import { Impact } from './money-impact.js'
-import { salaryMode } from '../flows-plus.js'
+import { salaryMode, payoutMode } from '../flows-plus.js'
 import { PeopleIssues } from './common.js'
 import { useFin } from '../store.js'
 import { Kakei, Daily, TxBrowser } from './money-kakei.js'
@@ -299,6 +299,7 @@ function PlanEditor({ s, sim }) {
           <div class="field"><label>インフレ率</label><div class="inp-u"><input type="number" step="0.1" value=${p.inflation} onInput=${e => upd(n => { n.inflation = Number(e.target.value) })} /><span>%/年</span></div></div>
           <div class="field"><label>想定の利回り（運用資産全体${p.buckets ? '。区分ごとの前提があればそちらを使う' : ''}）</label><div class="inp-u"><input type="number" step="0.1" value=${p.returnMean} onInput=${e => upd(n => { n.returnMean = Number(e.target.value) })} /><span>%/年</span></div></div>
           <div class="field"><label>変動の大きさ（標準偏差）</label><div class="inp-u"><input type="number" step="0.5" value=${p.returnVol} onInput=${e => upd(n => { n.returnVol = Number(e.target.value) })} /><span>%</span></div></div>
+          ${p.buckets && html`<div class="field full"><p class="hint" style="margin:0">この利回りと変動は、下の「区分ごとの前提」で空欄にした区分（投信・DC など）だけに使います。区分に値を入れたときは、そちらが優先です。${Ref('future')}のスライダー（想定の利回り・変動）は、その場で同じ差を足して試すだけで、「この条件で保存」を押すとここに書き込まれます。</p></div>`}
           <div class="field full"><label>出発点の金融資産</label><div class="inp-u"><input type="number" placeholder=${`空欄ならバランスシートから（いま ${man(sim.fa.fin)}）`} value=${p.initialAssets ?? ''} onInput=${e => upd(n => { n.initialAssets = e.target.value === '' ? null : Number(e.target.value) })} /><span>万円</span></div></div>
           <label class="check full"><input type="checkbox" checked=${p.includeEvents} onChange=${e => upd(n => { n.includeEvents = e.target.checked })} /> 未来年表の出来事の「費用」を支出に入れる</label>
         </div>
@@ -328,8 +329,8 @@ function PlanEditor({ s, sim }) {
     <${Card} title="一時的な収入・支出（万円）" sub="退職金・相続・保険の満期（＋）、住宅の頭金など（−）。未来年表の出来事の費用は自動で入ります" pad=${false}>
       <div class="tbl-wrap"><table class="tbl edit">
         <thead><tr><th>名前</th><th class="num">何歳のとき</th><th class="num">金額（＋収入／−支出）</th><th></th></tr></thead>
-        <tbody>${p.oneoffs.map((x, i) => html`<tr><td>${T(x, 'name', n => n.oneoffs[i])}</td><td>${N(x, 'age', { get: n => n.oneoffs[i] })}</td><td>${N(x, 'amount', { get: n => n.oneoffs[i] })}</td>
-          <td><button class="icon-btn" onClick=${() => upd(n => { n.oneoffs.splice(i, 1) })} aria-label="削除">✕</button></td></tr>`)}</tbody>
+        <tbody>${p.oneoffs.map((x, i) => { const off = payoutMode(p) && /退職/.test(x.name || ''); return html`<tr class=${off ? 'row-from' : ''}>${lockIf(off, html`<td>${T(x, 'name', n => n.oneoffs[i])}${off && html`<div class="from-note">${Ref('payout')}より（退職金は老後の受け取りの退職金の表・パターンで計算するので、この行は使っていません）</div>`}</td><td>${N(x, 'age', { get: n => n.oneoffs[i] })}</td><td>${N(x, 'amount', { get: n => n.oneoffs[i] })}</td>`)}
+          <td><button class="icon-btn" onClick=${() => upd(n => { n.oneoffs.splice(i, 1) })} aria-label="削除">✕</button></td></tr>` })}</tbody>
       </table></div>
       <div class="card-f"><button class="btn small soft" onClick=${() => upd(n => { n.oneoffs.push({ id: uuid(), name: '一時金', age: age + 5, amount: 0 }) })}><${Icon} name="plus" size="14" /> 追加</button></div>
     <//>`

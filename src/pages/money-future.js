@@ -38,7 +38,10 @@ export function Future({ s, sim }) {
     const dRet = w.ret - base.returnMean
     p.returnMean = w.ret; p.returnVol = w.vol; p.inflation = w.infl
     // 想定の利回りのスライダーは、区分ごとの利回りにも同じ差を足す
-    if (p.buckets && dRet) { for (const k of ['invest', 'dc']) if (p.buckets[k]) p.buckets[k].ret = Number(p.buckets[k].ret ?? base.returnMean) + dRet; if (p.buckets.espp) p.buckets.espp.growth = Number(p.buckets.espp.growth ?? 0) + dRet }
+    if (p.buckets && dRet) { for (const k of ['invest', 'dc']) if (p.buckets[k]) p.buckets[k].ret = Number(p.buckets[k].ret ?? base.returnMean) + dRet; if (p.buckets.espp) p.buckets.espp.growth = Number(p.buckets.espp.growth ?? Math.max(0, base.returnMean - 2)) + dRet }
+    // 変動のスライダーも同じ：区分に変動を入れてあれば、その値に同じ差を足す（空欄の区分は前提の変動を使うので、そのまま効く）
+    const dVol = w.vol - base.returnVol
+    if (p.buckets && dVol) for (const k of ['invest', 'espp', 'dc']) if (p.buckets[k]?.vol != null) p.buckets[k].vol = Math.max(0, Number(p.buckets[k].vol) + dVol)
     const d = w.retire - ra0
     for (const i of p.incomes) { if (i.type === 'work' && i.to >= ra0 - 1) i.to = i.to + d; if (i.type === 'work' && i.who === 'self') i.growth = (Number(i.growth) || 0) + w.raise }
     if (p.salary && w.raise) p.salary.growth = (Number(p.salary.growth) || 0) + w.raise
@@ -427,7 +430,9 @@ export function BucketsCard({ s, p, upd, sim }) {
     })}>区分ごとに分けて計算する</button></div>
   <//>`
   const B = {}; const D = defaultBuckets(p); for (const k of BUCKET_KEYS) B[k] = { ...D[k], ...(p.buckets[k] || {}) }
-  const set = (k, f) => v => upd(n => { n.buckets[k] = { ...D[k], ...(n.buckets[k] || {}), [f]: v } })
+  // 入れた値だけを保存する（空欄は初期値＝前提の想定の利回り・変動などを使う。空欄に戻すと初期値へ）
+  const set = (k, f) => v => upd(n => { const o = { ...(n.buckets[k] || {}) }; if (v == null || v === '') delete o[f]; else o[f] = v; n.buckets[k] = o })
+  const S = k => p.buckets[k] || {}
   const ra = s.profile.retire_age || 65
   const row = (k, ret, extra) => { const r = real(k); return html`<tr>
     <td><b>${BUCKET_LABEL[k]}</b></td><td class="num nowrap">${man(sim.init?.[k] || 0)}</td>
@@ -435,8 +440,8 @@ export function BucketsCard({ s, p, upd, sim }) {
     <td><div class="fset">${ret}</div></td><td><div class="fset">${extra}</div></td></tr>` }
   // ラベル・入力・単位を1つのまとまりにして、折り返してもばらけないように
   const F = (label, input, unit) => html`<span class="fld">${label && html`<span class="fld-l">${label}</span>`}${input}${unit && html`<span class="fld-u">${unit}</span>`}</span>`
-  const N = (k, f, o = {}) => NI(B[k][f], set(k, f), { w: o.w || 58, step: o.step, ph: o.ph })
-  return html`<${Card} title="区分ごとの前提" sub=${html`利回りは年率・金額は万円。実績は${Ref('book')}の記録から入出金を除いて出した年率。想定の利回りは自分で決めてください。積立・掛金は現預金からの移し替え。現預金が足りなくなったら 投信 → 持株会 → DC の順に取り崩します`} pad=${false}>
+  const N = (k, f, o = {}) => NI(S(k)[f], set(k, f), { w: o.w || 58, step: o.step, ph: o.ph ?? (D[k][f] != null ? String(round(Number(D[k][f]), 2)) : '') })
+  return html`<${Card} title="区分ごとの前提" sub=${html`利回りは年率・金額は万円。実績は${Ref('book')}の記録から入出金を除いて出した年率。想定の利回りは自分で決めてください。積立・掛金は現預金からの移し替え。現預金が足りなくなったら 投信 → 持株会 → DC の順に取り崩します。<br /><b>利回り・変動の優先順</b>：ここに入れた値 ＞ このページ上の「基本」の「想定の利回り」「変動の大きさ」（空欄の欄に薄い数字で出ている値）。${Ref('future')}のスライダーは、どちらにも同じ差を足してその場で試すだけです（「この条件で保存」で書き込み）。将来の見通しの「現金の持ち方を試す」の利回り・変動は、そのカードの中だけで試す値です`} pad=${false}>
     <div class="tbl-wrap"><table class="tbl edit small bk-tbl">
       <thead><tr><th>区分</th><th class="num">いま</th><th class="num">実績の利回り</th><th>想定の利回り</th><th>積立・その他</th></tr></thead>
       <tbody>
