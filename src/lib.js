@@ -7,11 +7,22 @@ export { render, useState, useEffect, useRef, useMemo, useCallback, useLayoutEff
 // バックスペースで消せない・カーソルを動かせないことになる。入力中は打った文字を表示し、欄を離れたら保存された値に戻す
 function NumIn(p) {
   const [txt, setTxt] = useStateP(null)
-  const { value, onInput, onBlur, ...rest } = p
+  const { value, onInput, onChange, onBlur, onFocus, type, step, min, max, ...rest } = p
   // 計算の端数（21.849999999999998 など）は、表示のときに丸める
-  const shown = typeof value === 'number' && isFinite(value) ? String(Number(value.toFixed(8))) : value
-  return h('input', { ...rest, value: txt ?? shown, onInput: e => { setTxt(e.target.value); onInput && onInput(e) }, onBlur: e => { setTxt(null); onBlur && onBlur(e) } })
+  const raw = typeof value === 'number' && isFinite(value) ? String(Number(value.toFixed(8))) : value ?? ''
+  // 入力していないときは、会計の表のように3桁ごとにカンマ（入力中はカンマなし）
+  const shown = txt ?? commaNum(raw)
+  // カンマや全角の数字を入れても数字として受け取れるように、ハンドラーに渡す前に直す
+  const clean = e => { const v = e.target.value, c = v.replace(/[０-９．－]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/[,，\s]/g, '').replace('ー', '-'); if (c !== v) e.target.value = c; return c }
+  const bump = (e, d) => { const n = Number(clean(e) || 0); if (!isFinite(n)) return; const st = Number(step) > 0 ? Number(step) : 1; let x = Number((n + d * st).toFixed(8)); if (min != null && min !== '' && x < Number(min)) x = Number(min); if (max != null && max !== '' && x > Number(max)) x = Number(max); e.target.value = String(x); setTxt(String(x)); onInput && onInput(e); onChange && onChange(e) }
+  return h('input', { ...rest, type: 'text', inputMode: 'decimal', value: shown,
+    onFocus: e => { setTxt(String(raw)); onFocus && onFocus(e) },
+    onKeyDown: e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); bump(e, e.key === 'ArrowUp' ? 1 : -1) } rest.onKeyDown && rest.onKeyDown(e) },
+    onInput: e => { setTxt(clean(e)); onInput && onInput(e) }, onChange: onChange && (e => { clean(e); onChange(e) }),
+    onBlur: e => { setTxt(null); onBlur && onBlur(e) } })
 }
+// 3桁ごとのカンマ（数字でなければそのまま）
+const commaNum = s => { const t = String(s); const m = /^(-?)(\d+)(\.\d+)?$/.exec(t); return m ? m[1] + m[2].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (m[3] || '') : t }
 const fixNum = v => {
   if (Array.isArray(v)) { for (const x of v) fixNum(x); return }
   if (!v || typeof v !== 'object' || !v.props || v.__nf) return

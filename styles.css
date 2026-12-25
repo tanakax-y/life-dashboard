@@ -1763,8 +1763,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; fon
 .sal-tbl thead tr:first-child th { top: 0; height: 22px; }
 .sal-tbl thead tr:nth-child(2) th { top: 22px; box-shadow: inset 0 -1px 0 var(--border); }
 .sal-tbl thead th.sticky-c { z-index: 3; }
-.sal-tbl input[type=number]::-webkit-inner-spin-button, .sal-tbl input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.sal-tbl input[type=number] { -moz-appearance: textfield; }
+
+
 .sal-tbl td, .sal-tbl th { padding: 3px 5px; white-space: nowrap; }
 .sal-tbl .sal-in { background: color-mix(in oklab, #f2d43a 16%, var(--surface)); border: 1px solid transparent; border-radius: 4px; padding: 2px 4px; text-align: right; }
 .sal-tbl .sal-in:focus { border-color: var(--accent); outline: none; }
