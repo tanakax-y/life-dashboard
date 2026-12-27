@@ -1,5 +1,5 @@
 // 番組の「回」を Web から取ってくる（Supabase Edge Function ld-episodes を呼ぶ）
-//   ・番組の data.feed（Apple Podcasts・RSS・YouTube のチャンネル）から新しい回を足す。毎朝 5:40 にも自動で動く
+//   ・番組の data.feed（Apple Podcasts・RSS・YouTube のチャンネル）から新しい回を足す。毎朝 3:00 にも自動で動く
 //   ・ブラウザからは RSS を直接読めない（CORS）ので、サーバーの関数に任せる
 //   ・デモでは Web に出ない
 import { sb, S, api, toast } from './store.js'

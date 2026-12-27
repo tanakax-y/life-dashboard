@@ -17,8 +17,8 @@ revoke all on public.ld_episode_cron from anon, authenticated;
 -- insert into public.ld_episode_cron (key_hash, note) values ('<sha256>', 'pg_cron 毎朝');
 -- select vault.create_secret('<鍵>', 'ld_episode_cron_key', 'ld-episodes の毎朝の呼び出し');
 
--- 毎朝 5:40（日本時間）= 20:40 UTC
-select cron.schedule('ld-episodes-daily', '40 20 * * *', $$
+-- 毎朝 3:00（日本時間）= 18:00 UTC（2026-12-28 に 5:40 から変更。適用は cron.alter_job）
+select cron.schedule('ld-episodes-daily', '0 18 * * *', $$
   select net.http_post(
     url := 'https://aowozgaddvxfrmxvhdms.supabase.co/functions/v1/ld-episodes',
     headers := jsonb_build_object('content-type', 'application/json',
