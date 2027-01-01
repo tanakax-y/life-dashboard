@@ -1,7 +1,7 @@
 // 日ごとの数字（docs/redesign-2026-12.md 5-2・6-4）：ビュー ld_day_summary を1回だけ読み、日記マトリックス・その日のページ・年表が同じものを使う
 // 1日1行：study_min（Studyplus）・book_min（そのうち書籍）・spend（日々の支出）・income・steps・sleep_h・weight_kg・active_kcal・place・far_km・photos
 import { useState, useEffect, hours, round } from './lib.js'
-import { sb, useStore } from './store.js'
+import { fetchAll, sb, useStore } from './store.js'
 
 const SEL = 'date,study_min,book_min,spend,income,steps,sleep_h,weight_kg,active_kcal,place,far_km,photos'
 const NUM = ['study_min', 'book_min', 'spend', 'income', 'steps', 'sleep_h', 'weight_kg', 'active_kcal', 'far_km', 'photos']
@@ -16,15 +16,6 @@ export const DAY_METRICS = {
   income: { label: '収入', hint: '明細の入金', fmt: v => `${Math.round(v).toLocaleString()}円`, color: 'var(--s2)' },
 }
 
-async function fetchAll(make) {
-  const out = []
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await make().range(from, from + 999)
-    if (error) throw error
-    out.push(...data)
-    if (data.length < 1000) return out
-  }
-}
 
 // デモ：デモのデータ（Studyplus・明細・ヘルスケア・日記）から同じ形を作る
 async function demoRows(b) {

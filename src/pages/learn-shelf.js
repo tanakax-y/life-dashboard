@@ -358,7 +358,7 @@ function FeedModal({ p, onClose }) {
   return html`<${Modal} title=${`回の取得元：${p.title}`} wide onClose=${onClose}
     footer=${html`${d.feed && html`<button class="btn ghost" onClick=${() => { setFeed(''); setPv(null) }}>取得元を外す</button>`}<span style="flex:1"></span><button class="btn ghost" onClick=${onClose}>やめる</button><button class="btn" disabled=${demo || !!busy} onClick=${save}>保存して回を取ってくる</button>`}>
     ${demo && html`<p class="hint">デモでは Web に出ません。ログインすると使えます。</p>`}
-    <p class="hint">ここに書いた取得元から、すべての回（タイトル・配信日・内容）を取り込みます。毎朝 5:40 と、番組タブを開いたときに新しい回を足します。自分でつけた状態・メモ・添付は変わりません。</p>
+    <p class="hint">ここに書いた取得元から、すべての回（タイトル・配信日・内容）を取り込みます。毎朝 3:00 と、番組タブを開いたときに新しい回を足します。自分でつけた状態・メモ・添付は変わりません。</p>
     <h4 class="ep-h">Podcast を探す（Apple Podcasts）</h4>
     <div class="row-c ep-feed-row"><input class="field-in" value=${term} onInput=${e => setTerm(e.target.value)} onKeyDown=${e => e.key === 'Enter' && !e.isComposing && find()} placeholder="番組名" />
       <button class="btn soft" disabled=${demo || !term.trim() || !!busy} onClick=${find}>${busy === 'search' ? '探しています…' : '探す'}</button></div>
@@ -557,7 +557,7 @@ export function MediaTab({ s }) {
     <div class="toolbar sh-tools">
       <input class="sh-q" type="search" placeholder="回のタイトル・内容・メモ・添付で検索" value=${q} onInput=${e => setQ(e.target.value)} />
       <${Tabs} small tabs=${[['all', `すべて ${cnt('all')}`], ...EP.map(([k, l]) => [k, `${l} ${cnt(k)}`])]} value=${st} onChange=${setSt} />
-      ${hasFeed && !open && html`<button class="btn small ghost" disabled=${!!busy} onClick=${() => pull()} title="取得元のある番組すべてから、新しい回を取ってきます（毎朝 5:40 にも自動で動きます）">${busy === 'all' ? '取っています…' : '🌐 Web から回を更新'}</button>`}
+      ${hasFeed && !open && html`<button class="btn small ghost" disabled=${!!busy} onClick=${() => pull()} title="取得元のある番組すべてから、新しい回を取ってきます（毎朝 3:00 にも自動で動きます）">${busy === 'all' ? '取っています…' : '🌐 Web から回を更新'}</button>`}
     </div>
     ${body}
     <div class="section-h"><h2>視聴履歴から</h2><span class="muted small">YouTube の再生と、Chrome で開いた TVer・NewsPicks のページ（デジタル → 取り込み）から、番組のキーワードに合うもの</span></div>

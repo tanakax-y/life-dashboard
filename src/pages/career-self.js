@@ -2,8 +2,9 @@
 import { html, useState, cls } from '../lib.js'
 import { api } from '../store.js'
 import { Card, InlineText, Stars } from '../ui.js'
-import { CHECKS, INTERVIEW, WORK_PURPOSES, VALUE_CARDS, sheetOf, saveSheet } from '../career.js'
+import { CHECKS, INTERVIEW, WORK_PURPOSES, VALUE_CARDS, sheetOf, saveSheet, kindOf, careerSkills, careerLines, bestJobs, roleName, normName } from '../career.js'
 import { CheckCard } from './career-check.js'
+import { CareerRef } from './career-ref.js'
 
 /* ================= 自分を知る ================= */
 export function CareerSelf({ s }) {
@@ -51,9 +52,16 @@ function Interview({ s }) {
 function WillCanMust({ s }) {
   const wcm = s.profile.settings?.wcm || {}
   const saveW = (k, v) => api.setting('wcm', { ...wcm, [k]: v })
+  // 材料：Will＝満足度の高かった仕事、Can＝成果とスキル（低いレベルをつけたものは除く）、Must＝いまの役割の仕事
+  const rows = s.ld_career, low = new Set(s.ld_skills.filter(k => k.level < 3).map(k => normName(k.name)))
+  const refs = {
+    will: bestJobs(rows).map(c => `${roleName(c)}（満足度 ${c.satisfaction}）`),
+    can: [...[...careerSkills(rows).values()].filter(k => !low.has(k.key)).sort((a, b) => b.years - a.years).map(k => k.name), ...careerLines(rows.filter(c => kindOf(c) === 'job'), 'achievements').map(x => x.text)],
+    must: rows.filter(c => kindOf(c) === 'job' && !c.end_date && c.summary).map(c => c.summary),
+  }
   return html`<${Card} title="Will / Can / Must" sub="やりたいこと・できること・求められること。3つが重なるところが、次のキャリアの軸">
     <div class="wcm">
-      ${[['will', 'Will（やりたい）', 'var(--s1)'], ['can', 'Can（できる）', 'var(--s3)'], ['must', 'Must（求められる）', 'var(--s2)']].map(([k, l, c]) => html`<div class="wcm-c" style=${{ '--c': c }}><b>${l}</b><${InlineText} value=${wcm[k]} onSave=${v => saveW(k, v)} placeholder="クリックして書く" /></div>`)}
+      ${[['will', 'Will（やりたい）', 'var(--s1)'], ['can', 'Can（できる）', 'var(--s3)'], ['must', 'Must（求められる）', 'var(--s2)']].map(([k, l, c]) => html`<div class="wcm-c" style=${{ '--c': c }}><b>${l}</b><${InlineText} value=${wcm[k]} onSave=${v => saveW(k, v)} placeholder="クリックして書く" /><${CareerRef} items=${refs[k]} value=${wcm[k]} onAdd=${v => saveW(k, v)} /></div>`)}
     </div>
     <div class="q-item" style="margin-top:10px"><b>3つが重なるところ（次のキャリアの軸）</b><${InlineText} value=${wcm.core} onSave=${v => saveW('core', v)} placeholder="例：財務と現場の両方がわかる立場で、事業の立て直しを手伝う" /></div>
   <//>`

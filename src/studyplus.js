@@ -1,7 +1,7 @@
 // Studyplus の学習記録：読み込み（日別×教材の集計ビュー）・CSV の読み取り・取り込み（ログイン中のユーザーで upsert）
 // 行が多い（10年で1万件超）ので、学びの画面を開いたときだけ読む。デモは端末の中のサンプル
 import { useState, useEffect, pad } from './lib.js'
-import { sb, S, useStore } from './store.js'
+import { fetchAll, sb, S, useStore } from './store.js'
 
 // 教材の種類。CSV と毎日の取り込みは日本語（書籍・アプリ・自作教材）、API とデモは英語のコードなので、表示はそろえる
 export const SP_TYPES = { itunes_app: 'アプリ', google_play: 'アプリ', google_play_app: 'アプリ', amazon: '書籍', private: '自作教材', web: 'Web', dummy: 'その他' }
@@ -12,15 +12,6 @@ const listeners = new Set()
 let cache = { backend: null, daily: null, recent: null, error: null, loading: false }
 const ping = () => listeners.forEach(f => f({}))
 
-async function fetchAll(make) {
-  const out = []
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await make().range(from, from + 999)
-    if (error) throw error
-    out.push(...data)
-    if (data.length < 1000) return out
-  }
-}
 // 日別×教材の集計を、記録の一覧から作る（デモ用。Supabase のビュー ld_studyplus_daily と同じ形）
 export function dailyFromRecords(records) {
   const m = new Map()

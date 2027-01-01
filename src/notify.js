@@ -4,7 +4,7 @@
 //   もうすぐ … 近い予定・誕生日・試験・期限・保険の満了など
 // 「見た」記録と「閉じた」記録はこの端末に保存する。種類ごとのオン・オフは設定（プロフィール）に保存して、どの端末でも同じにする
 import { html, useState, useEffect, useRef, todayKey, keyToDate, daysBetween, dayKey, addDays, fmtDate, cls, hashStr, WD } from './lib.js'
-import { useStore, useLifelog, ensureFin, api } from './store.js'
+import { useStore, useLifelog, ensureFin, api, net } from './store.js'
 import { useStudyplusWindow } from './studyplus.js'
 import { autoMilestones } from './sim.js'
 import { tripEvents } from './derived.js'
@@ -270,19 +270,22 @@ export function buildNotices({ s, ll, health, sp, seen, loadedAt, page }) {
 export function useNotices(page) {
   const s = useStore()
   useTick()
-  const ll = useLifelog()
+  const ll0 = useLifelog()
   const sp = useStudyplusWindow()
+  // 前回の内容を先に出しているあいだは数えない（古い内容で「更新漏れ」と出たり、既読に残ったりしないように）
+  const fresh = s.fresh || net.offline
+  const ll = s.lifelogFresh || net.offline || ll0?.error ? ll0 : null
   const uid = s.backend?.userId
   // データを読み込んだ時刻（これより後に変わった行は、この端末での自分の編集）
   const loaded = useRef({ b: null, at: '' })
-  if (s.ready && loaded.current.b !== s.backend) loaded.current = { b: s.backend, at: new Date().toISOString() }
+  if (s.ready && fresh && loaded.current.b !== s.backend) loaded.current = { b: s.backend, at: new Date().toISOString() }
   // ボードを開いたとき・離れたときに「見た」にする
   const prev = useRef(null)
   useEffect(() => { if (!uid) return; markSeen(uid, [prev.current, page]); prev.current = page }, [page, uid])
   useEffect(() => { if (!uid) return; const f = () => markSeen(uid, [prev.current]); addEventListener('pagehide', f); return () => removeEventListener('pagehide', f) }, [uid])
-  const ready = s.ready && uid
+  const ready = s.ready && fresh && uid
   const seen = ready ? seenOf(uid) : null, dis = ready ? dismissedOf(uid) : {}
-  const all = ready ? buildNotices({ s, ll, health: s.health, sp, seen, loadedAt: loaded.current.at, page }) : []
+  const all = ready ? buildNotices({ s, ll, health: ll ? s.health : null, sp, seen, loadedAt: loaded.current.at, page }) : []
   const list = all.filter(n => !dis[n.key])
   const sig = list.map(n => histKey(n) + n.title).join('|')
   useEffect(() => { if (ready) remember(uid, list) }, [sig, ready])
@@ -339,7 +342,7 @@ export function NoticePanel({ list, read = [], uid, onClose }) {
             <button class="ntf-gh k-read" onClick=${() => setShowRead(!showRead)} aria-expanded=${showRead}><i>✓</i>既読（${READ_DAYS}日間）<span>${read.length}</span><small>${showRead ? '閉じる' : '見る'}</small></button>
             ${showRead && html`<ul>${read.map(n => html`<li class=${'read k-' + n.kind}>${item(n, readText(n.readAt))}</li>`)}</ul>`}</div>`}
       </div>
-      ${!setup && html`<footer class="ntf-f muted small">${groups.length > 0 && `✕ で閉じると、更新漏れは${SNOOZE_DAYS}日後にまた知らせます。`}<button class="link small" onClick=${() => { onClose(); go('settings', 'sources') }}>取り込み元の状態（データ連携）›</button></footer>`}
+      ${!setup && html`<footer class="ntf-f muted small">${groups.length > 0 && `✕ で閉じると、更新漏れは${SNOOZE_DAYS}日後にまた知らせます。`}<button class="link small" onClick=${() => { onClose(); go('sources') }}>取り込み元の状態（データ連携）›</button></footer>`}
     </section>
   </div>`
 }

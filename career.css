@@ -164,5 +164,37 @@
 .car-role:hover { box-shadow: 0 0 0 1px var(--border2); }
 .car-role.moved { box-shadow: inset 3px 0 0 var(--s2); }
 .car-rh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.car-acts { margin-left: auto; display: inline-flex; gap: 6px; align-self: center; }
+.car.multi { cursor: default; } .car.multi:hover { box-shadow: var(--shadow); }
 .car-role > p { font-size: 13px; color: var(--text2); }
 .car-edu { box-shadow: var(--shadow), inset 3px 0 0 var(--s3); }
+
+/* 経歴の中身を、ほかのシートに出すところ */
+.cr-ref { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.cr-ref .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.career-page .sk li > span > small { display: block; font-size: 11.5px; }
+.cr-unr li { grid-template-columns: minmax(0, 1fr) auto; }
+
+/* ライフライン・人生曲線（src/pages/life-chart.js） */
+.cr-sum { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 0; }
+.lifechart .lc-sat { fill: var(--s3); opacity: .2; }
+.lifechart .lc-top { stroke: var(--s3); stroke-width: 2.5; }
+.lifechart .lc-line { fill: none; stroke: var(--s1); stroke-width: 2; stroke-linejoin: round; }
+.lifechart .lc-dot { fill: var(--s1); stroke: var(--surface); stroke-width: 2; }
+.lifechart .lc-name { fill: var(--text); font-size: 11.5px; font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+.lifechart .lc-band { fill: var(--surface2); stroke: var(--border2); stroke-width: 1; }
+.lifechart .on .lc-band { fill: var(--accent-weak); }
+.lifechart .lc-move { stroke: var(--muted); stroke-width: 1; }
+.lifechart .lc-label { fill: var(--text2); font-size: 11px; }
+.lc-tip { width: max-content; } .lc-tip p { line-height: 1.5; } .lc-tip .lc-tp { display: block; white-space: normal; margin-top: 4px; }
+@media (max-width: 700px) { .cr-sum > div { flex-direction: row; justify-content: space-between; align-items: baseline; } .cr-sum b { font-size: 15px; } }
+
+/* 出会った人（src/pages/met-people.js。経歴・出来事・旅・人脈の編集画面で使う） */
+.met { display: flex; flex-direction: column; gap: 8px; }
+.met-l { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.met-l li { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 4px 2px 10px; border-radius: 9px; background: var(--surface2); font-size: 13px; }
+.met-l li.new { background: var(--accent-weak); }
+.met-l small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.met-a { display: grid; grid-template-columns: minmax(0, 1fr) 190px auto; gap: 8px; align-items: center; }
+.met-n { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+@media (max-width: 700px) { .met-a { grid-template-columns: minmax(0, 1fr) auto; } .met-a input { grid-column: 1 / -1; } }

@@ -5,7 +5,7 @@
 // Chrome の履歴は URL・タイトルを残さず、日（日本時間）× ドメインの回数にまとめる。Google 検索だけは検索語を取り出す
 // 例外：番組を見るサイト（TVer の回・NewsPicks の番組や記事）だけは、学び → 番組 のために日 × ページのタイトルを残す（ld_media_views）
 import { useState, useEffect, pad } from './lib.js'
-import { sb, S, useStore } from './store.js'
+import { fetchAll, sb, S, useStore } from './store.js'
 
 const H9 = 9 * 3600e3
 // 日本時間の日付・時・曜日（0=日）
@@ -18,15 +18,6 @@ const listeners = new Set()
 let cache = { backend: null, watches: null, searches: null, days: null, media: null, error: null, loading: false }
 const ping = () => listeners.forEach(f => f({}))
 
-async function fetchAll(make) {
-  const out = []
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await make().range(from, from + 999)
-    if (error) throw error
-    out.push(...data)
-    if (data.length < 1000) return out
-  }
-}
 const DEMO_KEY = 'ld_demo_v1'
 const demoDb = () => JSON.parse(localStorage.getItem(DEMO_KEY) || '{}')
 async function demoData() {

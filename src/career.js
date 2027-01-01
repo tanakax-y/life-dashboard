@@ -256,6 +256,47 @@ export const newStage = (from, to) => ({ id: uuid(), from, to, title: '', income
 export const normName = x => String(x || '').replace(/[\s・()（）]/g, '').toLowerCase()
 export const skillLevel = (s, name) => { const n = normName(name); const k = s.ld_skills.find(x => normName(x.name) === n); return k ? k.level : null }
 
+
+/* ================= 経歴の中身を、ほかのシートで使う =================
+   写しは作らず、ld_career をそのつど読む（経歴を直す・消すと、どのシートもそのまま変わる） */
+// 経歴の「身についたスキル」を名前でまとめる。years は、そのスキルを書いた期間の長さ（重なる期間は1回だけ数える）
+export function careerSkills(rows) {
+  const m = new Map(), today = todayKey()
+  for (const c of [...rows].filter(x => x.start_date).sort(byStart)) for (const raw of c.skills || []) {
+    const name = String(raw).trim(), n = normName(name)
+    if (!n) continue
+    if (!m.has(n)) m.set(n, { key: n, name, rows: [] })
+    const k = m.get(n)
+    if (!k.rows.includes(c)) k.rows.push(c)
+  }
+  for (const k of m.values()) {
+    let days = 0, to = ''
+    for (const c of k.rows) {
+      const end = c.end_date && c.end_date < today ? c.end_date : today, from = c.start_date > to ? c.start_date : to
+      // 終わりの日も在籍に数える（4/1〜3/31 で1年）
+      if (end > from) { days += daysBetween(keyToDate(from), keyToDate(end)) + (from === to ? 0 : 1); to = end }
+    }
+    k.years = Math.round(days / 36.525) / 10
+  }
+  return m
+}
+export const yearsText = y => (y < 1 ? `${Math.max(1, Math.round(y * 12))}ヶ月` : `${Math.round(y)}年`)
+// 経験の長さから置く、レベルの仮の値（本人が直す前提）
+export const levelGuess = y => (y < 1 ? 1 : y < 3 ? 2 : y < 7 ? 3 : 4)
+export const skillFromCareer = k => { const level = levelGuess(k.years); return { name: k.name, category: '', level, target_level: level, note: '' } }
+// 経歴にあって、保有スキルにまだない（レベルをつけていない）もの
+export const unratedSkills = s => { const own = new Set(s.ld_skills.map(k => normName(k.name))); return [...careerSkills(s.ld_career).values()].filter(k => !own.has(k.key)).sort((a, b) => b.years - a.years) }
+// 成果・学びの文章を1つずつに分ける（改行と「／」で区切る）
+export const splitLines = x => String(x || '').split(/\n|／/).map(t => t.replace(/^[\s　・•●\-]+/, '').trim()).filter(Boolean)
+export const careerLines = (rows, key) => [...rows].sort(byStart).reverse().flatMap(c => splitLines(c[key]).map(text => ({ text, c })))
+export const roleName = c => [c.org, c.role].filter(Boolean).join('・')
+// 満足度の高かった仕事（8以上。なければ、いちばん高いもの）
+export function bestJobs(rows) {
+  const xs = rows.filter(c => kindOf(c) === 'job' && c.satisfaction).sort((a, b) => b.satisfaction - a.satisfaction || byStart(b, a))
+  const hi = xs.filter(c => c.satisfaction >= 8)
+  return (hi.length ? hi : xs.slice(0, 1)).slice(0, 4)
+}
+
 // 案の収入で「お金」の前提を組み替えて試算する（本人の勤労収入を、案の段階ごとの収入に置き換える）
 export function scenarioPlan(plan, sc, age0) {
   const p = JSON.parse(JSON.stringify(plan))
@@ -326,27 +367,50 @@ export function careerStints(rows) {
   for (const st of stints) { const l = st.roles[st.roles.length - 1]; st.start = st.roles[0].start_date; st.end = st.roles.some(r => !r.end_date) ? null : l.end_date; st.id = st.roles[0].id }
   return stints
 }
-// 人生曲線に重ねる「仕事の満足度」：職歴の満足度（1〜10）を気持ちと同じ −5〜+5 に直し、その役割の期間（始まり〜終わり／いま）を平らな線に
+// 人生曲線に重ねる経歴：1行＝1つの期間。score は満足度（1〜10。仕事も学校も）を気持ちと同じ −5〜+5 に直したもの（未入力は null）
+// whole は、ほかの役割を2つ以上まるごと含む期間（会社の在籍全体を1行で、部署を別の行で書いたときの、在籍全体の行）
 export const satToScore = v => round((v - 5.5) * 10 / 9, 1) // 1→−5、10→+5
-export function careerSatPoints(rows, ageF) {
-  const today = todayKey(), out = []
-  for (const c of rows.filter(x => kindOf(x) === 'job' && x.start_date && x.satisfaction && x.start_date < today).sort(byStart)) {
-    const end = c.end_date && c.end_date < today ? c.end_date : today, y = satToScore(c.satisfaction)
-    out.push({ x: ageF(c.start_date), y, c, at: 'start' }, { x: ageF(end), y, c, at: 'end' })
-  }
-  return out
+export function careerPeriods(rows) {
+  const today = todayKey()
+  const ps = rows.filter(c => c.start_date && c.start_date < today).sort(byStart).map(c => {
+    const ongoing = !c.end_date || c.end_date >= today
+    return { c, ongoing, start: c.start_date, end: ongoing ? today : c.end_date, score: c.satisfaction ? satToScore(c.satisfaction) : null }
+  })
+  const inside = (q, p) => q !== p && q.start >= p.start && q.end <= p.end && (q.start > p.start || q.end < p.end)
+  for (const p of ps) p.whole = ps.filter(q => inside(q, p)).length >= 2
+  return ps
 }
+// 図の帯に書く短い名前：会社の種類や「入社」などを除いた、最初のひと区切り（「営業部　東京」は「営業部」）
+const shortOrg = x => String(x || '').replace(/(株式|有限|合同|合資|合名)会社|[（(][株有][)）]/g, ' ').trim().split(/[\s　]+/)[0] || String(x || '')
+// 帯の段分け：続いている同じ名前は1つにまとめ、期間が重なるものは次の段へ。whole（在籍全体）は下の段に分ける
+export function careerBlocks(periods) {
+  const lanes = []
+  for (const whole of [false, true]) {
+    const mine = []
+    for (const p of periods.filter(x => x.whole === whole)) {
+      const label = shortOrg(p.c.org)
+      const last = mine.map(l => l.blocks[l.blocks.length - 1]).find(k => k.label === label && daysBetween(keyToDate(k.end), keyToDate(p.start)) <= 92)
+      if (last) { last.items.push(p); if (p.end > last.end) last.end = p.end; continue }
+      const block = { label, start: p.start, end: p.end, items: [p] }
+      const lane = mine.find(l => l.blocks[l.blocks.length - 1].end <= p.start)
+      if (lane) lane.blocks.push(block); else mine.push({ whole, blocks: [block] })
+    }
+    lanes.push(...mine)
+  }
+  return lanes
+}
+const noteOf = c => [c.summary, c.achievements && `成果：${splitLines(c.achievements).join('／')}`].filter(Boolean).join('　')
 // 年表に出す節目：入社・異動・退職、入学・卒業、その他の始まりと終わり
 export function careerMilestones(rows) {
   const out = []
   for (const st of careerStints(rows)) {
     st.roles.forEach((c, i) => out.push({ id: 'cs:' + c.id, date: c.start_date, row: c, category: 'career', mark: i ? 'move' : 'join',
-      title: i ? `異動：${c.role || '役割が変わる'}（${c.org}）` : `${c.org} 入社${c.role ? `（${c.role}）` : ''}`, note: c.summary || '' }))
+      title: i ? `異動：${c.role || '役割が変わる'}（${c.org}）` : `${c.org} 入社${c.role ? `（${c.role}）` : ''}`, note: noteOf(c) }))
     if (st.end) out.push({ id: 'ce:' + st.roles[st.roles.length - 1].id, date: st.end, row: st.roles[st.roles.length - 1], category: 'career', mark: 'leave', title: `${st.org} 退職`, note: '' })
   }
   for (const c of rows.filter(x => kindOf(x) !== 'job' && x.start_date)) {
     const edu = kindOf(c) === 'edu', cat = edu ? 'learning' : 'career'
-    out.push({ id: 'cs:' + c.id, date: c.start_date, row: c, category: cat, mark: 'start', title: edu ? `${c.org} 入学${c.role ? `（${c.role}）` : ''}` : `${c.org}${c.role ? '・' + c.role : ''}`, note: c.summary || '' })
+    out.push({ id: 'cs:' + c.id, date: c.start_date, row: c, category: cat, mark: 'start', title: edu ? `${c.org} 入学${c.role ? `（${c.role}）` : ''}` : `${c.org}${c.role ? '・' + c.role : ''}`, note: noteOf(c) })
     if (c.end_date) out.push({ id: 'ce:' + c.id, date: c.end_date, row: c, category: cat, mark: 'end', title: edu ? `${c.org} 卒業` : `${c.org} 終わり`, note: '' })
   }
   return out

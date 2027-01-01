@@ -3,10 +3,12 @@ import { html, useState, todayKey, uuid, birthdayIssue, dateIssue, BIRTHDAY_MIN,
 import { api, S } from '../store.js'
 import { FormModal, go } from '../ui.js'
 import { EVENT_CATS, RELATIONS } from '../sim.js'
+import { metField, metInit, saveMet } from './met-people.js'
 
 export function EventModal({ value, onClose, future }) {
   const isNew = !value?.id || String(value.id).startsWith('auto:')
-  const v = { title: '', date: todayKey(), category: 'life', person_id: '', score: null, cost: null, note: '', prep: [], ...value }
+  const [met0] = useState(() => metInit('event', isNew ? null : value.id))
+  const v = { title: '', date: todayKey(), category: 'life', person_id: '', score: null, cost: null, note: '', prep: [], ...value, met: met0 }
   const isFuture = d => (d || '') >= todayKey()
   const fields = [
     { key: 'title', label: '出来事', placeholder: future ? '例：家族でハワイ旅行／長女の受験' : '例：転職／結婚／挫折した経験', full: true },
@@ -16,10 +18,11 @@ export function EventModal({ value, onClose, future }) {
     { key: 'cost', label: '費用の見込み', type: 'number', unit: '万円', hint: 'お金の「キャッシュフロー」にこの年の支出として入ります', show: x => isFuture(x.date) },
     { key: 'score', label: 'そのときの気持ち（人生曲線）', type: 'range', min: -5, max: 5, hint: '−5（どん底）〜 +5（最高）。振り返りの「人生曲線」に使います', show: x => !isFuture(x.date) },
     { key: 'note', label: 'メモ', type: 'textarea', full: true, placeholder: isFuture(v.date) ? 'なぜ大事か・どんな状態になっていたいか' : '何があったか・何を学んだか' },
+    { ...metField('出会った人・一緒にいた人'), show: x => !isFuture(x.date) },
   ]
   const extra = (x, set) => isFuture(x.date) && html`<${PrepEditor} prep=${x.prep || []} onChange=${p => set('prep', p)} />`
   return html`<${FormModal} title=${isNew ? '出来事を追加' : '出来事を編集'} fields=${fields} value=${v} onClose=${onClose} extra=${extra}
-    onSave=${(out, all) => { const row = { ...out, prep: all.prep || [], score: isFuture(out.date) ? null : out.score, cost: isFuture(out.date) ? out.cost : null }; isNew ? api.add('ld_events', row) : api.update('ld_events', v.id, row) }}
+    onSave=${({ met, ...out }, all) => { const row = { ...out, prep: all.prep || [], score: isFuture(out.date) ? null : out.score, cost: isFuture(out.date) ? out.cost : null }; const id = isNew ? uuid() : v.id; isNew ? api.add('ld_events', { ...row, id }) : api.update('ld_events', id, row); if (!isFuture(out.date)) saveMet('event', { ...row, id }, met) }}
     onDelete=${!isNew ? () => api.remove('ld_events', v.id) : null} />`
 }
 

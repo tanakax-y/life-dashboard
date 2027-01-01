@@ -5,7 +5,7 @@ import { Card, Empty, FormModal, InlineText, Modal, Stars, QuickAdd, go } from '
 import { Icon } from '../icons.js'
 import { LineChart, Radar, StackedColumns, Meter, Legend } from '../charts.js'
 import { currentPlan } from '../derived.js'
-import { T, itemsOf, sheetOf, saveSheet, QUADS, ASSET_KINDS, VISION_Q, CHANGE_TYPES, ACTION_STATUS, SC_COLORS, SC_RATE, ROLES, nextScColor, newStage, normName, skillLevel, scenarioPlan, scenarioMoney, incomeAt, CHECKS, WORK_PURPOSES } from '../career.js'
+import { T, itemsOf, sheetOf, saveSheet, QUADS, ASSET_KINDS, VISION_Q, CHANGE_TYPES, ACTION_STATUS, SC_COLORS, SC_RATE, ROLES, nextScColor, newStage, normName, skillLevel, careerSkills, unratedSkills, levelGuess, yearsText, splitLines, roleName, kindOf, scenarioPlan, scenarioMoney, incomeAt, CHECKS, WORK_PURPOSES } from '../career.js'
 import { CheckCard } from './career-check.js'
 import { LearnModal } from './career-history.js'
 
@@ -13,6 +13,13 @@ import { LearnModal } from './career-history.js'
 export function CareerAssets({ s }) {
   const [edit, setEdit] = useState(null)
   const list = itemsOf(s, 'asset')
+  // 経歴の成果・スキルのうち、まだ資産に入れていないもの。いまの会社の成果は社内、ほかの成果とスキルは社外（会社を離れても残る）に置く
+  const have = new Set(list.map(a => normName(a.title)))
+  const lv = Object.fromEntries(s.ld_skills.map(k => [normName(k.name), k.level]))
+  const cand = [
+    ...[...s.ld_career].reverse().flatMap(c => splitLines(c.achievements).map(t => ({ title: t, kind: 'record', side: kindOf(c) === 'job' && !c.end_date ? 'in' : 'out', area: 'work', strength: 3, note: `経歴より：${roleName(c)}` }))),
+    ...[...careerSkills(s.ld_career).values()].sort((a, b) => b.years - a.years).map(k => ({ title: k.name, kind: 'skill', side: 'out', area: 'work', strength: Math.max(1, lv[k.key] ?? levelGuess(k.years)), note: `経歴より：${yearsText(k.years)}（${k.rows.map(roleName).join('、')}）` })),
+  ].filter((x, i, xs) => !have.has(normName(x.title)) && xs.findIndex(y => normName(y.title) === normName(x.title)) === i)
   const q = k => list.filter(a => `${a.data.side}-${a.data.area}` === k)
   const sumOf = f => list.filter(f).reduce((t, a) => t + (Number(a.data.strength) || 0), 0)
   const all = sumOf(() => true) || 1
@@ -47,6 +54,9 @@ export function CareerAssets({ s }) {
         <div class="row-end"><button class="btn soft small" onClick=${() => go('career', 'adapt')}>見えない資産へ</button><button class="btn soft small" onClick=${() => go('career', 'plan')}>行動計画へ</button></div>
       <//>
     </div>
+    ${cand.length > 0 && html`<${Card} title="経歴から足せる資産" sub="経歴に書いた成果とスキルのうち、まだマップにないもの。押すと、置く面と強さを決めて足せます">
+      <div class="cr-ref">${cand.map(x => html`<button class="chip" title=${x.note} onClick=${() => setEdit(x)}>＋ ${x.title}</button>`)}</div>
+    <//>`}
     ${edit && html`<${FormModal} title=${edit.id ? '資産を編集' : 'キャリア資産を追加'} value=${{ quad: `${edit.side}-${edit.area}`, ...edit }} onClose=${() => setEdit(null)}
       fields=${[
         { key: 'title', label: '資産', full: true, placeholder: '例：財務分析の腕／業界の勉強会の仲間／地域のサッカーコーチ', check: x => (!String(x || '').trim() ? '名前を入れてください' : null) },
@@ -228,14 +238,15 @@ function MoneyTable({ money }) {
 function SkillGap({ s, list, onLearn }) {
   const names = []
   for (const sc of list) for (const k of sc.data.skills || []) if (k.name && !names.some(n => normName(n) === normName(k.name))) names.push(k.name)
-  const add = name => api.add('ld_skills', { name, category: 'セカンドキャリア', level: 0, target_level: Math.max(...list.map(sc => (sc.data.skills || []).find(k => normName(k.name) === normName(name))?.level || 0)), note: 'セカンドキャリアの案から' })
+  const from = careerSkills(s.ld_career), exp = n => from.get(normName(n))
+  const add = name => api.add('ld_skills', { name, category: 'セカンドキャリア', level: exp(name) ? levelGuess(exp(name).years) : 0, target_level: Math.max(...list.map(sc => (sc.data.skills || []).find(k => normName(k.name) === normName(name))?.level || 0)), note: 'セカンドキャリアの案から' })
   return html`<${Card} title="必要なスキルとのギャップ" sub="案ごとに必要なレベル（1〜5）と、保有スキルのいまのレベルを比べます。足りないものは学びのロードマップへ">
     ${!names.length ? html`<p class="muted small">案の編集で「必要なスキル」を入れると表示されます。</p>` : html`<div class="tbl-wrap"><table class="tbl cr-wide">
       <thead><tr><th>スキル</th><th class="num">いま</th>${list.map(sc => html`<th class="num"><i class="sw" style=${{ background: sc.data.color }}></i>${sc.title}</th>`)}<th class="num">不足</th><th></th></tr></thead>
       <tbody>${names.map(n => {
         const cur = skillLevel(s, n), need = list.map(sc => (sc.data.skills || []).find(k => normName(k.name) === normName(n))?.level ?? null)
         const gap = Math.max(0, ...need.filter(x => x != null).map(x => x - (cur ?? 0)))
-        return html`<tr><td>${n}</td><td class="num">${cur == null ? html`<span class="muted small">未登録</span>` : cur}</td>
+        return html`<tr><td>${n}${exp(n) && html`<small class="muted">　経験 ${yearsText(exp(n).years)}</small>`}</td><td class="num">${cur == null ? html`<span class="muted small">未登録</span>` : cur}</td>
           ${need.map(x => html`<td class="num">${x == null ? '' : x}</td>`)}
           <td class=${cls('num b', gap >= 2 && 'neg')}>${gap ? `+${gap}` : '✓'}</td>
           <td class="nowrap">${cur == null && html`<button class="link" onClick=${() => add(n)}>スキルに登録</button>`}${' '}${gap > 0 && html`<button class="btn soft small" onClick=${() => onLearn({ skill: n, why: `セカンドキャリアに向けて（不足 +${gap}）` })}>学びへ</button>`}</td></tr>`
@@ -281,7 +292,7 @@ function ScenarioModal({ s, value, list, onClose }) {
       <div class="field"><label>退職金・一時金（任意）</label><div class="inp-u">${num(v.lumpAge, n => set('lumpAge', n), 56)}<span>歳に</span>${num(v.lumpAmount, n => set('lumpAmount', n), 80)}<span>万円</span></div><div class="hint">入れると、お金の前提の「退職金」をこの金額に置き換えます</div></div>
       <div class="field"><label>案の評価（1〜5）</label><div class="sc-rate">${SC_RATE.map(([k, l]) => html`<span>${l}</span><${Stars} value=${v.rate?.[k] || 0} onChange=${n => set('rate', { ...v.rate, [k]: n || 0 })} />`)}</div></div>
       <div class="field full"><label>必要なスキル（名前と必要なレベル 1〜5）</label>
-        <datalist id="sk-names">${s.ld_skills.map(k => html`<option value=${k.name} />`)}</datalist>
+        <datalist id="sk-names">${[...s.ld_skills, ...unratedSkills(s)].map(k => html`<option value=${k.name} />`)}</datalist>
         <div class="sc-skills">${v.skills.map((k, i) => html`<div><input class="cell-in" list="sk-names" value=${k.name} placeholder="例：財務分析" onInput=${e => upSk(i, { name: e.target.value })} />
           <select class="cell-in" style="width:auto" value=${k.level} onChange=${e => upSk(i, { level: Number(e.target.value) })}>${[1, 2, 3, 4, 5].map(n => html`<option value=${n} selected=${k.level === n}>レベル${n}</option>`)}</select>
           <button class="icon-btn" aria-label="削除" onClick=${() => set('skills', v.skills.filter((_, j) => j !== i))}>✕</button></div>`)}</div>

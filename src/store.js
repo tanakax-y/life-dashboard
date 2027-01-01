@@ -45,7 +45,7 @@ async function netFetch(input, init = {}) {
     throw new Error(read ? 'オフラインで、この内容はまだ端末に保存されていません' : 'オフラインのため保存できません')
   }
 }
-export const clearDataCache = () => { if (typeof caches !== 'undefined') caches.delete(DATA_CACHE).catch(() => {}) }
+export const clearDataCache = () => { snapSaved.clear(); if (typeof caches !== 'undefined') caches.delete(DATA_CACHE).catch(() => {}) }
 export const setCacheUser = uid => { cacheUid = uid || '' }
 // 電波がなくてトークンを更新できないときも、端末に残っているログイン情報で閲覧はできるようにする
 export const storedSession = () => {
@@ -192,15 +192,51 @@ TABLES.push('ld_screen_time_weeks', 'ld_mobile_data_months')
 Object.assign(ORDER, { ld_screen_time_weeks: 'week_start', ld_mobile_data_months: 'month' })
 HAS_UPDATED.add('ld_screen_time_weeks').add('ld_mobile_data_months')
 
-// Supabase は1回で最大1000行なので、ページを分けて全部取る
-async function fetchAll(make) {
-  const out = []
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await make().range(from, from + 999)
+// Supabase は1回で最大1000行なので、ページを分けて全部取る。1ページ目で件数も聞き、残りは並べて取る
+// （前のページを待って順番に取ると、行の多い表では往復の回数だけ待たされる）
+const PAGE = 1000, PARALLEL = 6
+export async function fetchAll(make) {
+  const page = async (i, count) => {
+    const q = make()
+    const { data, error, count: n } = await (count ? q.setHeader('Prefer', 'count=exact') : q).range(i * PAGE, i * PAGE + PAGE - 1)
     if (error) throw error
-    out.push(...data)
-    if (data.length < 1000) return out
+    return { data, n }
   }
+  const first = await page(0, true), pages = [first.data]
+  if (first.data.length < PAGE) return first.data
+  const last = first.n != null ? Math.ceil(first.n / PAGE) - 1 : 0
+  let next = 1
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, last) }, async () => { while (next <= last) { const i = next++; pages[i] = (await page(i)).data } }))
+  // 件数がわからなかったとき（前に端末へ保存した内容など）と、読んでいる間に行が増えたときは、続きを順番に取る
+  while (pages.at(-1).length === PAGE) pages.push((await page(pages.length)).data)
+  return pages.flat()
+}
+
+/* ---------------- 前回の内容（端末の保存）から先に表示する ----------------
+   開くたびに全部の表がそろうのを待つと、通信のぶんだけ画面が出ない。前回の内容を表ごとに端末へ残しておき、
+   次に開いたときはまずそれを出して、裏で最新を読み直して差し替える（ログアウトでオフライン用の保存と一緒に消える） */
+const snapKey = (uid, k) => `https://ld-cache.local/${uid}/snap/${k}`
+const snapSaved = new Map() // 表 → 最後に保存した（または端末から読んだ）中身。同じものなら書き直さない
+async function readSnap(uid, keys) {
+  if (!uid || typeof caches === 'undefined') return null
+  try {
+    const c = await caches.open(DATA_CACHE)
+    const hits = await Promise.all(keys.map(k => c.match(snapKey(uid, k))))
+    if (hits.some(h => !h)) return null // 表が増えた直後などでそろっていなければ、いつもどおり読み込む
+    const vals = await Promise.all(hits.map(h => h.json()))
+    return Object.fromEntries(keys.map((k, i) => [k, vals[i]]))
+  } catch (e) { console.warn(e); return null }
+}
+async function writeSnap(uid, data) {
+  if (!uid || uid !== cacheUid || typeof caches === 'undefined') return
+  try {
+    const c = await caches.open(DATA_CACHE)
+    for (const [k, v] of Object.entries(data)) {
+      if (snapSaved.get(k) === v || uid !== cacheUid) continue
+      await c.put(snapKey(uid, k), new Response(JSON.stringify(v ?? null), { headers: { 'content-type': 'application/json' } }))
+      snapSaved.set(k, v)
+    }
+  } catch (e) { console.warn(e) }
 }
 
 /* ---------------- Supabase ---------------- */
@@ -209,8 +245,8 @@ class Remote {
   // 書き込みの時刻（ためた操作を後から送るときは、操作した時刻を使う）
   now() { return this.replayAt || nowIso() }
   // 書き込みはすべてここを通る。電波がないとき（または先にためた操作が残っているとき）は端末にためて、成功として返す
-  async send(op, args) {
-    writeVer++
+  send(op, args) { return track(this._send(op, args)) }
+  async _send(op, args) {
     if (outbox.list.length || net.offline) return queue(op, args)
     try { await this.run(op, args) } catch (e) { if (isNetErr(e)) return queue(op, args); throw e }
   }
@@ -227,6 +263,10 @@ class Remote {
     TABLES.forEach((t, i) => { data[t] = lists[i] })
     return applyPending(data)
   }
+  async latestProfile() { const { data, error } = await sb.from('ld_profile').select('*').maybeSingle(); if (error) throw error; return data }
+  // ログインが切れていると、エラーではなく空の一覧が返る。それで画面や保存を上書きしないための確認
+  async signedIn() { const { data } = await sb.auth.getSession(); return data.session?.user?.id === this.userId }
+  snapshot(keys) { return readSnap(this.userId, keys) }
   async _saveProfile(row) {
     const { error } = await sb.from('ld_profile').upsert({ ...row, user_id: this.userId, updated_at: this.now() })
     if (error) throw error
@@ -261,7 +301,7 @@ class Remote {
     const columns = await columnsP
     return { actions, logs, dailyItems, dailyValues, items, memos, smokes, columns }
   }
-  // 取り込み元ごとの「最後のデータ」と件数（設定 → データ連携）
+  // 取り込み元ごとの「最後のデータ」と件数（データ連携のページ）
   async sourceStatus(x) {
     let q = sb.from(x.table).select(x.col, { count: 'exact' }).not(x.col, 'is', null)
     if (x.where) q = x.where(q)
@@ -324,7 +364,8 @@ class Local {
     }
     return d
   }
-  async write(f) { const d = await this.db(); f(d); localStorage.setItem(DEMO_KEY, JSON.stringify(d)) }
+  // 全体を読んで書き戻すので、続けて来た書き込みは1つずつ順番に行う（重なると先の変更が消える）
+  write(f) { const run = async () => { const d = await this.db(); f(d); localStorage.setItem(DEMO_KEY, JSON.stringify(d)) }; return (this.last = (this.last || Promise.resolve()).then(run, run)) }
   async loadAll() { const d = await this.db(); const out = { profile: d.profile }; for (const t of TABLES) out[t] = d[t] || []; return out }
   async saveProfile(row) { await this.write(d => MUT.saveProfile(d, row)) }
   async insert(t, rows) { await this.write(d => MUT.insert(d, t, rows)) }
@@ -373,35 +414,91 @@ export const S = {
 }
 for (const t of [...TABLES, ...FIN_TABLES]) S[t] = []
 S.finReady = false; S.finLoading = false
+// 出している内容が最新か（false のあいだは前回の内容）
+S.fresh = false; S.finFresh = false; S.lifelogFresh = false
+S.loading = null // 最初の読み込み（最新になるまで）の Promise
 let ver = 0
 function emit() { ver++; listeners.forEach(f => f(ver)) }
+// 画面に渡す S。中身はいつも S そのものだが、最新に差し替えたときだけ別物として渡し、
+// 「s が同じなら計算し直さない」useMemo にも新しい内容で計算し直させる
+let view = new Proxy(S, {})
+const renewView = () => { view = new Proxy(S, {}) }
 export function useStore() {
   const [, set] = useState(0)
   useEffect(() => { listeners.add(set); return () => listeners.delete(set) }, [])
-  return S
+  return view
 }
 
 let toastTimer
 export function toast(msg, kind = 'info') { S.toast = { msg, kind, id: Math.random() }; emit(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.toast = null; emit() }, kind === 'error' ? 6000 : 2600) }
 const fail = e => { console.error(e); toast(isNetErr(e) ? 'オフラインのため保存できません。電波が戻ってからもう一度どうぞ' : '保存に失敗しました: ' + (e?.message || e), 'error') }
 
-export async function start(backend) {
-  S.backend = backend; S.ready = false; S.error = null; S.lifelog = null; S.health = null; S.phone = null; S.phoneLoading = false
+const putMain = d => { S.profile = { ...emptyProfile(), ...(d.profile || {}) }; S.hasProfile = !!d.profile; for (const t of TABLES) S[t] = d[t] || [] }
+const putFin = d => { for (const t of FIN_TABLES) S[t] = d[t] || []; if (d.ld_accounts) { S.ld_accounts = d.ld_accounts; S.ld_balances = d.ld_balances } }
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+export function start(backend) { return (S.loading = load(backend).finally(() => { if (S.backend === backend) { S.loading = null; emit() } })) }
+async function load(backend) {
+  S.backend = backend; S.ready = false; S.error = null; S.lifelog = null; S.lifelogLoading = false; S.health = null; S.phone = null; S.phoneLoading = false
   S.finReady = false; S.finLoading = false; S.finError = null; for (const t of FIN_TABLES) S[t] = []
+  S.fresh = false; S.finFresh = false; S.lifelogFresh = false
+  snapSaved.clear()
   emit()
+  const snap = await backend.snapshot?.(['profile', ...TABLES])
+  if (S.backend !== backend) return
+  if (snap) { for (const k in snap) snapSaved.set(k, snap[k]); putMain(applyPending(snap)); S.ready = true; renewView(); emit() }
   try {
-    const d = await backend.loadAll()
-    S.profile = { ...emptyProfile(), ...(d.profile || {}) }
-    S.hasProfile = !!d.profile
-    for (const t of TABLES) S[t] = d[t] || []
-    S.ready = true
-  } catch (e) { console.error(e); S.error = e.message || String(e) }
+    const d = await loadSettled(backend, () => backend.loadAll())
+    if (!d) return
+    // 電波がないときに読めるのは「最後に読み込んだとき」の内容。前回の内容（そのあとの編集も入っている）が出ていれば、そちらを残す
+    if (!(snap && net.offline)) { putMain(d); S.ready = true; S.fresh = true; renewView(); saveSnapSoon() }
+  } catch (e) {
+    console.error(e)
+    if (S.backend !== backend) return
+    if (!S.ready) S.error = e.message || String(e)
+    else if (!net.offline) toast('最新のデータを読み込めませんでした。前回の内容を表示しています', 'error')
+  }
   emit()
 }
+// 読んでいる間に編集があると、編集の前の内容で画面を戻してしまう。書き込みが終わるのを待って、重なったら読み直す。
+// 別のアカウントに切り替わったときは null
+async function loadSettled(be, load) {
+  for (;;) {
+    while (writing.size) await Promise.allSettled([...writing])
+    const v = writeVer
+    if (be.signedIn && !await be.signedIn() && !net.offline) throw new Error('ログインの確認ができませんでした')
+    const d = await load()
+    if (S.backend !== be) return null
+    if (writeVer === v && !writing.size) return d
+    await sleep(300)
+  }
+}
+// いまの内容を端末に残す（変わった表だけ）。続けて編集しているあいだは待つ
+let snapTimer = null
+function saveSnapSoon(ms = 1500) { clearTimeout(snapTimer); snapTimer = setTimeout(saveSnap, ms) }
+function saveSnap() {
+  clearTimeout(snapTimer); snapTimer = null
+  const b = S.backend
+  if (!b || b.demo || !S.fresh) return
+  const d = { profile: S.hasProfile ? S.profile : null }
+  for (const t of TABLES) d[t] = S[t]
+  if (S.finFresh) for (const t of FIN_TABLES) d[t] = S[t]
+  if (S.lifelogFresh && S.lifelog && S.health) { d.lifelog = S.lifelog; d.health = S.health }
+  return writeSnap(b.userId, d)
+}
+addEventListener('pagehide', () => { if (snapTimer) saveSnap() })
 export const startRemote = async userId => { outbox.load(userId); await start(new Remote(userId)); flushOutbox() }
 
 /* ---------------- ためた書き込みを送る ---------------- */
-let writeVer = 0, queuedNotice = false, flushing = null, retryTimer = null
+let writeVer = 0
+const writing = new Set() // 送っている途中の書き込み
+function track(p) {
+  writeVer++; writing.add(p)
+  const done = () => { writing.delete(p); saveSnapSoon() }
+  p.then(done, done)
+  return p
+}
+let queuedNotice = false, flushing = null, retryTimer = null
 function queue(op, args) {
   outbox.push(op, args)
   if (!queuedNotice) { queuedNotice = true; toast('オフラインのため端末に保存しました。電波が戻ったら自動で送ります') }
@@ -438,24 +535,33 @@ export function flushOutbox() {
   })().finally(() => { flushing = null; scheduleRetry() })
   return flushing
 }
-// 送ったあとに最新を読み直す（端末の保存も新しくなり、次にオフラインで開いたときも今の内容が出る）。そのあいだに編集があれば何もしない
+// 送ったあとに最新を読み直す（端末の保存も新しくなり、次にオフラインで開いたときも今の内容が出る）
 async function refreshQuiet(be) {
-  const v = writeVer
   try {
-    const d = await be.loadAll()
-    const f = S.finReady ? await be.loadFin() : null
-    if (S.backend !== be || writeVer !== v || outbox.list.length) return
-    S.profile = { ...emptyProfile(), ...(d.profile || {}) }
-    for (const t of TABLES) S[t] = d[t] || []
-    if (f) for (const t of FIN_TABLES) S[t] = f[t] || []
-    emit()
+    const d = await loadSettled(be, () => be.loadAll())
+    const f = d && S.finReady ? await loadSettled(be, () => be.loadFin()) : null
+    if (!d || S.backend !== be) return
+    putMain(d); S.fresh = true
+    if (f) { putFin(f); S.finFresh = true }
+    renewView(); emit(); saveSnapSoon()
   } catch (e) { console.warn(e) }
 }
-net.subs.add(off => { if (!off) flushOutbox() })
+net.subs.add(off => { if (off) return; flushOutbox(); if (S.ready && !S.fresh && !S.loading && S.backend && !S.backend.demo) refreshQuiet(S.backend) })
 addEventListener('online', () => flushOutbox())
 export const startDemo = () => start(new Local())
 
 const sortRows = (t, rows) => { const k = ORDER[t]; return [...rows].sort((a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0)) }
+
+// プロフィールへの変更を、別の（新しい）プロフィールにも当てられる形にする。settings は変えたキーだけ
+function profilePatch(base, patch) {
+  const a = base.settings || {}, b = patch.settings
+  const keys = b ? [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => a[k] !== b[k]) : []
+  return p => {
+    const out = { ...p, ...patch }
+    if (b) { const st = { ...(p.settings || {}) }; for (const k of keys) { if (k in b) st[k] = b[k]; else delete st[k] } out.settings = st }
+    return out
+  }
+}
 
 export const api = {
   async add(t, row) {
@@ -496,9 +602,17 @@ export const api = {
     try { await S.backend.remove(t, id) } catch (e) { fail(e); S[t] = prev; if (learnPrev) { S.ld_learn_entries = learnPrev.e; S.ld_learn_memos = learnPrev.m; S.ld_learn_logs = learnPrev.l } if (touchPrev) S.ld_contact_touches = touchPrev; emit() }
   },
   async saveProfile(patch) {
-    const prev = S.profile
-    S.profile = { ...S.profile, ...patch }; S.hasProfile = true; emit()
-    try { const { user_id, ...row } = S.profile; await S.backend.saveProfile(row) } catch (e) { fail(e); S.profile = prev; emit() }
+    const prev = S.profile, be = S.backend
+    const put = profilePatch(prev, patch)
+    S.profile = put(prev); S.hasProfile = true; emit()
+    try {
+      // プロフィールは1行まるごと送る。前回の内容を出しているあいだは、ほかの端末での変更を消さないよう、最新の行に当ててから送る
+      if (!S.fresh && !be.demo && !net.offline) await track((async () => {
+        const latest = await be.latestProfile().catch(e => { if (isNetErr(e)) return null; throw e })
+        if (latest && S.backend === be) { S.profile = put({ ...emptyProfile(), ...latest }); emit() }
+      })())
+      const { user_id, ...row } = S.profile; await be.saveProfile(row)
+    } catch (e) { fail(e); S.profile = prev; emit() }
   },
   async setting(key, value) { await api.saveProfile({ settings: { ...(S.profile.settings || {}), [key]: value } }) },
   async upsertBalances(rows) {
@@ -538,11 +652,18 @@ export const api = {
 
 // 家計・資産の月次は、お金の画面を開いたときに読み込む
 export async function ensureFin() {
-  if (S.finReady || !S.backend) return
+  if (S.finFresh || !S.backend) return
   if (S.finLoading) return S.finLoading
+  const be = S.backend
   S.finLoading = (async () => {
-    try { const d = await S.backend.loadFin(); for (const t of FIN_TABLES) S[t] = d[t] || []; if (d.ld_accounts) { S.ld_accounts = d.ld_accounts; S.ld_balances = d.ld_balances } S.finReady = true; S.finError = null }
-    catch (e) { console.error(e); S.finError = e.message || String(e) }
+    try {
+      const snap = await be.snapshot?.(FIN_TABLES)
+      if (S.backend !== be) return
+      if (snap) { for (const k in snap) snapSaved.set(k, snap[k]); putFin(applyPending(snap)); S.finReady = true; renewView(); emit() }
+      const d = await loadSettled(be, () => be.loadFin())
+      if (!d) return
+      if (!(snap && net.offline)) { putFin(d); S.finReady = true; S.finFresh = true; S.finError = null; renewView(); saveSnapSoon() }
+    } catch (e) { if (S.backend !== be) return; console.error(e); if (!S.finReady) S.finError = e.message || String(e) }
     S.finLoading = false; emit()
   })()
   return S.finLoading
@@ -560,8 +681,20 @@ export function useLifelog() {
     if (!s.ready || s.lifelog || s.lifelogLoading) return
     S.lifelogLoading = true
     const from = addDays(new Date(), -400); from.setHours(0, 0, 0, 0)
-    Promise.all([S.backend.lifelog(from).catch(e => ({ error: e.message || String(e) })), S.backend.health(from).catch(() => [])])
-      .then(([ll, h]) => { S.lifelog = ll; S.health = h; S.lifelogLoading = false; emit() })
+    const be = S.backend
+    const snap = S.lifelogFresh ? null : be.snapshot?.(['lifelog', 'health']) // 「読み直す」のときは前回の内容を出さない
+    let done = false
+    snap?.then(x => { if (x && !done && S.backend === be) { S.lifelog = x.lifelog; S.health = x.health; renewView(); emit() } })
+    Promise.all([be.lifelog(from).catch(e => ({ error: e.message || String(e) })), be.health(from).catch(() => null)])
+      .then(async ([ll, h]) => {
+        await snap // 前回の内容があるのに読めなかったときは、それを出したままにする
+        done = true
+        if (S.backend !== be) return
+        const ok = !ll.error && h
+        if (ok || !S.lifelog) { S.lifelog = ll; S.health = h || [] }
+        S.lifelogFresh = !!ok; S.lifelogLoading = false; renewView(); emit()
+        if (ok) saveSnapSoon()
+      })
   }, [s.ready, s.lifelog])
   return s.lifelog
 }

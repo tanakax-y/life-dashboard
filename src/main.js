@@ -20,6 +20,8 @@ import { Learn } from './pages/learn.js'
 import { Career } from './pages/career.js'
 import { Network } from './pages/network.js'
 import { Settings } from './pages/settings.js'
+import { DataLink } from './pages/datalink.js'
+import { Changelog } from './pages/changelog.js'
 import { useNotices, Bell, NoticePanel, pageMarks, setPageLabels } from './notify.js'
 
 // メニュー（docs/redesign-2026-12.md 3章）。振り返りと未来年表は「年表」に、旅は「旅と場所」に、本は「学び → 本棚」に、心得・名言は「言葉」に分けた
@@ -39,6 +41,9 @@ export const PAGES = [
   { id: 'words', label: '言葉', icon: 'quote', C: Words, group: '指針' },
   { id: 'money', label: 'お金・CF', icon: 'money', C: Money, group: 'お金と備え' },
   { id: 'risk', label: 'リスク・保険', icon: 'shield', C: Risk, group: 'お金と備え' },
+  // データ連携と更新履歴は、設定ではなく「状態を見る」ページなので、設定から分けて並べる
+  { id: 'sources', label: 'データ連携', icon: 'pulse', C: DataLink, group: '' },
+  { id: 'changelog', label: '更新履歴', icon: 'refresh', C: Changelog, group: '' },
   { id: 'settings', label: '設定', icon: 'gear', C: Settings, group: '' },
 ]
 setPageLabels(PAGES)
@@ -48,6 +53,8 @@ const MOVED = {
   future: sub => ['years', { table: 'table', countdown: 'countdown', weeks: 'weeks' }[sub] || ''],
   past: sub => sub === 'travel' ? ['travel', ''] : sub === 'career' ? ['career', 'history'] : sub === 'skills' ? ['career', 'skills'] : ['years', sub === 'curve' ? 'curve' : 'history'],
   library: sub => sub === 'principle' || sub === 'quote' ? ['words', sub] : ['learn', 'books'],
+  // 設定の中にあったデータ連携・更新履歴（#/settings/sources・#/settings/changelog）
+  settings: sub => sub === 'sources' || sub === 'changelog' ? [sub, ''] : ['settings', sub],
 }
 
 function useRoute() {
@@ -59,6 +66,16 @@ function useRoute() {
   const [r, setR] = useState(parse)
   useEffect(() => { const f = () => { setR(parse()); window.scrollTo(0, 0) }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   return r
+}
+
+// アプリの新しい版が裏で端末にそろったら知らせる（sw.js）。次に開いたときには自動で新しい版になる
+let updReady = false
+const updSubs = new Set()
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'update-ready') { updReady = true; updSubs.forEach(f => f(true)) } })
+function useAppUpdate() {
+  const [v, setV] = useState(updReady)
+  useEffect(() => { updSubs.add(setV); setV(updReady); return () => updSubs.delete(setV) }, [])
+  return v
 }
 
 function Shell({ session, demo }) {
@@ -78,6 +95,7 @@ function Shell({ session, demo }) {
   useEffect(() => { document.title = `${P.label}｜LifeDashboard` }, [P])
   const offline = useOffline()
   const pending = usePending()
+  const upd = useAppUpdate()
   // 電波が戻ったら、最新のデータを読み直す
   useEffect(() => {
     if (demo) return
@@ -101,6 +119,7 @@ function Shell({ session, demo }) {
     <main class="main">
       ${offline && !demo && html`<div class="offbar" role="status">📴 オフライン：保存済みの内容を表示中${atText ? `（${atText} 時点）` : ''}・変更は端末に保存し、電波が戻ったら自動で送ります${pending ? `（未送信 ${pending}件）` : ''}</div>`}
       ${!offline && !demo && pending > 0 && html`<div class="offbar" role="status">⏳ オフライン中の変更 ${pending}件を送信待ちです <button class="link" onClick=${() => flushOutbox()}>いま送る</button></div>`}
+      ${upd && html`<div class="offbar" role="status">✨ 新しい版があります <button class="link" onClick=${() => location.reload()}>更新する</button></div>`}
       ${demo && html`<div class="demobar">デモモード：架空のサンプルデータです（この端末にだけ保存）。<button class="link" onClick=${() => { if (confirm('サンプルデータを最初の状態に戻しますか？')) { resetDemo(); startDemo() } }}>初期化</button></div>`}
       ${!s.ready && !s.error && html`<div class="loading">読み込み中…</div>`}
       ${s.error && html`<div class="card errbox"><b>データを読み込めませんでした</b><p>${s.error}</p><button class="btn" onClick=${() => (demo ? startDemo() : startRemote(session.user.id))}>再読み込み</button></div>`}
@@ -117,6 +136,7 @@ function Shell({ session, demo }) {
       <button class="nav-i" onClick=${signOut}><${Icon} name="logout" /><span>${demo ? 'デモを終了' : 'ログアウト'}</span></button>
     </div></div>`}
     ${ntOpen && html`<${NoticePanel} list=${nt.list} read=${nt.read} uid=${nt.uid} onClose=${() => setNtOpen(false)} />`}
+    ${s.ready && !s.fresh && s.loading && !offline && html`<div class="syncing" role="status">最新の内容を確認中…</div>`}
     <${Toast} t=${s.toast} />
   </div>`
 }
@@ -147,7 +167,8 @@ function Auth({ onDemo }) {
 }
 
 function App() {
-  const [session, setSession] = useState(undefined)
+  // ログインの期限の確認（通信）を待たずに、端末に残っているログイン情報で先に画面を出す。切れていれば下の確認でログイン画面に変わる
+  const [session, setSession] = useState(() => storedSession() || undefined)
   const [demo, setDemo] = useState(() => localStorage.getItem('ld:demo') === '1')
   useEffect(() => {
     // オフラインでトークンを更新できず session が空でも、端末に残っているログイン情報があれば閲覧用に使う

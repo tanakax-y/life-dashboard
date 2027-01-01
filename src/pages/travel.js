@@ -1,10 +1,11 @@
 // 旅の記録：行った・行く予定・いつか行きたい旅を、世界地図・都道府県マップ・一覧で振り返る
-import { html, useState, useEffect, useMemo, useRef, keyToDate, todayKey, fmtDate, daysBetween, man, cls, clamp, dateIssue, isEnter } from '../lib.js'
+import { html, useState, useEffect, useMemo, useRef, keyToDate, todayKey, fmtDate, daysBetween, man, cls, clamp, dateIssue, isEnter, uuid } from '../lib.js'
 import { api, S } from '../store.js'
 import { Tabs, Empty, FormModal, useLocal, Stat } from '../ui.js'
 import { Icon } from '../icons.js'
 import { useWidth } from '../charts.js'
 import { tripTitle } from '../derived.js'
+import { MetPeople, metField, metInit, saveMet } from './met-people.js'
 import { searchPlaces, countryName, countryOptions, PREFS, prefName, loadWorld, loadJapan } from '../geo.js'
 
 export const TRIP_STATUS = {
@@ -314,6 +315,7 @@ function TripList({ trips, onTrip }) {
         ${(t.places || []).length > 0 && html`<div class="place-chips">${t.places.map(p => html`<span>📍${p.name}<small>${placeSub(p)}</small></span>`)}</div>`}
         ${t.impression && html`<p class="trip-imp">${t.impression}</p>`}
         ${t.note && html`<p class="small muted trip-note">💬 ${t.note}</p>`}
+        <${MetPeople} s=${S} t="trip" id=${t.id} />
         ${(t.photo_url || t.cost) && html`<div class="trip-f">${t.photo_url && html`<a class="link" href=${t.photo_url} target="_blank" rel="noopener noreferrer" onClick=${e => e.stopPropagation()}>写真・アルバム ↗</a>`}${t.cost ? html`<span class="muted small">費用 ${man(t.cost)}</span>` : ''}</div>`}
       </article>`
     })}</div></div>`)}</div>`
@@ -343,7 +345,8 @@ function PlacesEditor({ value, onChange }) {
 
 export function TripModal({ value, onClose }) {
   const isNew = !value?.id
-  const v = { title: '', status: 'done', kind: 'family', start_date: null, end_date: null, date_precision: 'day', places: [], people_ids: [], companions: '', rating: null, impression: '', note: '', cost: null, photo_url: '', ...value }
+  const [met0] = useState(() => metInit('trip', value?.id))
+  const v = { title: '', status: 'done', kind: 'family', start_date: null, end_date: null, date_precision: 'day', places: [], people_ids: [], companions: '', rating: null, impression: '', note: '', cost: null, photo_url: '', ...value, met: met0 }
   const fields = [
     { key: 'title', label: '旅の名前', placeholder: '例：家族でハワイ／京都 紅葉めぐり（空欄なら行き先の名前）', full: true },
     { key: 'status', label: '状態', type: 'select', options: Object.entries(TRIP_STATUS).map(([k, x]) => [k, x.label]) },
@@ -355,6 +358,7 @@ export function TripModal({ value, onClose }) {
     { key: 'people_ids', label: '一緒に行った家族', type: 'custom', full: true, show: () => S.ld_people.length > 0,
       render: (val, set) => html`<div class="chips">${S.ld_people.map(p => { const on = (val || []).includes(p.id); return html`<button type="button" class=${cls('chip', on && 'on')} aria-pressed=${on} onClick=${() => set(on ? (val || []).filter(x => x !== p.id) : [...(val || []), p.id])}><span class="dot" style=${{ background: p.color }}></span>${p.name}</button>` })}</div>` },
     { key: 'companions', label: 'ほかに一緒に行った人', placeholder: '例：大学の友人3人', full: true },
+    { ...metField('旅で出会った人・人脈に入れたい同行者'), show: x => x.status === 'done' },
     { key: 'rating', label: '満足度', type: 'stars', show: x => x.status === 'done' },
     { key: 'impression', label: '感想', type: 'textarea', rows: 4, full: true, placeholder: '心に残った景色・食べ物・出来事、また行きたいか' },
     { key: 'note', label: 'コメント・メモ', type: 'textarea', full: true, placeholder: '宿・ルート・持ち物・次に行くならこうする など' },
@@ -362,9 +366,11 @@ export function TripModal({ value, onClose }) {
     { key: 'photo_url', label: '写真・アルバムのリンク', placeholder: 'https://…（Google フォトの共有リンクなど）', check: x => (x && !/^https?:\/\//.test(x) ? 'http:// か https:// から始まるリンクを入れてください' : null) },
   ]
   return html`<${FormModal} wide title=${isNew ? '旅を追加' : '旅を編集'} fields=${fields} value=${v} onClose=${onClose}
-    onSave=${out => {
+    onSave=${({ met, ...out }) => {
       const row = { ...out, places: out.places || [], people_ids: out.people_ids || [], end_date: out.date_precision === 'day' ? out.end_date : null, rating: out.status === 'done' ? out.rating : null }
-      if (isNew) api.add('ld_trips', row); else api.update('ld_trips', v.id, row)
+      const id = v.id || uuid()
+      if (isNew) api.add('ld_trips', { ...row, id }); else api.update('ld_trips', id, row)
+      if (row.status === 'done') saveMet('trip', { ...row, id }, met)
     }}
     onDelete=${!isNew ? () => api.remove('ld_trips', v.id) : null} />`
 }
