@@ -261,7 +261,7 @@ class Remote {
     const columns = await columnsP
     return { actions, logs, dailyItems, dailyValues, items, memos, smokes, columns }
   }
-  // 取り込み元ごとの「最後のデータ」と件数（設定 → データ連携）
+  // 取り込み元ごとの「最後のデータ」と件数（データ連携のページ）
   async sourceStatus(x) {
     let q = sb.from(x.table).select(x.col, { count: 'exact' }).not(x.col, 'is', null)
     if (x.where) q = x.where(q)
