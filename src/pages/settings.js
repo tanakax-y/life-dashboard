@@ -174,6 +174,7 @@ function HealthLink({ s }) {
 
 function DataSec({ s }) {
   const exportAll = async () => {
+    await S.loading // 前回の内容を先に出しているあいだは、最新になるのを待つ
     await ensureFin() // 家計・資産の月次は、お金の画面を開くまで読んでいないことがある
     const out = { exported_at: new Date().toISOString(), profile: S.profile }
     for (const t of [...TABLES, ...FIN_TABLES]) out[t] = S[t]

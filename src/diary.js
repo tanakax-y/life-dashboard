@@ -1,7 +1,7 @@
 // 日記マトリックス：1日1行（場所は写真の位置情報・タイムラインから取り込み、memo は自分で書く）
 // 行が多い（20年で5,000行超）ので、日記の画面を開いたときだけ読む。デモは端末の中のサンプル
 import { useState, useEffect, pad, nowIso, dayKey, keyToDate } from './lib.js'
-import { sb, S, useStore, toast, net } from './store.js'
+import { fetchAll, sb, S, useStore, toast, net } from './store.js'
 
 const T = 'ld_diary_days'
 // 取り込みで書く列（memo は含めない＝取り込み直しても自分のメモは残る）
@@ -14,15 +14,6 @@ const listeners = new Set()
 let cache = { backend: null, days: null, notes: null, error: null, loading: false }
 const ping = () => listeners.forEach(f => f({}))
 
-async function fetchAll(make) {
-  const out = []
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await make().range(from, from + 999)
-    if (error) throw error
-    out.push(...data)
-    if (data.length < 1000) return out
-  }
-}
 const DEMO_KEY = 'ld_demo_v1'
 const demoDb = () => JSON.parse(localStorage.getItem(DEMO_KEY) || '{}')
 async function demoDays() {

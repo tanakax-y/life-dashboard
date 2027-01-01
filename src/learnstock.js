@@ -1,21 +1,12 @@
 // LearnStock（別アプリ）の記録を、学び → LearnStock で読むだけ。同じ Supabase の ls_* テーブル（自分の行だけ読める）
 //   ・ここからは書き込まない。読む量をしぼる（集計は直近120日、新着・用語は少しだけ）
 import { useState, useEffect, dayKey, addDays } from './lib.js'
-import { sb, S, useStore } from './store.js'
+import { fetchAll, sb, S, useStore } from './store.js'
 
 export const LS_URL = 'https://tanakax-y.github.io/learnstock/'
 const listeners = new Set()
 let cache = { backend: null, data: null, error: null, loading: false }
 const ping = () => listeners.forEach(f => f({}))
-async function fetchAll(make) {
-  const out = []
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await make().range(from, from + 999)
-    if (error) throw error
-    out.push(...data)
-    if (data.length < 1000) return out
-  }
-}
 const need = r => { if (r.error) throw r.error; return r }
 
 async function loadRemote() {
