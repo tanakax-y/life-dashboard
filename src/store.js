@@ -364,7 +364,8 @@ class Local {
     }
     return d
   }
-  async write(f) { const d = await this.db(); f(d); localStorage.setItem(DEMO_KEY, JSON.stringify(d)) }
+  // 全体を読んで書き戻すので、続けて来た書き込みは1つずつ順番に行う（重なると先の変更が消える）
+  write(f) { const run = async () => { const d = await this.db(); f(d); localStorage.setItem(DEMO_KEY, JSON.stringify(d)) }; return (this.last = (this.last || Promise.resolve()).then(run, run)) }
   async loadAll() { const d = await this.db(); const out = { profile: d.profile }; for (const t of TABLES) out[t] = d[t] || []; return out }
   async saveProfile(row) { await this.write(d => MUT.saveProfile(d, row)) }
   async insert(t, rows) { await this.write(d => MUT.insert(d, t, rows)) }

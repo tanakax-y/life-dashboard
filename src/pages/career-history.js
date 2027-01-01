@@ -23,6 +23,15 @@ const REFLECT = [
 // 終わりの日はその日まで在籍として数える（4/1〜3/31 で1年）
 const per = (a, b) => { const d = ymDiff(a, b ? addDays(keyToDate(b), 1) : new Date()); return d.y && !d.m ? `${d.y}年` : `${d.y ? d.y + '年' : ''}${d.m}ヶ月` }
 const KIND_ICON = { edu: '🎓', other: '🧭' }
+const nameOf = c => [c.org, c.role].filter(Boolean).join('・') || '（名前なし）'
+// 経歴を1件消す。異動を足したときに前の役割の終わりを自動で入れているので、その異動を消すときは、前の役割を元に戻すかをたずねる
+function removeCareer(rows, c) {
+  const roles = careerStints(rows).find(st => st.roles.some(x => x.id === c.id))?.roles || []
+  const prev = roles.length > 1 && roles[roles.length - 1].id === c.id ? roles[roles.length - 2] : null
+  const joined = prev && prev.end_date === dayKey(addDays(keyToDate(c.start_date), -1))
+  api.remove('ld_career', c.id)
+  if (joined && confirm(`前の役割「${prev.role || prev.org}」の終わり（${fmtYM(prev.end_date)}）を、${c.end_date ? fmtYM(c.end_date) + 'まで延ばし' : '「現在」に戻し'}ますか？`)) api.update('ld_career', prev.id, { end_date: c.end_date || null })
+}
 export function CareerHistory({ s }) {
   const [edit, setEdit] = useState(null)
   const rows = s.ld_career
@@ -36,8 +45,12 @@ export function CareerHistory({ s }) {
   const refl = s.profile.settings?.reflect || {}
   const orgs = [...new Set(rows.map(c => c.org).filter(Boolean))]
   const addRole = st => { const l = st.roles[st.roles.length - 1]; setEdit({ kind: 'job', org: st.org, start_date: l.end_date || null }) }
+  const del = c => { if (confirm(`「${nameOf(c)}」（${fmtYM(c.start_date)}〜${c.end_date ? fmtYM(c.end_date) : ''}）を削除しますか？`)) removeCareer(rows, c) }
+  const Acts = ({ c }) => html`<span class="car-acts">
+    <button class="btn ghost small" aria-label=${`${nameOf(c)}を編集`} onClick=${e => { e.stopPropagation(); setEdit(c) }}><${Icon} name="edit" size="13" /> 編集</button>
+    <button class="btn ghost small danger" aria-label=${`${nameOf(c)}を削除`} onClick=${e => { e.stopPropagation(); del(c) }}>削除</button></span>`
   const Role = ({ c, i }) => html`<li class=${cls('car-role', i > 0 && 'moved')} onClick=${e => { e.stopPropagation(); setEdit(c) }}>
-    <div class="car-rh"><b>${c.role || '（役割）'}</b>${i > 0 && html`<span class="pill">異動</span>`}<small class="muted">${fmtYM(c.start_date)}〜${c.end_date ? fmtYM(c.end_date) : '現在'}・${per(c.start_date, c.end_date)}</small></div>
+    <div class="car-rh"><b>${c.role || '（役割）'}</b>${i > 0 && html`<span class="pill">異動</span>`}<small class="muted">${fmtYM(c.start_date)}〜${c.end_date ? fmtYM(c.end_date) : '現在'}・${per(c.start_date, c.end_date)}</small><${Acts} c=${c} /></div>
     ${c.summary && html`<p>${c.summary}</p>`}
     ${c.achievements && html`<div class="car-k"><span>成果</span><p>${c.achievements}</p></div>`}
     ${c.learnings && html`<div class="car-k"><span>学び</span><p>${c.learnings}</p></div>`}
@@ -57,19 +70,19 @@ export function CareerHistory({ s }) {
     </div>
     <div class="section-h"><h2>職歴・役割</h2><span class="muted small">同じ会社名の役割は、異動として1社にまとめて表示します</span><span style="flex:1"></span><button class="btn soft" onClick=${() => setEdit({ kind: 'job' })}><${Icon} name="plus" size="15" /> 職歴を追加</button></div>
     ${!stints.length ? html`<${Empty} icon="💼" text="会社・部署・役割ごとに、やったこと・成果・学び・身についたスキルを書き出します。同じ会社での異動は、同じ会社名で役割ごとに足します。" action=${html`<button class="btn" onClick=${() => setEdit({ kind: 'job' })}>最初の職歴を追加</button>`} />` : html`
-    <div class="career">${[...stints].reverse().map(st => html`<div class="card car">
+    <div class="career">${[...stints].reverse().map(st => html`<div class=${cls('card car', st.roles.length > 1 && 'multi')} onClick=${st.roles.length > 1 ? null : () => setEdit(st.roles[0])}>
       <div class="car-p"><b>${fmtYM(st.start)}</b><span>〜 ${st.end ? fmtYM(st.end) : '現在'}</span><small class="muted">${per(st.start, st.end)}</small>${st.roles.length > 1 && html`<small class="muted">${st.roles.length}つの役割</small>`}</div>
       <div class="car-b">
         <h3>${st.org}</h3>
         <ol class="car-roles">${[...st.roles].reverse().map(c => html`<${Role} c=${c} i=${st.roles.indexOf(c)} />`)}</ol>
-        <button class="link small" style="align-self:flex-start" onClick=${() => addRole(st)}>＋ この会社での異動・役割の変更を足す</button>
+        <button class="link small" style="align-self:flex-start" onClick=${e => { e.stopPropagation(); addRole(st) }}>＋ この会社での異動・役割の変更を足す</button>
       </div></div>`)}</div>`}
     <div class="section-h"><h2>学歴・その他の経歴</h2><span class="muted small">学校・留学・休職・ボランティアなど。年表には入学・卒業として出ます</span><span style="flex:1"></span><button class="btn soft" onClick=${() => setEdit({ kind: 'edu' })}><${Icon} name="plus" size="15" /> 学歴を追加</button><button class="btn ghost small" onClick=${() => setEdit({ kind: 'other' })}>その他</button></div>
     ${!others.length ? html`<p class="muted small" style="padding:0 2px">学校名・学部や学科・入学と卒業の年月を入れると、経歴と年表に並びます（ジョブ・カードの「学習歴」にもなります）。</p>` : html`
     <div class="career">${others.map(c => html`<div class="card car car-edu" onClick=${() => setEdit(c)}>
       <div class="car-p"><b>${fmtYM(c.start_date)}</b><span>〜 ${c.end_date ? fmtYM(c.end_date) : '在学中・継続中'}</span><small class="muted">${per(c.start_date, c.end_date)}</small></div>
       <div class="car-b">
-        <h3>${KIND_ICON[kindOf(c)]} ${c.org}<span class="muted">　${c.role}</span></h3>
+        <div class="car-rh"><h3>${KIND_ICON[kindOf(c)]} ${c.org}<span class="muted">　${c.role}</span></h3><${Acts} c=${c} /></div>
         ${c.summary && html`<p>${c.summary}</p>`}
         ${c.achievements && html`<div class="car-k"><span>${kindOf(c) === 'edu' ? '活動' : '成果'}</span><p>${c.achievements}</p></div>`}
         ${c.learnings && html`<div class="car-k"><span>学び</span><p>${c.learnings}</p></div>`}
@@ -109,7 +122,7 @@ function CareerModal({ edit, orgs, rows, onClose }) {
       if (isNew && r.kind === 'job' && r.start_date) for (const c of rows) if (c.id !== edit.id && kindOf(c) === 'job' && !c.end_date && normName(c.org) === normName(r.org) && c.start_date < r.start_date) api.update('ld_career', c.id, { end_date: dayKey(addDays(keyToDate(r.start_date), -1)) })
       isNew ? api.add('ld_career', r) : api.update('ld_career', edit.id, r)
     }}
-    onDelete=${!isNew ? () => api.remove('ld_career', edit.id) : null} />`
+    onDelete=${!isNew ? () => removeCareer(rows, edit) : null} />`
 }
 
 // ライフライン：過去の出来事の「そのときの気持ち」を年齢でつなぎ、職歴の始まりを縦線で重ねる

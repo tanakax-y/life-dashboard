@@ -164,5 +164,7 @@
 .car-role:hover { box-shadow: 0 0 0 1px var(--border2); }
 .car-role.moved { box-shadow: inset 3px 0 0 var(--s2); }
 .car-rh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.car-acts { margin-left: auto; display: inline-flex; gap: 6px; align-self: center; }
+.car.multi { cursor: default; } .car.multi:hover { box-shadow: var(--shadow); }
 .car-role > p { font-size: 13px; color: var(--text2); }
 .car-edu { box-shadow: var(--shadow), inset 3px 0 0 var(--s3); }
