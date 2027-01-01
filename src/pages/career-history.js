@@ -6,8 +6,9 @@ import { Card, Empty, Pill, FormModal, InlineText, go } from '../ui.js'
 import { Icon } from '../icons.js'
 import { LifeChart, lifeChartReady } from './life-chart.js'
 import { examGroups, thisMonth, addMonths, SUBJECT_COLORS, monthOf, parseYm, toYm } from '../learn.js'
-import { CHECKS, KISO_VIEWS, sheetOf, saveSheet, CAREER_KINDS, kindOf, careerStints, normName } from '../career.js'
+import { CHECKS, KISO_VIEWS, sheetOf, saveSheet, CAREER_KINDS, kindOf, careerStints, normName, careerSkills, unratedSkills, skillFromCareer, yearsText, splitLines, careerLines, bestJobs, roleName } from '../career.js'
 import { CheckCard } from './career-check.js'
+import { CareerRef } from './career-ref.js'
 
 const REFLECT = [
   ['proud', 'これまでで一番誇れる仕事・成果は？'],
@@ -23,7 +24,7 @@ const REFLECT = [
 // 終わりの日はその日まで在籍として数える（4/1〜3/31 で1年）
 const per = (a, b) => { const d = ymDiff(a, b ? addDays(keyToDate(b), 1) : new Date()); return d.y && !d.m ? `${d.y}年` : `${d.y ? d.y + '年' : ''}${d.m}ヶ月` }
 const KIND_ICON = { edu: '🎓', other: '🧭' }
-const nameOf = c => [c.org, c.role].filter(Boolean).join('・') || '（名前なし）'
+const nameOf = c => roleName(c) || '（名前なし）'
 // 経歴を1件消す。異動を足したときに前の役割の終わりを自動で入れているので、その異動を消すときは、前の役割を元に戻すかをたずねる
 function removeCareer(rows, c) {
   const roles = careerStints(rows).find(st => st.roles.some(x => x.id === c.id))?.roles || []
@@ -43,18 +44,29 @@ export function CareerHistory({ s }) {
   const skills = groupBy(rows.flatMap(c => c.skills || []), x => x)
   const sat = jobs.filter(c => c.satisfaction)
   const refl = s.profile.settings?.reflect || {}
+  // 棚卸の問いの横に、経歴から答えの材料を出す
+  const refs = { proud: careerLines(rows, 'achievements').map(x => x.text), learn: careerLines(rows, 'learnings').map(x => x.text), flow: bestJobs(rows).map(c => `${nameOf(c)}（満足度 ${c.satisfaction}）`) }
   const orgs = [...new Set(rows.map(c => c.org).filter(Boolean))]
   const addRole = st => { const l = st.roles[st.roles.length - 1]; setEdit({ kind: 'job', org: st.org, start_date: l.end_date || null }) }
   const del = c => { if (confirm(`「${nameOf(c)}」（${fmtYM(c.start_date)}〜${c.end_date ? fmtYM(c.end_date) : ''}）を削除しますか？`)) removeCareer(rows, c) }
   const Acts = ({ c }) => html`<span class="car-acts">
     <button class="btn ghost small" aria-label=${`${nameOf(c)}を編集`} onClick=${e => { e.stopPropagation(); setEdit(c) }}><${Icon} name="edit" size="13" /> 編集</button>
     <button class="btn ghost small danger" aria-label=${`${nameOf(c)}を削除`} onClick=${e => { e.stopPropagation(); del(c) }}>削除</button></span>`
+  // 「学び」を、言葉 → 心得 に残す
+  const saved = new Set(s.ld_quotes.filter(q => q.kind === 'principle').map(q => normName(q.text)))
+  const Learned = ({ c }) => html`<div class="car-k"><span>学び</span><p>${c.learnings} ${saved.has(normName(c.learnings))
+    ? html`<button class="link small" onClick=${e => { e.stopPropagation(); go('words', 'principle') }}>心得 ✓</button>`
+    : html`<button class="link small" title="言葉 → 心得 に入れて、ホームにも出す" onClick=${e => { e.stopPropagation(); api.add('ld_quotes', { kind: 'principle', text: c.learnings.trim(), author: '', source: '', category: kindOf(c) === 'job' ? '仕事' : '学び', pinned: false, note: `${nameOf(c)} での学び` }); toast('言葉の「心得」に入れました') }}>心得に残す</button>`}</p></div>`
+  const own = new Map(s.ld_skills.map(k => [normName(k.name), k]))
+  const Skills = ({ c }) => (c.skills || []).map(k => { const o = own.get(normName(k)); return html`<${Pill} title=${o ? `保有スキルのレベル ${o.level}/5` : 'スキルのタブでレベルをつけられます'}>${k}${o && html`<small class="muted">Lv${o.level}</small>`}<//>` })
+  const People = ({ org }) => { const n = (s.ld_contacts || []).filter(p => !p.ended && normName(p.org) && normName(p.org) === normName(org)).length
+    return n > 0 && html`<button class="link small" onClick=${e => { e.stopPropagation(); sessionStorage.setItem('ld:net.q', org); go('network', 'list') }}>人脈 ${n}人</button>` }
   const Role = ({ c, i }) => html`<li class=${cls('car-role', i > 0 && 'moved')} onClick=${e => { e.stopPropagation(); setEdit(c) }}>
     <div class="car-rh"><b>${c.role || '（役割）'}</b>${i > 0 && html`<span class="pill">異動</span>`}<small class="muted">${fmtYM(c.start_date)}〜${c.end_date ? fmtYM(c.end_date) : '現在'}・${per(c.start_date, c.end_date)}</small><${Acts} c=${c} /></div>
     ${c.summary && html`<p>${c.summary}</p>`}
     ${c.achievements && html`<div class="car-k"><span>成果</span><p>${c.achievements}</p></div>`}
-    ${c.learnings && html`<div class="car-k"><span>学び</span><p>${c.learnings}</p></div>`}
-    ${((c.skills || []).length > 0 || c.satisfaction) && html`<div class="tags">${(c.skills || []).map(k => html`<${Pill}>${k}<//>`)}${c.satisfaction && html`<span class="muted small">満足度 ${c.satisfaction}/10</span>`}</div>`}
+    ${c.learnings && html`<${Learned} c=${c} />`}
+    ${((c.skills || []).length > 0 || c.satisfaction) && html`<div class="tags"><${Skills} c=${c} />${c.satisfaction && html`<span class="muted small">満足度 ${c.satisfaction}/10</span>`}</div>`}
   </li>`
   return html`
     <${Card} title="キャリアのサマリー">
@@ -71,7 +83,7 @@ export function CareerHistory({ s }) {
     <div class="career">${[...stints].reverse().map(st => html`<div class=${cls('card car', st.roles.length > 1 && 'multi')} onClick=${st.roles.length > 1 ? null : () => setEdit(st.roles[0])}>
       <div class="car-p"><b>${fmtYM(st.start)}</b><span>〜 ${st.end ? fmtYM(st.end) : '現在'}</span><small class="muted">${per(st.start, st.end)}</small>${st.roles.length > 1 && html`<small class="muted">${st.roles.length}つの役割</small>`}</div>
       <div class="car-b">
-        <h3>${st.org}</h3>
+        <div class="car-rh"><h3>${st.org}</h3><${People} org=${st.org} /></div>
         <ol class="car-roles">${[...st.roles].reverse().map(c => html`<${Role} c=${c} i=${st.roles.indexOf(c)} />`)}</ol>
         <button class="link small" style="align-self:flex-start" onClick=${e => { e.stopPropagation(); addRole(st) }}>＋ この会社での異動・役割の変更を足す</button>
       </div></div>`)}</div>`}
@@ -80,16 +92,16 @@ export function CareerHistory({ s }) {
     <div class="career">${others.map(c => html`<div class="card car car-edu" onClick=${() => setEdit(c)}>
       <div class="car-p"><b>${fmtYM(c.start_date)}</b><span>〜 ${c.end_date ? fmtYM(c.end_date) : '在学中・継続中'}</span><small class="muted">${per(c.start_date, c.end_date)}</small></div>
       <div class="car-b">
-        <div class="car-rh"><h3>${KIND_ICON[kindOf(c)]} ${c.org}<span class="muted">　${c.role}</span></h3><${Acts} c=${c} /></div>
+        <div class="car-rh"><h3>${KIND_ICON[kindOf(c)]} ${c.org}<span class="muted">　${c.role}</span></h3><${People} org=${c.org} /><${Acts} c=${c} /></div>
         ${c.summary && html`<p>${c.summary}</p>`}
         ${c.achievements && html`<div class="car-k"><span>${kindOf(c) === 'edu' ? '活動' : '成果'}</span><p>${c.achievements}</p></div>`}
-        ${c.learnings && html`<div class="car-k"><span>学び</span><p>${c.learnings}</p></div>`}
-        ${(c.skills || []).length > 0 && html`<div class="tags">${c.skills.map(k => html`<${Pill}>${k}<//>`)}</div>`}
+        ${c.learnings && html`<${Learned} c=${c} />`}
+        ${(c.skills || []).length > 0 && html`<div class="tags"><${Skills} c=${c} /></div>`}
       </div></div>`)}</div>`}
     <${Certs} s=${s} />
     <div class="section-h"><h2>棚卸の問い</h2><span class="muted small">答えはクリックして書けます。時々読み返して更新する</span></div>
-    <div class="grid g-2">${REFLECT.map(([k, q]) => html`<div class="card reflect"><b>${q}</b><${InlineText} value=${refl[k]} onSave=${v => api.setting('reflect', { ...refl, [k]: v })} placeholder="まだ書いていません" /></div>`)}</div>
-    ${edit && html`<${CareerModal} edit=${edit} orgs=${orgs} rows=${rows} onClose=${() => setEdit(null)} />`}
+    <div class="grid g-2">${REFLECT.map(([k, q]) => html`<div class="card reflect"><b>${q}</b><${InlineText} value=${refl[k]} onSave=${v => api.setting('reflect', { ...refl, [k]: v })} placeholder="まだ書いていません" /><${CareerRef} items=${refs[k]} value=${refl[k]} onAdd=${v => api.setting('reflect', { ...refl, [k]: v })} /></div>`)}</div>
+    ${edit && html`<${CareerModal} edit=${edit} orgs=${orgs} rows=${rows} skills=${s.ld_skills} onClose=${() => setEdit(null)} />`}
   `
 }
 
@@ -98,7 +110,7 @@ const LABELS = {
   edu: { org: '学校名', orgPh: '例：〇〇大学', role: '学部・学科・コース', rolePh: '例：経済学部 経営学科', start: '入学', end: '卒業（在学中なら空欄）', summary: '何を学んだか', ach: '活動・成果（部活・研究・資格など）', title: '学歴' },
   other: { org: '名前', orgPh: '例：ロンドン留学／育児休業／NPO のボランティア', role: '内容・役割', rolePh: '例：語学学校・ホームステイ', start: '始まり', end: '終わり（続いていれば空欄）', summary: '何をしたか', ach: '成果・誇れること', title: '経歴' },
 }
-function CareerModal({ edit, orgs, rows, onClose }) {
+function CareerModal({ edit, orgs, rows, skills, onClose }) {
   const isNew = !edit.id
   const v0 = { ...edit, kind: kindOf(edit) }
   const L = k => LABELS[k] || LABELS.job
@@ -110,10 +122,15 @@ function CareerModal({ edit, orgs, rows, onClose }) {
     { key: 'end_date', label: '終わり（退職・異動・卒業。続いていれば空欄）', type: 'date', check: (x, a) => (x && a.start_date && x < a.start_date ? '始まりより前になっています' : null) },
     { key: 'summary', label: '何をしたか・何を学んだか', type: 'textarea', full: true },
     { key: 'achievements', label: '成果・活動・誇れること', type: 'textarea', full: true },
-    { key: 'learnings', label: '学び・教訓', type: 'textarea', full: true }, { key: 'skills', label: '身についたスキル', type: 'tags', full: true },
+    { key: 'learnings', label: '学び・教訓', type: 'textarea', full: true },
     { key: 'satisfaction', label: '満足度', type: 'range', min: 1, max: 10 },
+    { key: 'skills', label: '身についたスキル', type: 'tags', full: true, hint: 'スキルのタブの「保有スキル」にも出ます' },
   ]
-  return html`<${FormModal} title=${`${L(v0.kind).title}を${isNew ? '追加' : '編集'}`} wide value=${v0} onClose=${onClose} fields=${fields}
+  // ほかの経歴や保有スキルで使っている名前から選べるように（表記がそろうと、1つのスキルとしてまとまる）
+  const known = [...new Map([...skills.map(k => k.name), ...rows.flatMap(c => c.skills || [])].map(n => [normName(n), n])).values()]
+  const pick = (v, set) => { const cur = Array.isArray(v.skills) ? v.skills : String(v.skills || '').split(/[,、，\n]/).map(x => x.trim()).filter(Boolean), has = new Set(cur.map(normName)), rest = known.filter(n => !has.has(normName(n)))
+    return rest.length > 0 && html`<div class="field full"><div class="chips">${rest.map(n => html`<button type="button" class="chip" onClick=${() => set('skills', [...cur, n])}>＋ ${n}</button>`)}</div></div>` }
+  return html`<${FormModal} extra=${pick} title=${`${L(v0.kind).title}を${isNew ? '追加' : '編集'}`} wide value=${v0} onClose=${onClose} fields=${fields}
     onSave=${row => {
       const r = { ...row, org: (row.org || '').trim(), role: (row.role || '').trim() }
       // 同じ会社で「現在」のままの役割があり、新しい役割があとから始まるなら、その前日で終わりにする（異動）
@@ -150,15 +167,23 @@ export function CareerSkills({ s }) {
   const [edit, setEdit] = useState(null)
   const [learn, setLearn] = useState(null)
   const cats = groupBy(s.ld_skills, k => k.category || 'その他')
+  const from = useMemo(() => careerSkills(s.ld_career), [s.ld_career])
+  const unrated = unratedSkills(s)
+  const srcOf = name => from.get(normName(name))
+  const addAll = async () => { if (await api.addMany('ld_skills', unrated.map((k, i) => ({ ...skillFromCareer(k), category: '経歴から', position: Date.now() + i })))) toast(`${unrated.length}件を登録しました。レベルは経験の長さからの仮の値です`) }
   const gap = [...s.ld_skills].filter(k => k.target_level > k.level).sort((a, b) => (b.target_level - b.level) - (a.target_level - a.level)).slice(0, 5)
   const Dots = ({ level, target }) => html`<span class="sk-dots">${[1, 2, 3, 4, 5].map(i => html`<i class=${cls(i <= level && 'on', i > level && i <= target && 'tg')}></i>`)}</span>`
   const views = sheetOf(s, 'kiso100')
   return html`
     <div class="section-h"><h2>保有スキル</h2><span class="muted small">●＝いまのレベル　◌＝目標まで（0〜5）</span><span style="flex:1"></span><button class="btn soft" onClick=${() => setEdit({ level: 2, target_level: 4 })}><${Icon} name="plus" size="15" /> スキルを追加</button></div>
-    ${!s.ld_skills.length ? html`<${Empty} icon="🧰" text="専門・ヒューマン・テクノロジー・語学など、いまのレベルと目標レベル（0〜5）を入れて、伸ばすところを見える化します。" action=${html`<button class="btn" onClick=${() => setEdit({ level: 2, target_level: 4 })}>追加する</button>`} />` : html`
+    ${unrated.length > 0 && html`<${Card} title="経歴から（レベルがまだのスキル）" sub="職歴・学歴の「身についたスキル」です。押してレベルをつけると、伸ばしどころやセカンドキャリアとの比較に使えます"
+      right=${html`<button class="btn soft small" onClick=${addAll} title="経験の長さから仮のレベルを入れて、保有スキルに登録します">仮のレベルでまとめて登録</button>`}>
+      <ul class="sk cr-unr">${unrated.map(k => html`<li onClick=${() => setEdit(skillFromCareer(k))}><span>${k.name}<small class="muted">${yearsText(k.years)}・${k.rows.map(roleName).join('、')}</small></span><span class="link">レベルをつける</span></li>`)}</ul>
+    <//>`}
+    ${!s.ld_skills.length ? !unrated.length && html`<${Empty} icon="🧰" text="専門・ヒューマン・テクノロジー・語学など、いまのレベルと目標レベル（0〜5）を入れて、伸ばすところを見える化します。" action=${html`<button class="btn" onClick=${() => setEdit({ level: 2, target_level: 4 })}>追加する</button>`} />` : html`
     <div class="grid g-2-1">
       <div class="grid g-2 cr-skcats">${Object.entries(cats).map(([c, ks]) => html`<${Card} title=${c}>
-        <ul class="sk">${ks.map(k => html`<li onClick=${() => setEdit(k)}><span>${k.name}</span><${Dots} level=${k.level} target=${k.target_level} /><small class="muted">${k.level}/${k.target_level}</small></li>`)}</ul>
+        <ul class="sk">${ks.map(k => html`<li onClick=${() => setEdit(k)}><span>${k.name}${srcOf(k.name) && html`<small class="muted">経験 ${yearsText(srcOf(k.name).years)}</small>`}</span><${Dots} level=${k.level} target=${k.target_level} /><small class="muted">${k.level}/${k.target_level}</small></li>`)}</ul>
       <//>`)}</div>
       <${Card} title="伸ばしどころ" sub="目標とのギャップが大きい順。「学びへ」でロードマップに予定を置けます">
         ${gap.length ? html`<ul class="sk cr-gap">${gap.map(k => html`<li><span>${k.name}</span><b>+${k.target_level - k.level}</b><button class="btn soft small" onClick=${() => setLearn({ skill: k.name })}>学びへ</button></li>`)}</ul>` : html`<p class="muted">目標に届いています</p>`}
@@ -174,7 +199,8 @@ export function CareerSkills({ s }) {
     <//>
     ${edit && html`<${FormModal} title=${edit.id ? 'スキルを編集' : 'スキルを追加'} value=${edit} onClose=${() => setEdit(null)}
       fields=${[{ key: 'name', label: 'スキル', placeholder: '例：財務分析・英語・AI活用' }, { key: 'category', label: '分類', placeholder: '例：専門・ヒューマン・テクノロジー・語学' },
-        { key: 'level', label: 'いまのレベル', type: 'range', min: 0, max: 5 }, { key: 'target_level', label: '目標レベル', type: 'range', min: 0, max: 5 }, { key: 'note', label: 'メモ', type: 'textarea', full: true }]}
+        { key: 'level', label: 'いまのレベル', type: 'range', min: 0, max: 5 }, { key: 'target_level', label: '目標レベル', type: 'range', min: 0, max: 5 }, { key: 'note', label: 'メモ', type: 'textarea', full: true },
+        ...(srcOf(edit.name) ? [{ type: 'info', full: true, text: `経歴より：${srcOf(edit.name).rows.map(c => `${nameOf(c)}（${per(c.start_date, c.end_date)}）`).join('、')}` }] : [])]}
       onSave=${row => (edit.id ? api.update('ld_skills', edit.id, row) : api.add('ld_skills', row))}
       onDelete=${edit.id ? () => api.remove('ld_skills', edit.id) : null} />`}
     ${learn && html`<${LearnModal} s=${s} skill=${learn.skill} why=${learn.why} onClose=${() => setLearn(null)} />`}
