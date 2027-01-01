@@ -1,4 +1,4 @@
-// 気持ちの浮き沈みと仕事の満足度を、年齢を横軸に重ねた図（キャリア → 経歴の「ライフライン」と、年表 → 人生曲線で使う）
+// 気持ちの浮き沈みと、仕事・学校の満足度を、年齢を横軸に重ねた図（キャリア → 経歴の「ライフライン」と、年表 → 人生曲線で使う）
 // 上：満足度は役割ごとに 0 からの山・谷、出来事の気持ちは点と線。満足度が未入力の期間は、つながずに空ける
 // 下：経歴の帯（学校・部署）。ほかの役割を丸ごと含む期間（会社の在籍全体など）は、別の段に分けて満足度も帯に書く
 import { html, useState, useMemo, keyToDate, todayKey, fmtDate, fmtYM, round } from '../lib.js'
@@ -74,9 +74,9 @@ export function LifeChart({ s, height = 220, onEvent, onCareer }) {
   const tw = Math.min(280, w), fits = hv && (hv.px + 14 + tw <= w || hv.px - 14 - tw >= 0)
   const tip = hv && { maxWidth: tw, top: Math.max(0, hv.py + (fits ? -10 : 18)), ...(hv.px + 14 + tw <= w ? { left: hv.px + 14 } : fits ? { right: w - hv.px + 14 } : hv.px < w / 2 ? { left: 0 } : { right: 0 }) }
   return html`<div class="chart lifechart" ref=${ref}>
-    <${Legend} items=${[...(evs.length ? [{ label: 'そのときの気持ち（出来事）', color: 'var(--s1)', kind: 'line' }] : []), ...(rated.length ? [{ label: '仕事の満足度（経歴）', color: 'var(--s3)' }] : [])]} />
+    <${Legend} items=${[...(evs.length ? [{ label: 'そのときの気持ち（出来事）', color: 'var(--s1)', kind: 'line' }] : []), ...(rated.length ? [{ label: '満足度（経歴）', color: 'var(--s3)' }] : [])]} />
     <div style="position:relative">
-      <svg width=${w} height=${H} role="img" aria-label="年齢ごとの気持ちと仕事の満足度、経歴の帯" style=${(hv?.ev && onEvent) || (hv?.on.length && onCareer) ? 'cursor:pointer' : ''} onMouseMove=${move} onMouseLeave=${() => setHv(null)} onClick=${click}>
+      <svg width=${w} height=${H} role="img" aria-label="年齢ごとの気持ちと満足度、経歴の帯" style=${(hv?.ev && onEvent) || (hv?.on.length && onCareer) ? 'cursor:pointer' : ''} onMouseMove=${move} onMouseLeave=${() => setHv(null)} onClick=${click}>
         ${ticks.map(t => html`<g><line x1=${X(t)} x2=${X(t)} y1=${M.t} y2=${bottom} class="grid" /><text x=${X(t)} y=${H - 5} class="tick" text-anchor="middle">${t}歳</text></g>`)}
         ${[5, 0, -5].map(t => html`<g><line x1=${M.l} x2=${w - M.r} y1=${Y(t)} y2=${Y(t)} class=${t ? 'grid' : 'axis0'} /><text x=${M.l - 7} y=${Y(t) + 4} class="tick" text-anchor="end">${sgn(t)}</text></g>`)}
         ${rated.map(p => { const a = X(p.x0) + 1, b = Math.max(a + 2, X(p.x1) - 1), y = Y(p.score)
@@ -96,7 +96,7 @@ export function LifeChart({ s, height = 220, onEvent, onCareer }) {
       </svg>
       ${hv && (hv.ev || hv.on.length > 0) && html`<div class="tip lc-tip" style=${tip}>
         ${hv.ev ? html`<b>${hv.ev.e.title}</b><p>${Math.floor(hv.ev.x)}歳・${fmtDate(hv.ev.e.date)}・気持ち ${sgn(hv.ev.y)}</p>${hv.ev.e.note && html`<p class="muted">${hv.ev.e.note}</p>`}` : html`<b>${Math.floor(hv.x)}歳</b>`}
-        ${hv.on.map(p => html`<div class="lc-tp"><p>${p.c.org}${p.c.role ? '・' + p.c.role : ''}</p><p class="muted">${fmtYM(p.c.start_date)}〜${p.ongoing ? '現在' : fmtYM(p.c.end_date)}${p.job ? `・満足度 ${p.c.satisfaction ? `${p.c.satisfaction}/10（${sgn(round(p.score, 1))}）` : '未入力'}` : ''}</p></div>`)}
+        ${hv.on.map(p => html`<div class="lc-tp"><p>${p.c.org}${p.c.role ? '・' + p.c.role : ''}</p><p class="muted">${fmtYM(p.c.start_date)}〜${p.ongoing ? '現在' : fmtYM(p.c.end_date)}・満足度 ${p.c.satisfaction ? `${p.c.satisfaction}/10（${sgn(round(p.score, 1))}）` : '未入力'}</p></div>`)}
       </div>`}
     </div>
   </div>`

@@ -326,14 +326,14 @@ export function careerStints(rows) {
   for (const st of stints) { const l = st.roles[st.roles.length - 1]; st.start = st.roles[0].start_date; st.end = st.roles.some(r => !r.end_date) ? null : l.end_date; st.id = st.roles[0].id }
   return stints
 }
-// 人生曲線に重ねる経歴：1行＝1つの期間。score は仕事の満足度（1〜10）を気持ちと同じ −5〜+5 に直したもの（未入力は null）
+// 人生曲線に重ねる経歴：1行＝1つの期間。score は満足度（1〜10。仕事も学校も）を気持ちと同じ −5〜+5 に直したもの（未入力は null）
 // whole は、ほかの役割を2つ以上まるごと含む期間（会社の在籍全体を1行で、部署を別の行で書いたときの、在籍全体の行）
 export const satToScore = v => round((v - 5.5) * 10 / 9, 1) // 1→−5、10→+5
 export function careerPeriods(rows) {
   const today = todayKey()
   const ps = rows.filter(c => c.start_date && c.start_date < today).sort(byStart).map(c => {
-    const ongoing = !c.end_date || c.end_date >= today, job = kindOf(c) === 'job'
-    return { c, job, ongoing, start: c.start_date, end: ongoing ? today : c.end_date, score: job && c.satisfaction ? satToScore(c.satisfaction) : null }
+    const ongoing = !c.end_date || c.end_date >= today
+    return { c, ongoing, start: c.start_date, end: ongoing ? today : c.end_date, score: c.satisfaction ? satToScore(c.satisfaction) : null }
   })
   const inside = (q, p) => q !== p && q.start >= p.start && q.end <= p.end && (q.start > p.start || q.end < p.end)
   for (const p of ps) p.whole = ps.filter(q => inside(q, p)).length >= 2

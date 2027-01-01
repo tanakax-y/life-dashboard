@@ -110,10 +110,10 @@ function CareerModal({ edit, orgs, rows, onClose }) {
     onDelete=${!isNew ? () => api.remove('ld_career', edit.id) : null} />`
 }
 
-// ライフライン：過去の出来事の「そのときの気持ち」と仕事の満足度を年齢で描き、下に経歴の帯を並べる
+// ライフライン：過去の出来事の「そのときの気持ち」と満足度を年齢で描き、下に経歴の帯を並べる
 function LifeLine({ s }) {
   const b = s.profile.birthday
-  const sub = '点と線は出来事の「そのときの気持ち」（−5〜+5）、緑は「仕事の満足度」（1〜10 を −5〜+5 に）。満足度が未入力の期間は空けています。山と谷の理由に、自分の大事にしているものが出ます'
+  const sub = '点と線は出来事の「そのときの気持ち」（−5〜+5）、緑は仕事や学校の「満足度」（1〜10 を −5〜+5 に）。満足度が未入力の期間は空けています。山と谷の理由に、自分の大事にしているものが出ます'
   if (!b || !lifeChartReady(s)) return html`<${Card} title="ライフライン（気持ちの浮き沈み）" sub=${sub}><${Empty} icon="〰️" text=${!b ? '設定で誕生日を入れると、年齢を横軸に描きます。' : '振り返り・棚卸で、過去の出来事に気持ちの点数（−5〜+5）をつけると曲線になります。'} action=${html`<button class="btn soft" onClick=${() => go(!b ? 'settings' : 'years', !b ? '' : 'curve')}>${!b ? '設定へ' : '振り返り・棚卸へ'}</button>`} /><//>`
   return html`<${Card} title="ライフライン（気持ちの浮き沈み）" sub=${sub} right=${html`<button class="link" onClick=${() => go('years', 'curve')}>人生曲線を開く</button>`}>
     <${LifeChart} s=${s} />
