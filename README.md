@@ -47,7 +47,7 @@
 - 人脈：`ld_contacts`（1人＝1行。domain どこでのつながり・layer 近さ（ダンバーの層 1〜5）・cadence_days 連絡したい間隔（空は層の目安：2週間・1か月・3か月・1年・2年）・last_contact 覚えている最後の連絡・roles 関係の役割・intent これから・age_band・area・energy・ended、data.person_id は家族、data.world_key は取り込んだ誕生日とつなぐ）、`ld_contact_touches`（やりとり。1行＝1人と1回。人を消すと一緒に消える）。最後の連絡は last_contact とやりとりのいちばん新しい日の新しいほう、疎遠度は経過日数 ÷ 目安の間隔で画面が計算する（3年以上は休眠）。棚卸の問いの答えは `ld_profile.settings.network.answers`。migration は 2026-12-06 に適用済み
 - 週次レビュー：`ld_weekly_reviews`（1行＝1週、week_start は月曜。checks＝手順の済み、rocks＝役割ごとの次の1週間の大きな石 [{role,text,done}]、notes＝ふり返り、score＝ミッションに沿えたか 1〜5、done_at＝終えた時刻）。役割は価値観ワークの role。migration は 2026-12-19 に適用済み
 - ヘルスケア：`health_metrics_daily`（1日×指標で1行）、`health_ingest_tokens`（取り込みキーのハッシュ）
-- スマホ：`ld_phone_app_events`（アプリを開いた・閉じた時刻。1行＝1回。Edge Function `phone-ingest` が書く）と、関数 `ld_phone_usage(p_days)`（開いてから閉じるまでを日 × アプリの使用時間に集計。security invoker なので RLS はそのまま）、`ld_screen_time_weeks`（スクリーンタイムの週の値の手入力。total_min は週の合計・分、apps はよく使ったアプリの週の合計）、`ld_mobile_data_months`（モバイル通信量の月1回の手入力。month は月初、cap_gb は契約の容量、空は無制限・段階制）。目標・プランのメモ・料金が変わる境目は `ld_profile.settings.phone`
+- スマホ：`ld_phone_app_events`（アプリを開いた・閉じた時刻。1行＝1回。Edge Function `phone-ingest` が書く）と、関数 `ld_phone_usage(p_days)`（開いてから閉じるまでを日 × アプリの使用時間に集計。security invoker なので RLS はそのまま）、`ld_screen_time_weeks`（スクリーンタイムの週の値の手入力。total_min は週の合計・分、apps はよく使ったアプリの週の合計）、`ld_mobile_data_months`（モバイル通信量の月1回の手入力。month は月初、cap_gb は契約の容量、空は無制限・段階制）、`screen_time_raw`（スクリーンタイムの日ごとの値。1日1行、body は1行に「アプリ名,継続時間(秒)」。`phone-ingest` が書く。画面ではまだ使っていない）。目標・プランのメモ・料金が変わる境目は `ld_profile.settings.phone`
 - デジタル：Google データエクスポート（Takeout）の書き出しを デジタル → 取り込み で選ぶと、ブラウザの中で読んで upsert（zip のままでよい。ファイルはどこにも置かない）。`ld_yt_watches`（YouTube の再生。1行＝1回、主キー user_id + watched_at + video_id、is_ad は「Google 広告から」で数に入れない）、`ld_web_searches`（検索した言葉。engine は youtube・google、source は youtube_takeout・chrome。Chrome の履歴の google.com/search から取り出し、30分以内に続いた同じ言葉は1行にまとめて hits に回数）、`ld_web_days`（Chrome の閲覧を 日（日本時間）× ドメイン の回数にまとめたもの。**URL・タイトルは残さない**。書き出しの最初の日は途中からなので、もう入っている日なら飛ばす）。どれも回数だけで、見た長さ・滞在時間はない。Chrome の履歴は書き出しに直近9か月ほどしか入らないので、2か月ごとの定期エクスポート（保存先 Drive）を取り込む。サイトの分類は `src/pages/digital.js` の `CATS`（ドメインの規則）で、1つずつの直しは `ld_profile.settings.digital.cats`。migration は 2026-12-08 に適用済み
 - どのテーブルも RLS で「自分の行だけ」。スキーマは [supabase/migrations](supabase/migrations) に写しあり
 - 金額の単位は**万円**
@@ -81,7 +81,7 @@
 
 ## iPhone のスクリーンタイム・通信量（デジタル → スマホ）
 
-1. iOS ではスクリーンタイムも通信量も自動では読めないので、週1回のスクリーンタイムの数字と月1回の通信量は画面から手入力する（スクリーンタイムの週の値があれば、開閉の記録より優先して見せる）
+1. 週1回のスクリーンタイムの数字と月1回の通信量は画面から手入力する（スクリーンタイムの週の値があれば、開閉の記録より優先して見せる）。アプリ別の通信量は iOS では自動で読めない
 2. 主なアプリの開閉は、ショートカットの個人用オートメーション（アプリ → 開いている／閉じている → すぐに実行）で
    `POST https://aowozgaddvxfrmxvhdms.supabase.co/functions/v1/phone-ingest`（ヘッダ `x-ingest-token` はヘルスケア連携と同じキー）に送る。本文の例：`{"text":"YouTube 開いた"}`。
    アプリ名が「テスト」のものは保存せず、受け取れたことだけを返す。作り方は [docs/iphone-screen-time.md](docs/iphone-screen-time.md)（実機ではまだ確かめていない）
@@ -90,7 +90,10 @@
    supabase functions deploy phone-ingest --no-verify-jwt
    ```
 4. 開いてから、同じアプリが閉じるか、ほかのアプリを開くまでを1回として数える。閉じたが届かない回は30分、届いた回も3時間で打ち切る。主なアプリだけの近い値
-5. お知らせ：スクリーンタイムが先週の分まで入っていない（`screentime`）、先月の通信量がまだ（`mobiledata`）
+5. スクリーンタイムの日ごとの値（iOS 26.4 以降）：ショートカットの「アプリとWebサイトのアクティビティを取得」の結果を、同じ `phone-ingest` に送る。
+   本文の例：`{"date":"2026-12-26","screen_time":"YouTube,1234\nSafari,300"}`（1行に「アプリ名,継続時間(秒)」。日付は35日前〜きょう）。
+   `screen_time_raw` に1日1行で入り、同じ日を送り直すと上書き。画面ではまだ使っていない（実機ではまだ確かめていない）
+6. お知らせ：スクリーンタイムが先週の分まで入っていない（`screentime`）、先月の通信量がまだ（`mobiledata`）
 
 ## 家計・資産の取り込み
 
