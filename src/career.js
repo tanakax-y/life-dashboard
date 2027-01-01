@@ -326,15 +326,37 @@ export function careerStints(rows) {
   for (const st of stints) { const l = st.roles[st.roles.length - 1]; st.start = st.roles[0].start_date; st.end = st.roles.some(r => !r.end_date) ? null : l.end_date; st.id = st.roles[0].id }
   return stints
 }
-// 人生曲線に重ねる「仕事の満足度」：職歴の満足度（1〜10）を気持ちと同じ −5〜+5 に直し、その役割の期間（始まり〜終わり／いま）を平らな線に
+// 人生曲線に重ねる経歴：1行＝1つの期間。score は仕事の満足度（1〜10）を気持ちと同じ −5〜+5 に直したもの（未入力は null）
+// whole は、ほかの役割を2つ以上まるごと含む期間（会社の在籍全体を1行で、部署を別の行で書いたときの、在籍全体の行）
 export const satToScore = v => round((v - 5.5) * 10 / 9, 1) // 1→−5、10→+5
-export function careerSatPoints(rows, ageF) {
-  const today = todayKey(), out = []
-  for (const c of rows.filter(x => kindOf(x) === 'job' && x.start_date && x.satisfaction && x.start_date < today).sort(byStart)) {
-    const end = c.end_date && c.end_date < today ? c.end_date : today, y = satToScore(c.satisfaction)
-    out.push({ x: ageF(c.start_date), y, c, at: 'start' }, { x: ageF(end), y, c, at: 'end' })
+export function careerPeriods(rows) {
+  const today = todayKey()
+  const ps = rows.filter(c => c.start_date && c.start_date < today).sort(byStart).map(c => {
+    const ongoing = !c.end_date || c.end_date >= today, job = kindOf(c) === 'job'
+    return { c, job, ongoing, start: c.start_date, end: ongoing ? today : c.end_date, score: job && c.satisfaction ? satToScore(c.satisfaction) : null }
+  })
+  const inside = (q, p) => q !== p && q.start >= p.start && q.end <= p.end && (q.start > p.start || q.end < p.end)
+  for (const p of ps) p.whole = ps.filter(q => inside(q, p)).length >= 2
+  return ps
+}
+// 図の帯に書く短い名前：会社の種類や「入社」などを除いた、最初のひと区切り（「営業部　東京」は「営業部」）
+const shortOrg = x => String(x || '').replace(/(株式|有限|合同|合資|合名)会社|[（(][株有][)）]/g, ' ').trim().split(/[\s　]+/)[0] || String(x || '')
+// 帯の段分け：続いている同じ名前は1つにまとめ、期間が重なるものは次の段へ。whole（在籍全体）は下の段に分ける
+export function careerBlocks(periods) {
+  const lanes = []
+  for (const whole of [false, true]) {
+    const mine = []
+    for (const p of periods.filter(x => x.whole === whole)) {
+      const label = shortOrg(p.c.org)
+      const last = mine.map(l => l.blocks[l.blocks.length - 1]).find(k => k.label === label && daysBetween(keyToDate(k.end), keyToDate(p.start)) <= 92)
+      if (last) { last.items.push(p); if (p.end > last.end) last.end = p.end; continue }
+      const block = { label, start: p.start, end: p.end, items: [p] }
+      const lane = mine.find(l => l.blocks[l.blocks.length - 1].end <= p.start)
+      if (lane) lane.blocks.push(block); else mine.push({ whole, blocks: [block] })
+    }
+    lanes.push(...mine)
   }
-  return out
+  return lanes
 }
 // 年表に出す節目：入社・異動・退職、入学・卒業、その他の始まりと終わり
 export function careerMilestones(rows) {
