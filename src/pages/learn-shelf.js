@@ -8,6 +8,7 @@ import { refreshEpisodes, autoRefresh, searchPodcasts, previewFeed, feedLabel, s
 import { Tabs, Empty, Pill, FormModal, Modal, Stat, Stars, useLocal } from '../ui.js'
 import { Icon } from '../icons.js'
 import { Meter } from '../charts.js'
+import { SalonLibrary } from './learn-salon.js'
 import { useWebHistory } from '../webhist.js'
 import { T, KEY, STATUS, STATUS_COLOR, statusOf, UDEMY_SNIPPET, UDEMY_BOOKMARKLET, udemyLink, parseUdemy, parseSalon, linksToText, textToLinks, linkLabel, cmp, dcmp, durationText } from '../learnitems.js'
 
@@ -237,15 +238,15 @@ export function CourseTab({ s }) {
   return html`
     <div class="toolbar" style="margin-bottom:10px">
       <${Tabs} small tabs=${[['lecture', `オンライン講座 ${lectures.length || ''}`], ['salon', `尾原サロン ${salon.length || ''}`]]} value=${which} onChange=${setWhich} />
-      ${list.length > 0 && html`<span class="muted small">完了 ${done} / ${list.length}・📌 ${list.filter(x => x.pinned).length}</span>`}
+      ${list.length > 0 && which !== 'salon' && html`<span class="muted small">完了 ${done} / ${list.length}・📌 ${list.filter(x => x.pinned).length}</span>`}
     </div>
-    <${Shelf} s=${s} kind=${which} list=${list} sources=${sources} onEdit=${setEdit} key=${which}
+    ${which === 'salon' && salon.length > 0 ? html`<${SalonLibrary} list=${salon} right=${html`<button class="btn ghost small" onClick=${() => setImp(true)}>表から取り込む</button>`} />` : html`<${Shelf} s=${s} kind=${which} list=${list} sources=${sources} onEdit=${setEdit} key=${which}
       right=${html`${which === 'salon' && html`<button class="btn ghost small" onClick=${() => setImp(true)}>表から取り込む</button>`}<button class="btn small" onClick=${() => setEdit({ status: 'todo' })}><${Icon} name="plus" size="14" /> 追加</button>`}
       empty=${which === 'salon'
         ? html`<${Empty} icon="🗂" title="尾原サロンのアーカイブ" text="「講義対談まとめ」の表を貼り付けると、講義・対談を本棚のように並べて、見たもの・学習メモ・フォーカスを残せます。"
             action=${html`<div class="row-c"><button class="btn" onClick=${() => setImp(true)}>表から取り込む</button><a class="btn ghost" href="https://community.camp-fire.jp/projects/67985/activities#menu" target="_blank" rel="noopener noreferrer">サロンを開く ↗</a></div>`} />`
         : html`<${Empty} icon="🎥" title="オンライン講座" text="ハンズオンやセミナーのアーカイブ動画・資料のリンクを、講座ごとにまとめます。学習メモも残せます。"
-            action=${html`<button class="btn" onClick=${() => setEdit({ status: 'todo' })}>講座を追加</button>`} />`} />
+            action=${html`<button class="btn" onClick=${() => setEdit({ status: 'todo' })}>講座を追加</button>`} />`} />`}
     ${edit && html`<${ItemModal} value=${edit} kind=${which} cats=${cats} sources=${sources} onClose=${() => setEdit(null)} />`}
     ${imp && html`<${SalonImport} list=${salon} onClose=${() => setImp(false)} />`}`
 }
@@ -254,12 +255,16 @@ function SalonImport({ list, onClose }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const parsed = useMemo(() => { if (!text.trim()) return null; try { return { rows: parseSalon(text) } } catch (e) { return { err: e.message } } }, [text])
-  const have = new Set(list.map(x => x.ext_id))
-  const fresh = parsed?.rows?.filter(r => !have.has(r.ext_id)) || []
+  // 講義ライブラリから入れた行（ext_id 'cf:…'）とも、番号（T-123 など）か CAMPFIRE のページで突き合わせる
+  const act = u => (String(u || '').match(/activities\/(\d+)/) || [])[1]
+  const have = new Set(list.flatMap(x => [x.ext_id, x.data?.no && 'n:' + x.data.no, act(x.url) && 'a:' + act(x.url)].filter(Boolean)))
+  const known = r => have.has(r.ext_id) || (r.data?.no && have.has('n:' + r.data.no)) || (act(r.url) && have.has('a:' + act(r.url)))
+  const fresh = parsed?.rows?.filter(r => !known(r)) || []
   const run = async () => {
     setBusy(true)
-    // 新しい行だけ足す（タイトルの直しなどは表のほうが正しいので、既にある行も表の値で更新する。メモ・状態・ピンは残る）
-    const ok = await api.upsert(T, parsed.rows, KEY)
+    // 表の ext_id で入れた行は表の値で更新する（メモ・状態・ピンは残る）。講義ライブラリから入れた行は要点やテーマを持つので触らず、新しい回だけ足す
+    const lib = list.some(x => (x.ext_id || '').startsWith('cf:'))
+    const ok = await api.upsert(T, lib ? fresh : parsed.rows, KEY)
     setBusy(false)
     if (ok) { toast(`${parsed.rows.length}件を取り込みました（新しく ${fresh.length}件）`); onClose() }
   }

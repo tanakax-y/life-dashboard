@@ -1930,10 +1930,72 @@ input:disabled, select:disabled, textarea:disabled,
 .fut-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 0 16px 8px; }
 
 /* 学び：ポータル（よく開く学習ページへのリンク） */
-.lp-bar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 0 0 10px }
-.lp-l { font-size: 12px; font-weight: 700; color: var(--muted, #666) }
-.lp-chip { display: inline-flex; align-items: center; border: 1px solid var(--line, #ddd); border-radius: 999px; background: var(--card, #fff) }
-.lp-chip a { display: inline-flex; gap: 6px; align-items: baseline; padding: 4px 4px 4px 12px; font-size: 13px; font-weight: 600; text-decoration: none; color: inherit }
-.lp-chip a:hover { color: var(--accent, #2563eb) }
-.lp-chip small { font-weight: 400; color: var(--muted, #888) }
-.lp-e { border: 0; background: none; cursor: pointer; padding: 4px 10px 4px 4px; color: var(--muted, #999); font-size: 12px }
+
+/* 学び → 尾原サロン（講義ライブラリ） */
+.sl-sum { margin: 0 0 8px }
+.sl-q { width: 100%; padding: 10px 12px; border: 1px solid var(--border2); border-radius: 9px; background: var(--surface); font-size: 15px }
+.sl-fs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 14px }
+.sl-f { width: auto; padding: 5px 11px; border: 1px solid var(--border2); border-radius: 999px; background: var(--surface); font-size: 13px; font-weight: 600; color: var(--text2) }
+button.sl-f[aria-pressed=true] { background: var(--text); color: var(--bg); border-color: var(--text) }
+.sl-map h3, .sl-bar h3 { font-size: 14px; margin: 0 0 8px }
+.sl-scroll { overflow-x: auto }
+.sl-grid { display: grid; gap: 2px; min-width: 560px; font-size: 12px }
+.sl-grid > button { border: 0; padding: 5px 4px; border-radius: 4px; background: none; color: var(--text2) }
+.sl-y { font-weight: 700 }
+.sl-n { text-align: left; font-weight: 600 }
+.sl-c { background: color-mix(in oklab, var(--accent) calc(var(--p) * 1%), var(--surface2)) !important; font-variant-numeric: tabular-nums }
+.sl-c.h { color: #fff !important }
+.sl-grid > button[aria-pressed=true] { outline: 2px solid var(--text); outline-offset: -2px }
+.sl-bar { display: flex; gap: 12px; align-items: baseline; margin: 18px 0 4px }
+.sl-r { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border) }
+.sl-d { font-size: 12px; color: var(--muted); display: grid; gap: 4px; align-content: start; font-variant-numeric: tabular-nums }
+.sl-k { justify-self: start; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 4px; background: var(--surface2); color: var(--text2) }
+.sl-k.lec { background: var(--accent-weak); color: var(--accent-ink) }
+.sl-k.sp { background: color-mix(in oklab, var(--s8) 14%, var(--surface)); color: var(--s8) }
+.sl-o { border: 0; background: none; padding: 0; text-align: left; font-weight: 700; font-size: 15px; line-height: 1.5; color: var(--text) }
+.sl-o:hover { color: var(--accent) }
+.sl-o.seen { color: var(--muted) }
+.sl-m { margin: 3px 0 0; font-size: 13px; color: var(--text2); line-height: 1.55 }
+.sl-m b, .sl-red { color: var(--s8) }
+.sl-lk { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 12px }
+.sl-lk a { color: var(--accent-ink); text-decoration: none; font-weight: 600 }
+.sl-lk a.v { color: var(--s8) }
+.sl-lk.big { font-size: 14px; gap: 6px 16px; margin: 10px 0 }
+.sl-mine { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 8px; font-size: 13px }
+.sl-st { padding: 3px 6px; border: 1px solid var(--border2); border-radius: 6px; background: var(--surface); font-size: 12px }
+.sl-st.s-done { color: var(--s3); border-color: var(--s3) } .sl-st.s-now { color: var(--s1); border-color: var(--s1) } .sl-st.s-later { color: var(--s4); border-color: var(--s4) }
+.sl-nt { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--text2); white-space: pre-wrap }
+.sl-memo { flex-basis: 100%; width: 100%; padding: 8px 10px; border: 1px solid var(--border2); border-radius: 8px; background: var(--surface); font: inherit; font-size: 14px; resize: vertical }
+.sl-fav { border: 0; background: none; font-size: 20px; color: var(--muted2); align-self: start }
+.sl-fav.on { color: var(--s4) }
+.sl-more { margin: 14px auto 0; display: block }
+.sl-foot { margin-top: 22px }
+.sl-det h2 { font-size: 22px; line-height: 1.45; margin: 6px 0 4px }
+.sl-i { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 13px; color: var(--muted) }
+.sl-trail { display: flex; gap: 6px; align-items: center; overflow-x: auto; margin: 10px 0; font-size: 12px; white-space: nowrap }
+.sl-trail button { border: 0; background: none; color: var(--muted); max-width: 16em; overflow: hidden; text-overflow: ellipsis }
+.sl-trail button.on { color: var(--text); font-weight: 700 }
+.sl-trail i { color: var(--muted2); font-style: normal }
+.sl-hd { margin: 12px 0 18px }
+.sl-fig { display: grid; grid-template-columns: 1fr 1.5fr 1fr; background: var(--text); color: var(--bg); border-radius: 10px; overflow: hidden }
+.sl-fig > * { padding: 18px }
+.sl-fig small { display: block; font-size: 12px; font-weight: 700; opacity: .75; margin-bottom: 6px }
+.sl-fig .a { font-size: 18px; font-weight: 800; line-height: 1.5 }
+.sl-fig ol { margin: 0; background: var(--surface2); color: var(--text); padding-left: 34px }
+.sl-fig li { padding: 8px 0; border-bottom: 1px solid var(--border); font-weight: 600; line-height: 1.5 }
+.sl-fig li:last-child { border: 0 }
+.sl-fig .u { background: var(--s8); color: #fff; font-weight: 600; line-height: 1.55 }
+.sl-my { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; margin-top: 20px }
+.sl-my > div { display: grid; gap: 8px; align-content: start }
+.sl-rel { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 24px; margin-top: 28px }
+.sl-rel h4 { margin: 0; font-size: 15px; border-top: 2px solid var(--text); padding-top: 8px }
+.sl-rel p { margin: 2px 0 4px }
+.sl-rel ul { list-style: none; margin: 0; padding: 0 }
+.sl-rel li button { width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--border); background: none; padding: 9px 0; font-weight: 600; line-height: 1.5; color: var(--text) }
+.sl-rel li button:hover { color: var(--accent) }
+.sl-rel small { display: block; color: var(--muted); font-weight: 400; font-size: 12px }
+@media (max-width: 760px) { .sl-fig, .sl-my { grid-template-columns: minmax(0, 1fr) } .sl-r { grid-template-columns: minmax(0, 1fr) auto } .sl-d { grid-column: 1 / -1; display: flex; gap: 8px } }
+
+/* 学び → Gartner（学習ノートをこの画面の中に表示） */
+.gt-bar { margin-bottom: 8px }
+.gt-frame { display: block; width: 100%; height: calc(100vh - 190px); min-height: 560px; border: 1px solid var(--border2); border-radius: 10px; background: #fff }
