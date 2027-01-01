@@ -20,6 +20,8 @@ import { Learn } from './pages/learn.js'
 import { Career } from './pages/career.js'
 import { Network } from './pages/network.js'
 import { Settings } from './pages/settings.js'
+import { DataLink } from './pages/datalink.js'
+import { Changelog } from './pages/changelog.js'
 import { useNotices, Bell, NoticePanel, pageMarks, setPageLabels } from './notify.js'
 
 // メニュー（docs/redesign-2026-12.md 3章）。振り返りと未来年表は「年表」に、旅は「旅と場所」に、本は「学び → 本棚」に、心得・名言は「言葉」に分けた
@@ -39,6 +41,9 @@ export const PAGES = [
   { id: 'words', label: '言葉', icon: 'quote', C: Words, group: '指針' },
   { id: 'money', label: 'お金・CF', icon: 'money', C: Money, group: 'お金と備え' },
   { id: 'risk', label: 'リスク・保険', icon: 'shield', C: Risk, group: 'お金と備え' },
+  // データ連携と更新履歴は、設定ではなく「状態を見る」ページなので、設定から分けて並べる
+  { id: 'sources', label: 'データ連携', icon: 'pulse', C: DataLink, group: '' },
+  { id: 'changelog', label: '更新履歴', icon: 'refresh', C: Changelog, group: '' },
   { id: 'settings', label: '設定', icon: 'gear', C: Settings, group: '' },
 ]
 setPageLabels(PAGES)
@@ -48,6 +53,8 @@ const MOVED = {
   future: sub => ['years', { table: 'table', countdown: 'countdown', weeks: 'weeks' }[sub] || ''],
   past: sub => sub === 'travel' ? ['travel', ''] : sub === 'career' ? ['career', 'history'] : sub === 'skills' ? ['career', 'skills'] : ['years', sub === 'curve' ? 'curve' : 'history'],
   library: sub => sub === 'principle' || sub === 'quote' ? ['words', sub] : ['learn', 'books'],
+  // 設定の中にあったデータ連携・更新履歴（#/settings/sources・#/settings/changelog）
+  settings: sub => sub === 'sources' || sub === 'changelog' ? [sub, ''] : ['settings', sub],
 }
 
 function useRoute() {

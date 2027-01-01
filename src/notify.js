@@ -342,7 +342,7 @@ export function NoticePanel({ list, read = [], uid, onClose }) {
             <button class="ntf-gh k-read" onClick=${() => setShowRead(!showRead)} aria-expanded=${showRead}><i>✓</i>既読（${READ_DAYS}日間）<span>${read.length}</span><small>${showRead ? '閉じる' : '見る'}</small></button>
             ${showRead && html`<ul>${read.map(n => html`<li class=${'read k-' + n.kind}>${item(n, readText(n.readAt))}</li>`)}</ul>`}</div>`}
       </div>
-      ${!setup && html`<footer class="ntf-f muted small">${groups.length > 0 && `✕ で閉じると、更新漏れは${SNOOZE_DAYS}日後にまた知らせます。`}<button class="link small" onClick=${() => { onClose(); go('settings', 'sources') }}>取り込み元の状態（データ連携）›</button></footer>`}
+      ${!setup && html`<footer class="ntf-f muted small">${groups.length > 0 && `✕ で閉じると、更新漏れは${SNOOZE_DAYS}日後にまた知らせます。`}<button class="link small" onClick=${() => { onClose(); go('sources') }}>取り込み元の状態（データ連携）›</button></footer>`}
     </section>
   </div>`
 }

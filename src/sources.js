@@ -1,5 +1,5 @@
 // 取り込み元の一覧（ソース台帳）。どこから・いつ・どのテーブルにデータが入るかを1か所に書く
-// 設定の「データ連携」、お知らせの「更新漏れ」は、ここから作る（docs/redesign-2026-12.md 5-1）
+// 「データ連携」のページ、お知らせの「更新漏れ」は、ここから作る（docs/redesign-2026-12.md 5-1）
 import { todayKey, keyToDate, daysBetween, dayKey, addDays, fmtDate } from './lib.js'
 
 // stale … この日数データが来なければ「止まっている」とみなす（monthly は毎月1日に前の月の末日付けで入るもの）
