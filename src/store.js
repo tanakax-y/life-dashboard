@@ -350,6 +350,14 @@ class Local {
     let raw = localStorage.getItem(DEMO_KEY)
     if (!raw) { const { buildDemo } = await import('./demo.js'); raw = JSON.stringify(buildDemo()); localStorage.setItem(DEMO_KEY, raw) }
     const d = JSON.parse(raw)
+    // 満足度が 1〜10 だったころに作ったデモは、−5〜+5 に直す（本番のデータは 20270102000000_satisfaction_minus5_to_5.sql）
+    if (!d.satScale) {
+      const to5 = v => (v == null ? null : v <= 5 ? v - 6 : v - 5)
+      for (const c of d.ld_career || []) c.satisfaction = to5(c.satisfaction)
+      for (const w of d.ld_wheel || []) w.scores = Object.fromEntries(Object.entries(w.scores || {}).map(([k, v]) => [k, to5(v)]))
+      d.satScale = 5
+      localStorage.setItem(DEMO_KEY, JSON.stringify(d))
+    }
     // あとから増えた画面のテーブルは、前から使っているデモにもサンプルを足す
     if (TABLES.some(t => !(t in d)) || (d.lifelog && !d.lifelog.smokes)) {
       const { buildDemo } = await import('./demo.js'); const fresh = buildDemo()

@@ -290,10 +290,10 @@ export const unratedSkills = s => { const own = new Set(s.ld_skills.map(k => nor
 export const splitLines = x => String(x || '').split(/\n|／/).map(t => t.replace(/^[\s　・•●\-]+/, '').trim()).filter(Boolean)
 export const careerLines = (rows, key) => [...rows].sort(byStart).reverse().flatMap(c => splitLines(c[key]).map(text => ({ text, c })))
 export const roleName = c => [c.org, c.role].filter(Boolean).join('・')
-// 満足度の高かった仕事（8以上。なければ、いちばん高いもの）
+// 満足度（−5〜+5。0 は「ふつう」で、未入力は null）の高かった仕事（+3以上。なければ、いちばん高いもの）
 export function bestJobs(rows) {
-  const xs = rows.filter(c => kindOf(c) === 'job' && c.satisfaction).sort((a, b) => b.satisfaction - a.satisfaction || byStart(b, a))
-  const hi = xs.filter(c => c.satisfaction >= 8)
+  const xs = rows.filter(c => kindOf(c) === 'job' && c.satisfaction != null).sort((a, b) => b.satisfaction - a.satisfaction || byStart(b, a))
+  const hi = xs.filter(c => c.satisfaction >= 3)
   return (hi.length ? hi : xs.slice(0, 1)).slice(0, 4)
 }
 
@@ -367,14 +367,13 @@ export function careerStints(rows) {
   for (const st of stints) { const l = st.roles[st.roles.length - 1]; st.start = st.roles[0].start_date; st.end = st.roles.some(r => !r.end_date) ? null : l.end_date; st.id = st.roles[0].id }
   return stints
 }
-// 人生曲線に重ねる経歴：1行＝1つの期間。score は満足度（1〜10。仕事も学校も）を気持ちと同じ −5〜+5 に直したもの（未入力は null）
+// 人生曲線に重ねる経歴：1行＝1つの期間。score は満足度（気持ちと同じ −5〜+5。仕事も学校も。未入力は null）
 // whole は、ほかの役割を2つ以上まるごと含む期間（会社の在籍全体を1行で、部署を別の行で書いたときの、在籍全体の行）
-export const satToScore = v => round((v - 5.5) * 10 / 9, 1) // 1→−5、10→+5
 export function careerPeriods(rows) {
   const today = todayKey()
   const ps = rows.filter(c => c.start_date && c.start_date < today).sort(byStart).map(c => {
     const ongoing = !c.end_date || c.end_date >= today
-    return { c, ongoing, start: c.start_date, end: ongoing ? today : c.end_date, score: c.satisfaction ? satToScore(c.satisfaction) : null }
+    return { c, ongoing, start: c.start_date, end: ongoing ? today : c.end_date, score: c.satisfaction ?? null }
   })
   const inside = (q, p) => q !== p && q.start >= p.start && q.end <= p.end && (q.start > p.start || q.end < p.end)
   for (const p of ps) p.whole = ps.filter(q => inside(q, p)).length >= 2

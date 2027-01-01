@@ -74,7 +74,7 @@ export function Curve({ s, onEdit }) {
   if (!lifeChartReady(s)) return html`<${Empty} icon="〰️" title="人生曲線（モチベーショングラフ）" text="過去の出来事に「そのときの気持ち（−5〜+5）」をつけるか、キャリアの経歴に「満足度」をつけると、山と谷の曲線になります。2つ以上で表示されます。" action=${html`<button class="btn" onClick=${() => onEdit({ date: `${new Date().getFullYear() - 5}-01-01`, score: 0 })}>出来事を追加</button>`} />`
   const highs = [...pts].sort((a, c) => c.score - a.score).slice(0, 3), lows = [...pts].sort((a, c) => a.score - c.score).slice(0, 3)
   return html`<div class="grid g-2-1">
-    <${Card} title="人生曲線" sub="横軸＝年齢、縦軸＝気持ち（−5〜+5）。緑は経歴（仕事や学校）の「満足度」（1〜10 を −5〜+5 に直したもの。未入力の期間は空けています）。点をクリックで編集">
+    <${Card} title="人生曲線" sub="横軸＝年齢、縦軸＝気持ち（−5〜+5）。緑は経歴（仕事や学校）の「満足度」（−5〜+5。未入力の期間は空けています）。点をクリックで編集">
       <${LifeChart} s=${s} height=${300} onEvent=${onEdit} onCareer=${() => go('career', 'history')} />
     <//>
     <div class="stack">
