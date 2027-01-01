@@ -1,9 +1,11 @@
 // 人脈 → 家系図。1行＝1人（ld_family_tree）。世代（gen：自分が0、親 -1、子 1）ごとに横に並べ、
 // 配偶者は横の線、親子は親（2人なら2人の間）から子へ下りる線でつなぐ。
+// 並べ方は「系統で分ける」（祖父の家・祖母の家などを列に分ける）と「まとめて」を選べ、系統を1つに絞れる（計算は src/familytree.js）。
 // 設定の家族（ld_people）からの下書き、人脈（ld_contacts）とのつなぎもここで
-import { html, useState, useMemo, uuid, todayKey } from '../lib.js'
+import { html, useState, useMemo, useRef, useLayoutEffect, cls, uuid, todayKey } from '../lib.js'
 import { api, toast } from '../store.js'
-import { Card, FormModal, Empty, Stat } from '../ui.js'
+import { Card, FormModal, Empty, Stat, Tabs, useLocal } from '../ui.js'
+import { BOX, parentsOf, classify, only, layout, layoutSplit, lines } from '../familytree.js'
 import { Icon } from '../icons.js'
 
 const T = 'ld_family_tree'
@@ -31,130 +33,28 @@ function lifeText(p) {
   if (by != null) return ageOf(p.birth) > 110 ? `${by}年生` : `${by}年生・${ageOf(p.birth)}歳`
   return ''
 }
-const parentsOf = p => (Array.isArray(p.parent_ids) ? p.parent_ids : []).filter(Boolean)
-
-/* ---------- 並べ方 ---------- */
-const BOX = { w: 132, h: 54, gap: 18, pgap: 26, row: 96, pad: 24, top: 30 }
-// 何回か並べ直す：1回目の子の位置を手がかりに、親のいない夫婦（婿・嫁の実家など）を子の真上に寄せる
-function layout(rows) {
-  const kidsOf = new Map()
-  for (const r of rows) for (const p of parentsOf(r)) { if (!kidsOf.has(p)) kidsOf.set(p, []); kidsOf.get(p).push(r.id) }
-  let L = layoutOnce(rows, null)
-  for (let i = 0; i < 3; i++) {
-    const hint = id => { const xs = (kidsOf.get(id) || []).map(k => L.pos.get(k)).filter(Boolean).map(q => q.x + BOX.w / 2); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null }
-    L = layoutOnce(rows, hint)
-  }
-  return L
-}
-function layoutOnce(rows, hint) {
-  const byId = new Map(rows.map(r => [r.id, r]))
-  const gens = [...new Set(rows.map(r => Number(r.gen) || 0))].sort((a, b) => a - b)
-  const pos = new Map() // id → { x（左端）, y }
-  let maxX = 0
-  gens.forEach((g, gi) => {
-    const y = BOX.top + gi * BOX.row
-    const ppl = rows.filter(r => (Number(r.gen) || 0) === g)
-    // 親の真ん中（親が上に置けていれば）
-    const want = r => {
-      const xs = parentsOf(r).map(id => pos.get(id)).filter(Boolean).map(q => q.x + BOX.w / 2)
-      return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null
-    }
-    // 単位：本人＋同じ世代の配偶者
-    const seen = new Set(), units = []
-    for (const r of ppl) {
-      if (seen.has(r.id)) continue
-      // 配偶者でつながる人をまとめる（再婚なら3人以上。前の配偶者は配偶者の欄がこの人を指している）
-      const comp = [r]; seen.add(r.id)
-      for (let i = 0; i < comp.length && comp.length < 5; i++) {
-        const m = comp[i]
-        for (const o of ppl) {
-          if (seen.has(o.id)) continue
-          if (o.id === m.partner_id || o.partner_id === m.id) { comp.push(o); seen.add(o.id) }
-        }
-      }
-      let u
-      if (comp.length <= 2) {
-        u = comp
-        // 親が上にいる人を左に（婿・嫁は右に並ぶ。自分は左）
-        u.sort((a, b) => (a.is_self ? -1 : b.is_self ? 1 : 0) || (want(a) == null) - (want(b) == null) || (want(a) ?? 0) - (want(b) ?? 0))
-      } else {
-        // 再婚：いちばん多くつながる人を真ん中に、前の配偶者を左、今の配偶者を右に
-        const deg = x => comp.filter(o => o !== x && (o.partner_id === x.id || x.partner_id === o.id)).length
-        const hub = comp.slice().sort((a, b) => deg(b) - deg(a))[0]
-        const rest = comp.filter(x => x !== hub)
-        const cur = rest.filter(x => hub.partner_id === x.id), prev = rest.filter(x => hub.partner_id !== x.id)
-        u = [...prev, hub, ...cur]
-      }
-      const ws = u.map(want).filter(x => x != null)
-      // 親が上にいなければ、前の回の子の真ん中の上に
-      const hs = hint ? u.map(x => hint(x.id)).filter(x => x != null) : []
-      const hk = hs.length ? hs.reduce((a, b) => a + b, 0) / hs.length : null
-      units.push({ u, key: ws.length ? Math.min(...ws) : hk, pkey: parentsOf(u.find(x => parentsOf(x).length) || u[0]).slice().sort().join(','), pos: Math.min(...u.map(x => x.position || 0)) })
-    }
-    units.sort((a, b) => (a.key == null) - (b.key == null) || (a.key ?? 0) - (b.key ?? 0) || a.pos - b.pos)
-    // 同じ親のきょうだいをまとめて、親の真ん中の下に寄せる（重なるときは右へ押す）
-    const groups = []
-    for (const u of units) { const last = groups[groups.length - 1]; if (last && u.pkey && last.pkey === u.pkey) last.units.push(u); else groups.push({ pkey: u.pkey, units: [u], key: u.key }) }
-    const uw = u => u.u.length * BOX.w + (u.u.length - 1) * BOX.pgap
-    let cur = BOX.pad
-    for (const gr of groups) {
-      const width = gr.units.reduce((s, u) => s + uw(u), 0) + (gr.units.length - 1) * BOX.gap
-      let x = gr.key != null ? Math.max(cur, gr.key - width / 2) : cur
-      for (const u of gr.units) {
-        u.u.forEach((p, i) => pos.set(p.id, { x: x + i * (BOX.w + BOX.pgap), y }))
-        x += uw(u) + BOX.gap
-      }
-      cur = x + BOX.gap
-      maxX = Math.max(maxX, x)
-    }
-  })
-  // 親がまだ置けていない（下の世代に親がいる）ときのため、はみ出しを左に詰める
-  const minX = Math.min(...[...pos.values()].map(p => p.x), BOX.pad)
-  for (const p of pos.values()) p.x += BOX.pad - minX
-  const W = Math.max(...[...pos.values()].map(p => p.x + BOX.w), 300) + BOX.pad
-  const H = BOX.top + gens.length * BOX.row - (BOX.row - BOX.h) + BOX.pad
-  return { pos, gens, W, H }
-}
-
-function lines(rows, pos) {
-  const out = []
-  const done = new Set()
-  // 配偶者
-  for (const r of rows) {
-    const p = r.partner_id && pos.get(r.partner_id), a = pos.get(r.id)
-    if (!p || !a || Math.abs(p.y - a.y) > 1) continue
-    const k = [r.id, r.partner_id].sort().join('|'); if (done.has(k)) continue; done.add(k)
-    const [l, rr] = a.x < p.x ? [a, p] : [p, a]
-    out.push({ k: 'm' + k, d: `M${l.x + BOX.w} ${l.y + BOX.h / 2 - 3}H${rr.x}M${l.x + BOX.w} ${l.y + BOX.h / 2 + 3}H${rr.x}`, cls: 'ft-mar' })
-  }
-  // 親子：同じ親の組ごとに、親（2人なら間）から下りて横の線、子へ
-  const fam = new Map()
-  for (const r of rows) {
-    const ps = parentsOf(r).filter(id => pos.get(id)); if (!ps.length || !pos.get(r.id)) continue
-    const k = ps.slice().sort().join(','); if (!fam.has(k)) fam.set(k, { ps, kids: [] }); fam.get(k).kids.push(r.id)
-  }
-  for (const [k, f] of fam) {
-    const pp = f.ps.map(id => pos.get(id))
-    const sx = pp.reduce((s, p) => s + p.x + BOX.w / 2, 0) / pp.length
-    const sy = pp.length === 2 && Math.abs(pp[0].y - pp[1].y) < 1 ? pp[0].y + BOX.h / 2 + 3 : Math.max(...pp.map(p => p.y)) + BOX.h
-    const kids = f.kids.map(id => pos.get(id))
-    const ky = Math.min(...kids.map(c => c.y))
-    const bus = ky - 18
-    const xs = kids.map(c => c.x + BOX.w / 2)
-    const lo = Math.min(sx, ...xs), hi = Math.max(sx, ...xs)
-    out.push({ k: 'f' + k, d: `M${sx} ${sy}V${bus}M${lo} ${bus}H${hi}${kids.map(c => `M${c.x + BOX.w / 2} ${bus}V${c.y}`).join('')}`, cls: 'ft-kid' })
-  }
-  return out
-}
-
 /* ---------- 画面 ---------- */
 export function FamilyTab({ s, onEditContact }) {
   const rows = s[T] || []
   const [edit, setEdit] = useState(null) // { value, link: { kind, of } }
   const [sel, setSel] = useState(null)
   const [fit, setFit] = useState(false)
-  const L = useMemo(() => (rows.length ? layout(rows) : null), [rows])
-  const ln = useMemo(() => (L ? lines(rows, L.pos) : []), [rows, L])
+  const [mode, setMode] = useLocal('network.ftMode', 'split') // split 系統で分ける・pack まとめて
+  const [pickRaw, setPick] = useState('') // 1つに絞った系統
+  const C = useMemo(() => { const c = classify(rows); return c && c.list.length > 1 ? c : null }, [rows])
+  const pick = C?.list.some(x => x.k === pickRaw) ? pickRaw : ''
+  const split = !!C && mode === 'split'
+  const shown = useMemo(() => (pick ? only(rows, C, pick) : rows), [rows, C, pick])
+  const L = useMemo(() => (shown.length ? (split ? layoutSplit(shown, C) : { ...layout(shown), top: BOX.top }) : null), [shown, C, split])
+  const ln = useMemo(() => (L ? lines(shown, L.pos, C) : []), [shown, L, C])
+  const wrap = useRef(null)
+  // 横に長いので、開いたとき・並べ方を変えたときは、自分の近くから見せる
+  const meId = rows.find(r => r.is_self)?.id
+  useLayoutEffect(() => {
+    const el = wrap.current, p = pick && C.head[pick] ? L?.pos.get(C.head[pick]) : L?.pos.get(meId)
+    if (!el || !p || fit) return
+    el.scrollLeft = p.x + BOX.w / 2 - el.clientWidth / 2; el.scrollTop = p.y + BOX.h / 2 - el.clientHeight / 2
+  }, [split, pick, fit, !!L])
   const cur = sel && rows.find(r => r.id === sel)
   if (!rows.length) return html`<${Card}>
     <${Empty} icon="🌳" title="家系図はまだありません"
@@ -167,34 +67,47 @@ export function FamilyTab({ s, onEditContact }) {
   const alive = rows.filter(r => !r.death && !(ageOf(r.birth) > 110)).length
   const self = rows.find(r => r.is_self)
   const elder = rows.filter(r => !r.death && yearOf(r.birth) != null && ageOf(r.birth) <= 110).sort((a, b) => String(a.birth).localeCompare(String(b.birth)))[0]
+  const gens = [...new Set(rows.map(r => Number(r.gen) || 0))].sort((a, b) => a - b)
+  const catOf = id => C?.list.find(x => x.k === C.cat.get(id))
+  const catName = x => x.label + (x.who ? `（${x.who}）` : '')
   const add = (kind, of) => setEdit({ value: preset(kind, of, rows), link: { kind, of } })
   return html`
     <div class="stats">
-      <${Stat} label="家系図の人" value=${`${rows.length}人`} sub=${`${L.gens.length}世代（${genLabel(L.gens[0])}〜${genLabel(L.gens[L.gens.length - 1])}）`} />
+      <${Stat} label="家系図の人" value=${`${rows.length}人`} sub=${`${gens.length}世代（${genLabel(gens[0])}〜${genLabel(gens[gens.length - 1])}）`} />
       <${Stat} label="存命" value=${`${alive}人`} sub=${`亡くなった人 ${rows.length - alive}人`} />
-      ${elder && html`<${Stat} label="いちばん年上" value=${elder.name} sub=${lifeText(elder)} onClick=${() => setSel(elder.id)} />`}
+      ${elder && html`<${Stat} label="いちばん年上" value=${elder.name} sub=${lifeText(elder)} onClick=${() => { setSel(elder.id); setPick('') }} />`}
       <${Stat} label="人脈とつながっている" value=${`${rows.filter(r => r.contact_id).length}人`} sub="押すと最後の連絡や誕生日が見られる" />
     </div>
     <${Card} class="ft-card" title="家系図" sub="二重線は夫婦、下りる線は親子。人を押すと、その人のことと、親・配偶者・子・きょうだいを足すボタンが出ます"
-      right=${html`<button class="btn ghost small" aria-pressed=${fit} onClick=${() => setFit(!fit)}>${fit ? '元の大きさ' : '全体を表示'}</button>`}>
-      <div class="ft-body">
-        <div class=${'ft-wrap' + (fit ? ' fit' : '')}><svg class="ft" viewBox=${`0 0 ${L.W} ${L.H}`} width=${fit ? '100%' : L.W} height=${fit ? null : L.H} role="img" aria-label="家系図">
-          ${L.gens.map((g, i) => html`<text class="ft-gen" x="4" y=${BOX.top + i * BOX.row - 8}>${genLabel(g)}</text>`)}
-          ${ln.map(l => html`<path key=${l.k} class=${l.cls} d=${l.d} />`)}
-          ${rows.map(r => { const p = L.pos.get(r.id); if (!p) return null; const lt = lifeText(r)
-            return html`<g key=${r.id} class=${['ft-n', r.is_self && 'me', r.death && 'dead', r.sex === 'm' && 'm', r.sex === 'f' && 'f', sel === r.id && 'on'].filter(Boolean).join(' ')}
-              transform=${`translate(${p.x},${p.y})`} tabindex="0" role="button" aria-label=${`${r.name} ${lt}`}
+      right=${html`${C && html`<${Tabs} small tabs=${[['split', '系統で分ける'], ['pack', 'まとめて']]} value=${split ? 'split' : 'pack'} onChange=${setMode} />`}
+        <button class="btn ghost small" aria-pressed=${fit} onClick=${() => setFit(!fit)}>${fit ? '元の大きさ' : '全体を表示'}</button>`}>
+      ${C && html`<div class="chips ft-pick" role="group" aria-label="表示する系統">
+        <button class=${cls('chip', !pick && 'on')} aria-pressed=${!pick} onClick=${() => setPick('')}>すべて</button>
+        ${C.list.map(x => html`<button key=${x.k} class=${cls('chip', 'ft-c-' + x.k, pick === x.k && 'on')} aria-pressed=${pick === x.k} title=${catName(x)} onClick=${() => setPick(pick === x.k ? '' : x.k)}><span class="ft-sw"></span>${x.label} <small>${x.n}人</small></button>`)}
+      </div>`}
+      <div class=${cls('ft-body', cur && 'open')}>
+        <div ref=${wrap} class=${'ft-wrap' + (fit ? ' fit' : '')}>
+          ${L.lanes && html`<div class="ft-lanes" style=${{ width: fit ? '100%' : L.W + 'px' }}>${L.lanes.map(l => { const x = C.list.find(c => c.k === l.k) || C.list.find(c => C.lane(c.k) === l.k); const t = l.k === 'S' || l.k[1] !== 'c' ? catName(x) : x.label + (C.lane('S') === l.k ? '・自分の家' : '')
+            return html`<span key=${l.k} class=${'ft-c-' + l.k} title=${t} style=${{ left: l.x / L.W * 100 + '%', width: l.w / L.W * 100 + '%' }}><b>${t}</b></span>` })}</div>`}
+          <svg class="ft" viewBox=${`0 0 ${L.W} ${L.H}`} width=${fit ? '100%' : L.W} height=${fit ? null : L.H} role="img" aria-label="家系図">
+          ${L.lanes && L.lanes.map(l => html`<rect key=${'l' + l.k} class=${'ft-lane ft-c-' + l.k} x=${l.x} y="0" width=${l.w} height=${L.H} />`)}
+          ${L.gens.flatMap((g, i) => (L.lanes ? L.lanes.filter(l => l.gens.has(g)).map(l => l.x + 8) : [4]).map(x => html`<text class="ft-gen" x=${x} y=${L.top + i * BOX.row - 8}>${genLabel(g)}</text>`))}
+          ${ln.map(l => html`<path key=${l.k} class=${cls(l.cls, l.cat && 'ft-c-' + l.cat)} d=${l.d} />`)}
+          ${shown.map(r => { const p = L.pos.get(r.id); if (!p) return null; const lt = lifeText(r), k = C?.cat.get(r.id)
+            return html`<g key=${r.id} class=${['ft-n', r.is_self && 'me', r.death && 'dead', r.sex === 'm' && 'm', r.sex === 'f' && 'f', sel === r.id && 'on', k && 'ft-c-' + k].filter(Boolean).join(' ')}
+              transform=${`translate(${p.x},${p.y})`} tabindex="0" role="button" aria-label=${`${r.name} ${lt}${k ? ' ' + catOf(r.id).label : ''}`}
               onClick=${() => setSel(r.id)} onKeyDown=${e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(r.id) } }}>
               <rect width=${BOX.w} height=${BOX.h} rx="8" />
+              ${k && html`<path class="bd" d=${`M6 9V${BOX.h / 2}`} /><path class="bd b2" d=${`M6 ${BOX.h / 2}V${BOX.h - 9}`} />`}
               <text class="nm" x=${BOX.w / 2} y=${lt ? 22 : 32}>${r.death ? '故 ' : ''}${r.name.length > 9 ? r.name.slice(0, 9) + '…' : r.name}</text>
               ${lt && html`<text class="lf" x=${BOX.w / 2} y="40">${lt}</text>`}
               ${r.contact_id && html`<circle class="ct" cx=${BOX.w - 9} cy="9" r="3.5"><title>人脈とつながっている</title></circle>`}
             </g>` })}
         </svg></div>
         ${cur && html`<aside class="ft-side" aria-label=${`${cur.name}のこと`}>
-          <div class="ft-side-h"><div><b>${cur.name}</b><div class="muted small">${genLabel(Number(cur.gen) || 0)}${cur.is_self ? '・自分' : ''}</div></div>
+          <div class="ft-side-h"><div><b>${cur.name}</b><div class="muted small">${genLabel(Number(cur.gen) || 0)}${cur.is_self ? '・自分' : ''}</div>${C && html`<div class=${'small ft-cat ft-c-' + C.cat.get(cur.id)}><span class="ft-sw"></span>${catName(catOf(cur.id))}</div>`}</div>
             <button class="icon-btn" aria-label="閉じる" onClick=${() => setSel(null)}>✕</button></div>
-          <${Detail} p=${cur} rows=${rows} s=${s} onEdit=${() => setEdit({ value: cur })} onAdd=${k => add(k, cur)} onPick=${setSel} onEditContact=${onEditContact} />
+          <${Detail} p=${cur} rows=${rows} s=${s} onEdit=${() => setEdit({ value: cur })} onAdd=${k => add(k, cur)} onPick=${id => { setSel(id); if (!shown.some(r => r.id === id)) setPick('') }} onEditContact=${onEditContact} />
         </aside>`}
       </div>
       ${!self && html`<div class="row-end"><button class="btn soft small" onClick=${() => setEdit({ value: { name: s.profile?.display_name || '自分', is_self: true, gen: 0, birth: s.profile?.birthday || '' } })}>自分を追加</button></div>`}

@@ -118,10 +118,28 @@
 
 /* ---------- 家系図（src/pages/network-family.js） ---------- */
 .ft-body { position: relative; }
+.ft-body.open { min-height: 440px; }
+/* 系統の色。2人の祖父母の子（Fc・Mc）は、両方の色を半分ずつ */
+.ft-c-FF { --lc: var(--s7); } .ft-c-FM { --lc: var(--s5); } .ft-c-MF { --lc: var(--s3); } .ft-c-MM { --lc: var(--s4); }
+.ft-c-Fc { --lc: var(--s7); --lc2: var(--s5); } .ft-c-Mc { --lc: var(--s3); --lc2: var(--s4); }
+.ft-c-S { --lc: var(--accent); } .ft-c-W { --lc: var(--s8); } .ft-c-X { --lc: var(--axis); }
+.ft-pick { margin-bottom: 12px; }
+.ft-pick .chip small { color: var(--muted); font-weight: 500; }
+.ft-sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; background: linear-gradient(var(--lc) 50%, var(--lc2, var(--lc)) 50%); }
+.ft-cat { margin-top: 4px; color: var(--text2); }
+.ft-lanes { position: sticky; top: 0; z-index: 1; height: 28px; margin-bottom: -28px; pointer-events: none; }
+.ft-lanes span { position: absolute; top: 0; height: 28px; line-height: 26px; padding: 0 8px; font-size: 12.5px; text-align: center; background: var(--surface); border-top: 3px solid var(--lc); border-radius: 6px 6px 0 0; overflow: clip; white-space: nowrap; }
+.ft-lanes b { position: sticky; left: 8px; right: 8px; }
+.ft-lane { fill: color-mix(in oklab, var(--lc) 7%, transparent); }
+.ft-lane.ft-c-Fc, .ft-lane.ft-c-Mc, .ft-lane.ft-c-S { fill: color-mix(in oklab, var(--axis) 10%, transparent); }
+.ft-kid[class*="ft-c-"] { stroke: color-mix(in oklab, var(--lc) 70%, var(--axis)); }
+.ft-kid.ft-c-Fc, .ft-kid.ft-c-Mc { stroke: var(--text2); }
+.ft-n .bd { stroke: var(--lc); stroke-width: 5; fill: none; }
+.ft-n .bd.b2 { stroke: var(--lc2, var(--lc)); }
 .ft-wrap { overflow: auto; max-height: 680px; }
 .ft-wrap.fit { overflow: visible; max-height: none; }
 .ft-wrap.fit svg { height: auto; }
-.ft-side { position: absolute; top: 8px; right: 8px; width: min(320px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow-lg); padding: 14px; }
+.ft-side { position: absolute; z-index: 2; top: 8px; right: 8px; width: min(320px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow-lg); padding: 14px; }
 .ft-side-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
 .ft { display: block; }
 .ft-gen { font-size: 11px; fill: var(--muted); }
