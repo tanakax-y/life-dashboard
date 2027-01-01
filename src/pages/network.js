@@ -6,6 +6,7 @@ import { Card, Tabs, PageHead, Modal, Stat, FormModal, useLocal, go, Empty, Inli
 import { Columns, CellGrid, Meter } from '../charts.js'
 import { Icon } from '../icons.js'
 import { FamilyTab } from './network-family.js'
+import { MetPlaces, metPlaces } from './met-people.js'
 import {
   LAYERS, layerOf, DOMAINS, DOMAIN, domainOf, SPHERES, AGES, AREAS, ENERGY, INTENTS, ROLES, ROLE, TOUCH_KINDS, TOUCH, CADENCES,
   STATUS, STATUS_ORDER, BUCKETS, bucketOf, assessAll, findings, summary, toReach, draftCandidates, nextBirthday, agoText, cadText, normName,
@@ -191,7 +192,7 @@ function ListTab({ s, list, today, onEdit, onTouch, onBulk, onDraft }) {
   const [ended, setEnded] = useState(false)
   const qn = normName(q)
   const rows = list.filter(a => (ended ? a.c.ended : !a.c.ended) && (dom === 'all' || a.c.domain === dom) && (lay === 'all' || String(a.c.layer) === lay) && (st === 'all' || a.st === st)
-    && (!qn || [a.c.name, a.c.org, a.c.field, a.c.how_met, a.c.note, ...(a.c.tags || [])].some(x => normName(x).includes(qn))))
+    && (!qn || [a.c.name, a.c.org, a.c.field, a.c.how_met, a.c.note, ...(a.c.tags || []), ...metPlaces(s, a.c).map(x => x.label)].some(x => normName(x).includes(qn))))
   const byName = (x, y) => String(x.c.name).localeCompare(String(y.c.name), 'ja')
   const sorters = {
     need: (x, y) => STATUS_ORDER.indexOf(x.st) - STATUS_ORDER.indexOf(y.st) || (y.ratio ?? -1) - (x.ratio ?? -1) || byName(x, y),
@@ -469,7 +470,7 @@ function ContactModal({ value, s, list, onClose }) {
     { key: 'note', label: 'メモ', type: 'textarea', full: true, placeholder: '近況・家族・好きなもの・次に話したいこと' },
     { key: 'ended', type: 'check', text: '関係を終えた・亡くなった（集計から外して、一覧の「関係を終えた人」に入れる）', full: true },
   ]
-  const extra = () => !isNew && html`<${TouchHistory} c=${v} a=${a} />`
+  const extra = () => !isNew && html`<${MetPlaces} s=${s} id=${v.id} /><${TouchHistory} c=${v} a=${a} />`
   return html`<${FormModal} wide title=${isNew ? '人を追加' : `${v.name}`} fields=${fields} value=${v} onClose=${onClose} extra=${extra}
     onSave=${out => { const row = { ...out, name: String(out.name).trim(), met_year: out.met_year ? Math.round(out.met_year) : null }; isNew ? api.add('ld_contacts', row) : api.update('ld_contacts', v.id, row) }}
     onDelete=${!isNew ? () => api.remove('ld_contacts', v.id) : null} />`

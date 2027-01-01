@@ -10,6 +10,7 @@ import { DIMS, dimOf } from '../analysis.js'
 import { useLogSummary, tripEvents } from '../derived.js'
 import { careerMilestones } from '../career.js'
 import { EventModal } from './common.js'
+import { MetPeople } from './met-people.js'
 import { Travel, TripModal, tripPeriod } from './travel.js'
 
 export function History({ s, onEdit, onTrip }) {
@@ -59,6 +60,7 @@ export function History({ s, onEdit, onTrip }) {
             <div class="h-t"><b>${i.title}</b>${i.score != null && html`<span class=${cls('score', i.score > 0 ? 'pos' : i.score < 0 ? 'neg' : '')}>${i.score > 0 ? '+' : ''}${i.score}</span>`}</div>
             <small class="muted">${i.type === 'lifelog' ? fmtYM(i.date) : i.type === 'trip' ? tripPeriod(i.trip) : fmtDate(i.date)}</small>
             ${i.note && html`<p>${i.note}</p>`}
+            ${i.type === 'event' ? html`<${MetPeople} s=${s} t="event" id=${i.id} />` : i.type === 'trip' ? html`<${MetPeople} s=${s} t="trip" id=${i.trip.id} />` : i.type === 'career' && i.id.startsWith('ccs:') ? html`<${MetPeople} s=${s} t="career" id=${i.career.id} />` : null}
           </div></li>`)}</ul></div>`)}
     </div>`}`
 }
