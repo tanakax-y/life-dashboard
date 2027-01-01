@@ -4,9 +4,9 @@ import { html, useState, useMemo, keyToDate, dayKey, addDays, todayKey, fmtDate,
 import { api, toast } from '../store.js'
 import { Card, Empty, Pill, FormModal, InlineText, go } from '../ui.js'
 import { Icon } from '../icons.js'
-import { LineChart } from '../charts.js'
+import { LifeChart, lifeChartReady } from './life-chart.js'
 import { examGroups, thisMonth, addMonths, SUBJECT_COLORS, monthOf, parseYm, toYm } from '../learn.js'
-import { CHECKS, KISO_VIEWS, sheetOf, saveSheet, CAREER_KINDS, kindOf, careerStints, normName, careerSatPoints } from '../career.js'
+import { CHECKS, KISO_VIEWS, sheetOf, saveSheet, CAREER_KINDS, kindOf, careerStints, normName } from '../career.js'
 import { CheckCard } from './career-check.js'
 
 const REFLECT = [
@@ -44,17 +44,15 @@ export function CareerHistory({ s }) {
     ${((c.skills || []).length > 0 || c.satisfaction) && html`<div class="tags">${(c.skills || []).map(k => html`<${Pill}>${k}<//>`)}${c.satisfaction && html`<span class="muted small">満足度 ${c.satisfaction}/10</span>`}</div>`}
   </li>`
   return html`
-    <div class="grid g-1-2">
-      <${Card} title="キャリアのサマリー">
-        <div class="kv">
-          <div><span>社会人経験</span><b>${years ? `${years.y}年${years.m}ヶ月` : '—'}</b></div>
-          <div><span>経験した組織・役割</span><b>${new Set(jobs.map(c => normName(c.org))).size}社・${jobs.length}役割${jobs.length > stints.length ? `（異動 ${jobs.length - stints.length}回）` : ''}</b></div>
-          <div><span>満足度の平均</span><b>${sat.length ? round(avg(sat.map(c => c.satisfaction)), 1) + ' / 10' : '—'}</b></div>
-        </div>
-        ${Object.keys(skills).length > 0 && html`<div class="tags" style="margin-top:12px">${Object.entries(skills).sort((a, b) => b[1].length - a[1].length).map(([k, v]) => html`<span class="tag-cloud" style=${{ fontSize: `${12 + Math.min(6, v.length * 2)}px` }}>${k}${v.length > 1 && html`<small>×${v.length}</small>`}</span>`)}</div>`}
-      <//>
-      <${LifeLine} s=${s} />
-    </div>
+    <${Card} title="キャリアのサマリー">
+      <div class="kv2 cr-sum">
+        <div><span>社会人経験</span><b>${years ? `${years.y}年${years.m}ヶ月` : '—'}</b></div>
+        <div><span>経験した組織・役割</span><b>${new Set(jobs.map(c => normName(c.org))).size}社・${jobs.length}役割${jobs.length > stints.length ? `（異動 ${jobs.length - stints.length}回）` : ''}</b></div>
+        <div><span>満足度の平均</span><b>${sat.length ? round(avg(sat.map(c => c.satisfaction)), 1) + ' / 10' : '—'}</b></div>
+      </div>
+      ${Object.keys(skills).length > 0 && html`<div class="tags" style="margin-top:12px">${Object.entries(skills).sort((a, b) => b[1].length - a[1].length).map(([k, v]) => html`<span class="tag-cloud" style=${{ fontSize: `${12 + Math.min(6, v.length * 2)}px` }}>${k}${v.length > 1 && html`<small>×${v.length}</small>`}</span>`)}</div>`}
+    <//>
+    <${LifeLine} s=${s} />
     <div class="section-h"><h2>職歴・役割</h2><span class="muted small">同じ会社名の役割は、異動として1社にまとめて表示します</span><span style="flex:1"></span><button class="btn soft" onClick=${() => setEdit({ kind: 'job' })}><${Icon} name="plus" size="15" /> 職歴を追加</button></div>
     ${!stints.length ? html`<${Empty} icon="💼" text="会社・部署・役割ごとに、やったこと・成果・学び・身についたスキルを書き出します。同じ会社での異動は、同じ会社名で役割ごとに足します。" action=${html`<button class="btn" onClick=${() => setEdit({ kind: 'job' })}>最初の職歴を追加</button>`} />` : html`
     <div class="career">${[...stints].reverse().map(st => html`<div class="card car">
@@ -112,27 +110,13 @@ function CareerModal({ edit, orgs, rows, onClose }) {
     onDelete=${!isNew ? () => api.remove('ld_career', edit.id) : null} />`
 }
 
-// ライフライン：過去の出来事の「そのときの気持ち」を年齢でつなぎ、職歴の始まりを縦線で重ねる
+// ライフライン：過去の出来事の「そのときの気持ち」と仕事の満足度を年齢で描き、下に経歴の帯を並べる
 function LifeLine({ s }) {
   const b = s.profile.birthday
-  const pts = s.ld_events.filter(e => e.score != null && e.date < todayKey()).sort((a, c) => (a.date > c.date ? 1 : -1))
-  const sub = '横軸＝年齢、縦軸＝そのときの気持ち（−5〜+5）。点線は経歴の「仕事の満足度」（1〜10 を −5〜+5 に）、縦線は職歴の始まり。山と谷の理由に、自分の大事にしているものが出ます'
-  const work = b ? careerSatPoints(s.ld_career, d => round((keyToDate(d) - keyToDate(b)) / (365.25 * 864e5), 2)) : []
-  if (!b || pts.length + work.length / 2 < 2) return html`<${Card} title="ライフライン（気持ちの浮き沈み）" sub=${sub}><${Empty} icon="〰️" text=${!b ? '設定で誕生日を入れると、年齢を横軸に描きます。' : '振り返り・棚卸で、過去の出来事に気持ちの点数（−5〜+5）をつけると曲線になります。'} action=${html`<button class="btn soft" onClick=${() => go(!b ? 'settings' : 'years', !b ? '' : 'curve')}>${!b ? '設定へ' : '振り返り・棚卸へ'}</button>`} /><//>`
-  const bd = keyToDate(b)
-  const ageF = d => round((keyToDate(d) - bd) / (365.25 * 864e5), 2)
-  const data = pts.map(e => ({ x: ageF(e.date), y: e.score, e }))
-  const xs = [...data, ...work].map(p => p.x), xMin = Math.min(...xs), xMax = Math.max(...xs)
-  const refX = careerStints(s.ld_career).map(st => ({ x: ageF(st.start), label: st.org.length > 8 ? st.org.slice(0, 8) + '…' : st.org })).filter(r => r.x >= xMin && r.x <= xMax)
-  const sgn = v => (v > 0 ? '+' : '') + v
-  const series = [
-    ...(data.length ? [{ name: 'そのときの気持ち（出来事）', color: 'var(--s1)', points: data, dots: true }] : []),
-    ...(work.length ? [{ name: '仕事の満足度（経歴）', color: 'var(--s3)', points: work, width: 2.5, dash: '6 4' }] : []),
-  ]
+  const sub = '点と線は出来事の「そのときの気持ち」（−5〜+5）、緑は「仕事の満足度」（1〜10 を −5〜+5 に）。満足度が未入力の期間は空けています。山と谷の理由に、自分の大事にしているものが出ます'
+  if (!b || !lifeChartReady(s)) return html`<${Card} title="ライフライン（気持ちの浮き沈み）" sub=${sub}><${Empty} icon="〰️" text=${!b ? '設定で誕生日を入れると、年齢を横軸に描きます。' : '振り返り・棚卸で、過去の出来事に気持ちの点数（−5〜+5）をつけると曲線になります。'} action=${html`<button class="btn soft" onClick=${() => go(!b ? 'settings' : 'years', !b ? '' : 'curve')}>${!b ? '設定へ' : '振り返り・棚卸へ'}</button>`} /><//>`
   return html`<${Card} title="ライフライン（気持ちの浮き沈み）" sub=${sub} right=${html`<button class="link" onClick=${() => go('years', 'curve')}>人生曲線を開く</button>`}>
-    <${LineChart} height=${220} series=${series} refX=${refX} xFmt=${v => `${Math.round(v)}歳`} yFmt=${sgn} yTicks=${[-5, 0, 5]}
-      tipFmt=${x => { const d = data.find(q => q.x === x), w = work.find(q => q.x === x)
-        return html`${d && html`<b>${d.e.title}</b><div>${Math.floor(d.x)}歳・${fmtDate(d.e.date)}</div><div>気持ち ${sgn(d.y)}</div>`}${w && html`<div><b>${w.c.org}${w.c.role ? '・' + w.c.role : ''}</b></div><div>仕事の満足度 ${w.c.satisfaction}/10（${sgn(w.y)}）</div>`}` }} />
+    <${LifeChart} s=${s} />
   <//>`
 }
 
