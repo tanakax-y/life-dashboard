@@ -188,3 +188,13 @@
 .lifechart .lc-label { fill: var(--text2); font-size: 11px; }
 .lc-tip { width: max-content; } .lc-tip p { line-height: 1.5; } .lc-tip .lc-tp { display: block; white-space: normal; margin-top: 4px; }
 @media (max-width: 700px) { .cr-sum > div { flex-direction: row; justify-content: space-between; align-items: baseline; } .cr-sum b { font-size: 15px; } }
+
+/* 出会った人（src/pages/met-people.js。経歴・出来事・旅・人脈の編集画面で使う） */
+.met { display: flex; flex-direction: column; gap: 8px; }
+.met-l { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.met-l li { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 4px 2px 10px; border-radius: 9px; background: var(--surface2); font-size: 13px; }
+.met-l li.new { background: var(--accent-weak); }
+.met-l small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.met-a { display: grid; grid-template-columns: minmax(0, 1fr) 190px auto; gap: 8px; align-items: center; }
+.met-n { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+@media (max-width: 700px) { .met-a { grid-template-columns: minmax(0, 1fr) auto; } .met-a input { grid-column: 1 / -1; } }

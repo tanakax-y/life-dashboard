@@ -1928,3 +1928,12 @@ input:disabled, select:disabled, textarea:disabled,
 .tbl.fut th.mine-h::before { content: '●'; color: var(--s2); font-size: 9px; margin-right: 2px; }
 .mine-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; background: color-mix(in srgb, var(--s2) 30%, transparent); }
 .fut-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 0 16px 8px; }
+
+/* 学び：ポータル（よく開く学習ページへのリンク） */
+.lp-bar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 0 0 10px }
+.lp-l { font-size: 12px; font-weight: 700; color: var(--muted, #666) }
+.lp-chip { display: inline-flex; align-items: center; border: 1px solid var(--line, #ddd); border-radius: 999px; background: var(--card, #fff) }
+.lp-chip a { display: inline-flex; gap: 6px; align-items: baseline; padding: 4px 4px 4px 12px; font-size: 13px; font-weight: 600; text-decoration: none; color: inherit }
+.lp-chip a:hover { color: var(--accent, #2563eb) }
+.lp-chip small { font-weight: 400; color: var(--muted, #888) }
+.lp-e { border: 0; background: none; cursor: pointer; padding: 4px 10px 4px 4px; color: var(--muted, #999); font-size: 12px }

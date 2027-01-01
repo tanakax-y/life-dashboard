@@ -8,6 +8,7 @@ import { useLogSummary, useLearnWeek } from '../derived.js'
 import { learnEvidence } from '../analysis.js'
 import { KINDS, STATUS, SUBJECT_COLORS, PRESET_SUBJECTS, PRESET_KEYWORDS, monthOf, thisMonth, addMonths, monthRange, ymText, parseYm, toYm, sortEntries, md, passText, examGroups, learnRollup, guessSubject, mapKey, dailyDone, spKey } from '../learn.js'
 import { ImportModal } from './learn-import.js'
+import { PortalBar } from './learn-portal.js'
 import { ExamModal } from './learn-exam.js'
 import { StudyplusTab } from './learn-studyplus.js'
 import { useStudyplus } from '../studyplus.js'
@@ -36,6 +37,7 @@ export function Learn({ sub }) {
   return html`<div class="page">
     <${PageHead} title="学び" sub="資格・語学・読書を月ごとに計画し（ロードマップ）、LifeLog の毎日の記録と並べて振り返る"
       right=${html`<button class="btn ghost small" onClick=${() => setImp(true)}>Excel・CSV から取り込む</button><button class="icon-btn" onClick=${reloadLifelog} title="LifeLog から読み直す"><${Icon} name="refresh" /></button>`} />
+    <${PortalBar} s=${s} />
     <${Tabs} tabs=${TABS} value=${t} onChange=${k => { setTab(k); if (sub) go('learn') }} />
     ${t === 'map' && html`<${Roadmap} ...${ctx} />`}
     ${t === 'books' && html`<${Books} s=${s} />`}
