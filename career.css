@@ -164,8 +164,16 @@
 .car-role:hover { box-shadow: 0 0 0 1px var(--border2); }
 .car-role.moved { box-shadow: inset 3px 0 0 var(--s2); }
 .car-rh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.car-acts { margin-left: auto; display: inline-flex; gap: 6px; align-self: center; }
+.car.multi { cursor: default; } .car.multi:hover { box-shadow: var(--shadow); }
 .car-role > p { font-size: 13px; color: var(--text2); }
 .car-edu { box-shadow: var(--shadow), inset 3px 0 0 var(--s3); }
+
+/* 経歴の中身を、ほかのシートに出すところ */
+.cr-ref { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.cr-ref .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.career-page .sk li > span > small { display: block; font-size: 11.5px; }
+.cr-unr li { grid-template-columns: minmax(0, 1fr) auto; }
 
 /* ライフライン・人生曲線（src/pages/life-chart.js） */
 .cr-sum { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 0; }
