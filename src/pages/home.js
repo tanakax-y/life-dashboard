@@ -1,5 +1,5 @@
 // ホーム：今日の言葉・人生の現在地・ツインの所見・カウントダウン・今週の自分
-import { html, useState, useMemo, ageAt, daysBetween, keyToDate, todayKey, fmtDateW, untilText, round, man, pct, avg, dayKey, addDays, WD, hours, cls } from '../lib.js'
+import { html, useState, useMemo, useRef, ageAt, daysBetween, keyToDate, todayKey, fmtDateW, untilText, round, man, pct, avg, dayKey, addDays, WD, hours, cls } from '../lib.js'
 import { useStore, useLifelog, useHealth, api } from '../store.js'
 import { Card, Stat, Empty, go, Pill } from '../ui.js'
 import { Icon } from '../icons.js'
@@ -97,15 +97,23 @@ function QuoteCard({ s }) {
   <//>`
 }
 
+// 自分の心得と、名言集に保存した言葉から、開くたびにランダムに1つ（📌の心得は2倍出やすい）。↻ で別のものに替える
 function PrincipleCard({ s }) {
-  const ps = s.ld_quotes.filter(q => q.kind === 'principle')
-  if (!ps.length) return html`<${Card} title="今日の心得"><${Empty} icon="🧭" text="自分の心得（大切にしているルール・教訓）を書き留めておくと、ここに毎日ひとつ表示されます。" action=${html`<button class="btn soft" onClick=${() => go('words', 'principle')}>心得を書く</button>`} /><//>`
-  const pinned = ps.filter(x => x.pinned)
-  const pool = pinned.length ? [...pinned, ...ps] : ps
-  const d = Math.floor(Date.now() / 864e5)
-  const x = pool[d % pool.length]
-  return html`<${Card} class="principle-card" title="今日の心得" right=${html`<button class="link" onClick=${() => go('words', 'principle')}>すべて（${ps.length}）</button>`}>
-    <div class="principle"><span class="p-mark">“</span><p>${x.text}</p>${x.note && html`<small class="muted">${x.note}</small>`}${x.category && html`<div class="p-cat"><${Pill}>${x.category}<//></div>`}</div>
+  const cur = useRef(null) // 出しているものの id。裏でデータが新しくなっても、読んでいる途中で替わらないように覚えておく
+  const [, redraw] = useState(0)
+  const stock = s.ld_quotes.filter(q => q.kind === 'principle' || q.kind === 'quote')
+  if (!stock.length) return html`<${Card} title="今日の心得"><${Empty} icon="🧭" text="自分の心得（大切にしているルール・教訓）や、心に響いた名言を保存しておくと、ここにランダムでひとつ表示されます。" action=${html`<button class="btn soft" onClick=${() => go('words', 'principle')}>心得を書く</button>`} /><//>`
+  const pick = list => { const pool = [...list, ...list.filter(q => q.pinned)]; return pool[Math.floor(Math.random() * pool.length)] }
+  const x = stock.find(q => q.id === cur.current) || pick(stock)
+  cur.current = x.id
+  const others = stock.filter(q => q.text !== x.text)
+  const next = () => { cur.current = pick(others).id; redraw(n => n + 1) }
+  const by = x.kind === 'quote' && [x.author, x.source].filter(Boolean).join('　')
+  const same = stock.filter(q => q.kind === x.kind).length
+  return html`<${Card} class="principle-card" title="今日の心得" right=${html`
+    <button class="icon-btn" onClick=${next} disabled=${!others.length} title="別の心得・名言を出す" aria-label="別の心得・名言を出す"><${Icon} name="refresh" /></button>
+    <button class="link" onClick=${() => go('words', x.kind)}>${x.kind === 'quote' ? '名言集' : '心得'}（${same}）</button>`}>
+    <div class="principle"><span class="p-mark">“</span><p>${x.text}</p>${by && html`<small class="muted">— ${by}</small>`}${x.note && html`<small class="muted">${x.note}</small>`}${x.category && html`<div class="p-cat"><${Pill}>${x.category}<//></div>`}</div>
   <//>`
 }
 

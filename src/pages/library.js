@@ -510,7 +510,7 @@ export function Principles({ s }) {
   const ps = s.ld_quotes.filter(q => q.kind === 'principle')
   const groups = groupBy(ps, p => p.category || 'その他')
   return html`
-    <div class="toolbar"><span class="muted small">経験から得た自分のルール・教訓。ホームに毎日ひとつ表示されます（📌はよく表示）</span></div>
+    <div class="toolbar"><span class="muted small">経験から得た自分のルール・教訓。ホームの「今日の心得」に、保存した名言と合わせてランダムに表示されます（📌はよく表示）</span></div>
     <${QuickAdd} placeholder="例：迷ったら、10年後の自分が誇れるほうを選ぶ" onAdd=${text => api.add('ld_quotes', { kind: 'principle', text, author: '', source: '', category: '', pinned: false, note: '' })} button="心得を追加" />
     <${LifelogWords} s=${s} kind="principle" />
     ${!ps.length ? html`<${Empty} icon="🧭" text="仕事・家族・お金・健康・生き方について、自分が大切にしているルールを書いてみましょう。" />` : html`

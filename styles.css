@@ -1436,7 +1436,7 @@ select.vw-mv-sel { width: auto; padding: 2px 4px; font-size: 11.5px; border-radi
   .quote-card .card-h, .principle-card .card-h { flex-wrap: nowrap; align-items: center; padding: 12px 14px 0; }
   .quote-card .card-r, .principle-card .card-r { flex: none; }
   .quote-card .card-b, .principle-card .card-b { padding: 6px 14px 12px; }
-  .quote-card .icon-btn { width: 30px; height: 30px; }
+  .quote-card .icon-btn, .principle-card .icon-btn { width: 30px; height: 30px; }
   .tbl.edit input[type=month] { width: 112px; }
   .tbl.edit td .cell-in.num { width: 84px; }
   .tab-group { gap: 4px; }
