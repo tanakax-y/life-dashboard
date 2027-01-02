@@ -1,11 +1,10 @@
 // 気持ちの浮き沈みと、仕事・学校の満足度を、年齢を横軸に重ねた図（キャリア → 経歴の「ライフライン」と、年表 → 人生曲線で使う）
 // 上：満足度は役割ごとに 0 からの山・谷、出来事の気持ちは点と線。満足度が未入力の期間は、つながずに空ける
 // 下：経歴の帯（学校・部署）。ほかの役割を丸ごと含む期間（会社の在籍全体など）は、別の段に分けて満足度も帯に書く
-import { html, useState, useMemo, keyToDate, todayKey, fmtDate, fmtYM, round } from '../lib.js'
+import { html, useState, useMemo, keyToDate, todayKey, fmtDate, fmtYM, sgn } from '../lib.js'
 import { useWidth, Legend } from '../charts.js'
 import { careerPeriods, careerBlocks } from '../career.js'
 
-const sgn = v => (v > 0 ? '+' : '') + v
 const FS = 11
 const chW = ch => (/[ -~｡-ﾟ]/.test(ch) ? FS * 0.6 : FS)
 const textW = t => [...t].reduce((n, ch) => n + chW(ch), 0)
@@ -87,7 +86,7 @@ export function LifeChart({ s, height = 220, onEvent, onCareer }) {
         ${names.map(n => html`<text x=${n.cx} y=${n.cy} class="lc-name" text-anchor="middle">${n.t}</text>`)}
         ${lanes.map((l, i) => l.blocks.map(k => {
           const a = Math.max(M.l, X(k.x0)) + 1, b = Math.max(a + 2, X(k.x1) - 1), h = laneH(l), one = l.whole ? k.items[0] : null
-          const lines = fit(one?.c.satisfaction ? `${k.label}（全体の満足度 ${one.c.satisfaction}/10）` : k.label, b - a - 6, l.whole ? 1 : 2)
+          const lines = fit(one?.score != null ? `${k.label}（全体の満足度 ${sgn(one.score)}）` : k.label, b - a - 6, l.whole ? 1 : 2)
           const mid = tops[i] + h / 2 + 4 - (lines.length - 1) * 6.5
           return html`<g class=${hv && k.x0 <= hv.x && hv.x <= k.x1 ? 'on' : ''}><rect x=${a} width=${b - a} y=${tops[i]} height=${h} rx="4" class="lc-band" />
             ${k.items.slice(1).filter(p => X(p.x0) > a + 2).map(p => html`<line x1=${X(p.x0)} x2=${X(p.x0)} y1=${tops[i] + h - 5} y2=${tops[i] + h} class="lc-move" />`)}
@@ -96,7 +95,7 @@ export function LifeChart({ s, height = 220, onEvent, onCareer }) {
       </svg>
       ${hv && (hv.ev || hv.on.length > 0) && html`<div class="tip lc-tip" style=${tip}>
         ${hv.ev ? html`<b>${hv.ev.e.title}</b><p>${Math.floor(hv.ev.x)}歳・${fmtDate(hv.ev.e.date)}・気持ち ${sgn(hv.ev.y)}</p>${hv.ev.e.note && html`<p class="muted">${hv.ev.e.note}</p>`}` : html`<b>${Math.floor(hv.x)}歳</b>`}
-        ${hv.on.map(p => html`<div class="lc-tp"><p>${p.c.org}${p.c.role ? '・' + p.c.role : ''}</p><p class="muted">${fmtYM(p.c.start_date)}〜${p.ongoing ? '現在' : fmtYM(p.c.end_date)}・満足度 ${p.c.satisfaction ? `${p.c.satisfaction}/10（${sgn(round(p.score, 1))}）` : '未入力'}</p></div>`)}
+        ${hv.on.map(p => html`<div class="lc-tp"><p>${p.c.org}${p.c.role ? '・' + p.c.role : ''}</p><p class="muted">${fmtYM(p.c.start_date)}〜${p.ongoing ? '現在' : fmtYM(p.c.end_date)}・満足度 ${p.score != null ? sgn(p.score) : '未入力'}</p></div>`)}
       </div>`}
     </div>
   </div>`

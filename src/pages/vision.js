@@ -1,10 +1,10 @@
 // 夢・目標：ビジョンと価値観・価値観ワーク（values.js）・ライフバランス（人生の輪）・目標・やりたいことリスト
-import { html, useState, useMemo, todayKey, fmtDate, untilText, keyToDate, ageAt, cls, round, avg } from '../lib.js'
+import { html, useState, useMemo, todayKey, fmtDate, untilText, keyToDate, ageAt, cls, round, avg, sgn } from '../lib.js'
 import { useStore, api, useLifelog } from '../store.js'
 import { llColumn } from '../links.js'
 import { Card, Tabs, PageHead, Empty, Pill, FormModal, InlineText, useLocal, go, Modal } from '../ui.js'
 import { Icon } from '../icons.js'
-import { Radar, Meter, LineChart } from '../charts.js'
+import { Radar, ZeroMeter, LineChart } from '../charts.js'
 import { WHEEL } from '../analysis.js'
 import { ValuesWork } from './values.js'
 import { WeeklyReview } from './review.js'
@@ -64,27 +64,28 @@ function Wheel({ s }) {
   const series = [last && { name: `${fmtDate(last.day)}`, color: 'var(--s1)', values: last.scores }, prev && { name: `${fmtDate(prev.day)}（前回）`, color: 'var(--s2)', values: prev.scores, dash: '4 3' }].filter(Boolean)
   const days = list.map(w => keyToDate(w.day).getTime())
   return html`
-    <div class="toolbar"><span class="muted small">8つの面それぞれの満足度を 1〜10 で。季節に1回くらい付けると変化が見える</span><span style="flex:1"></span><button class="btn" onClick=${() => setRec(true)}>いまの満足度を記録</button></div>
+    <div class="toolbar"><span class="muted small">8つの面それぞれの満足度を −5（とても不満）〜 0（ふつう）〜 +5（とても満足）で。季節に1回くらい付けると変化が見える</span><span style="flex:1"></span><button class="btn" onClick=${() => setRec(true)}>いまの満足度を記録</button></div>
     ${!last ? html`<${Empty} icon="🎡" title="人生の輪（ホイール・オブ・ライフ）" text="健康・仕事・お金・家族・人間関係・学び・遊び・生きがい。バランスを見ると、次に手を入れる場所が見つかります。" action=${html`<button class="btn" onClick=${() => setRec(true)}>最初の記録をつける</button>`} />` : html`
     <div class="grid g-2">
       <${Card} title="ライフバランス" sub=${`最新：${fmtDate(last.day)}${last.note ? '・' + last.note : ''}`}>
-        <div style="display:grid;place-items:center"><${Radar} axes=${axes} series=${series} size=${340} /></div>
+        <div style="display:grid;place-items:center"><${Radar} axes=${axes} series=${series} min=${-5} max=${5} size=${340} /></div>
       <//>
       <${Card} title="面ごとの推移">
-        <ul class="wheel-tbl">${WHEEL.map(w => { const v = last.scores[w.key], d = prev ? v - (prev.scores[w.key] ?? v) : 0; return html`<li><span>${w.label}</span><${Meter} value=${v || 0} max=${10} thin color=${v <= 3 ? 'var(--serious)' : 'var(--s1)'} /><b>${v ?? '—'}</b><em class=${d > 0 ? 'up' : d < 0 ? 'down' : ''}>${d > 0 ? '▲' + d : d < 0 ? '▼' + -d : '―'}</em></li>` })}</ul>
-        ${list.length >= 2 && html`<${LineChart} height=${170} series=${[{ name: '平均', color: 'var(--s1)', points: list.map(w => ({ x: keyToDate(w.day).getTime(), y: round(avg(Object.values(w.scores)), 1) })), dots: true }]} xFmt=${v => { const d = new Date(v); return `${d.getFullYear() % 100}/${d.getMonth() + 1}` }} yFmt=${v => v} minY=${0} maxY=${10} xTicks=${days.length <= 6 ? days : undefined} />`}
-        <div class="hist">${[...list].reverse().map(w => html`<div class="hist-i"><span>${fmtDate(w.day)}</span><span class="muted">平均 ${round(avg(Object.values(w.scores)), 1)}</span><button class="link" onClick=${() => confirm('この記録を削除しますか？') && api.remove('ld_wheel', w.id)}>削除</button></div>`)}</div>
+        <ul class="wheel-tbl">${WHEEL.map(w => { const v = last.scores[w.key], d = prev ? v - (prev.scores[w.key] ?? v) : 0; return html`<li><span>${w.label}</span><${ZeroMeter} value=${v ?? 0} max=${5} color=${v <= -3 ? 'var(--serious)' : 'var(--s1)'} /><b>${v != null ? sgn(v) : '—'}</b><em class=${d > 0 ? 'up' : d < 0 ? 'down' : ''}>${d > 0 ? '▲' + d : d < 0 ? '▼' + -d : '―'}</em></li>` })}</ul>
+        ${list.length >= 2 && html`<${LineChart} height=${170} series=${[{ name: '平均', color: 'var(--s1)', points: list.map(w => ({ x: keyToDate(w.day).getTime(), y: round(avg(Object.values(w.scores)), 1) })), dots: true }]} xFmt=${v => { const d = new Date(v); return `${d.getFullYear() % 100}/${d.getMonth() + 1}` }} yFmt=${sgn} minY=${-5} maxY=${5} yTicks=${[-5, 0, 5]} xTicks=${days.length <= 6 ? days : undefined} />`}
+        <div class="hist">${[...list].reverse().map(w => html`<div class="hist-i"><span>${fmtDate(w.day)}</span><span class="muted">平均 ${sgn(round(avg(Object.values(w.scores)), 1))}</span><button class="link" onClick=${() => confirm('この記録を削除しますか？') && api.remove('ld_wheel', w.id)}>削除</button></div>`)}</div>
       <//>
     </div>`}
     ${rec && html`<${WheelRecord} last=${last} onClose=${() => setRec(false)} />`}`
 }
 
 function WheelRecord({ last, onClose }) {
-  const [v, setV] = useState(() => ({ ...Object.fromEntries(WHEEL.map(w => [w.key, 5])), ...(last?.scores || {}) }))
+  const [v, setV] = useState(() => ({ ...Object.fromEntries(WHEEL.map(w => [w.key, 0])), ...(last?.scores || {}) }))
   const [note, setNote] = useState('')
   const save = () => { api.add('ld_wheel', { day: todayKey(), scores: v, note }); onClose() }
-  return html`<${Modal} title="いまの満足度（1〜10）" onClose=${onClose} footer=${html`<span style="flex:1"></span><button class="btn ghost" onClick=${onClose}>キャンセル</button><button class="btn" onClick=${save}>記録する</button>`}>
-    <div class="wheel-in">${WHEEL.map(w => html`<div class="range-row"><span>${w.label}</span><input type="range" min="1" max="10" value=${v[w.key]} onInput=${e => setV({ ...v, [w.key]: Number(e.target.value) })} /><b>${v[w.key]}</b></div>`)}</div>
+  return html`<${Modal} title="いまの満足度（−5〜+5）" onClose=${onClose} footer=${html`<span style="flex:1"></span><button class="btn ghost" onClick=${onClose}>キャンセル</button><button class="btn" onClick=${save}>記録する</button>`}>
+    <p class="hint">−5（とても不満）〜 0（ふつう）〜 +5（とても満足）</p>
+    <div class="wheel-in">${WHEEL.map(w => html`<div class="range-row"><span>${w.label}</span><input type="range" min="-5" max="5" value=${v[w.key]} onInput=${e => setV({ ...v, [w.key]: Number(e.target.value) })} /><b>${sgn(v[w.key])}</b></div>`)}</div>
     <div class="field full"><label>ひとこと</label><input value=${note} onInput=${e => setNote(e.target.value)} placeholder="例：仕事は順調、友人と会えていない" /></div>
   <//>`
 }

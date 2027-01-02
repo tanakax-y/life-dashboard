@@ -1,5 +1,5 @@
 // 共通の UI 部品（カード・ダイアログ・汎用フォームなど）
-import { html, useState, useEffect, useRef, cls, isEnter } from './lib.js'
+import { html, useState, useEffect, useRef, cls, isEnter, sgn } from './lib.js'
 
 export const go = (id, sub) => { location.hash = `#/${id}${sub ? '/' + sub : ''}` }
 // グラフの点・マスを押したら、日記の「その日のページ」を開く（docs/redesign-2026-12.md 6-1）
@@ -124,7 +124,8 @@ export function FieldInput({ f, v, set, all, setAll, err }) {
     case 'custom': input = f.render(v, set, all, setAll); break
     case 'textarea': input = html`<textarea id=${id} rows=${f.rows || 3} value=${v ?? ''} placeholder=${f.placeholder} onInput=${e => set(e.target.value)}></textarea>`; break
     case 'select': input = html`<select id=${id} value=${v ?? ''} onChange=${e => set(e.target.value)}>${(typeof f.options === 'function' ? f.options(all) : f.options).map(([k, l]) => html`<option value=${k ?? ''} selected=${String(v ?? '') === String(k ?? '')}>${l}</option>`)}</select>`; break
-    case 'range': input = html`<div class="range"><input id=${id} type="range" min=${f.min ?? 0} max=${f.max ?? 10} step=${f.step || 1} value=${v ?? ((f.min ?? 0) < 0 ? 0 : f.min ?? 0)} onInput=${e => set(Number(e.target.value))} /><b>${v ?? '—'}${f.unit || ''}</b></div>`; break
+    // 未入力のつまみは初めから 0（または最小）の位置にあり、動かさないと入らないので、そのまま押しても入るようにする
+    case 'range': input = html`<div class="range"><input id=${id} type="range" min=${f.min ?? 0} max=${f.max ?? 10} step=${f.step || 1} value=${v ?? ((f.min ?? 0) < 0 ? 0 : f.min ?? 0)} onInput=${e => set(Number(e.target.value))} onClick=${e => v == null && set(Number(e.target.value))} /><b>${v == null ? '—' : f.min < 0 ? sgn(v) : v}${f.unit || ''}</b></div>`; break
     case 'check': input = html`<label class="check"><input id=${id} type="checkbox" checked=${!!v} onChange=${e => set(e.target.checked)} /> ${f.text || ''}</label>`; break
     case 'stars': input = html`<${Stars} value=${v} onChange=${set} size="22px" />`; break
     case 'tags': input = html`<input id=${id} value=${Array.isArray(v) ? v.join('、') : v ?? ''} placeholder=${f.placeholder || '読点（、）やカンマで区切る'} onInput=${e => set(e.target.value)} />`; break

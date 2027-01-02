@@ -1,5 +1,5 @@
 // 依存なしの SVG チャート。色は CSS 変数（--s1〜--s8 は系列色、ライト/ダークで切り替わる）
-import { html, useState, useRef, useEffect, useMemo, round } from './lib.js'
+import { html, useState, useRef, useEffect, useMemo, round, sgn } from './lib.js'
 
 export function useWidth(init = 600) {
   const ref = useRef(null)
@@ -252,22 +252,26 @@ export function BalanceBars({ keys, rows, lines = [], height = 300, yFmt = compa
 }
 
 /* ---------------- レーダー ---------------- */
-export function Radar({ axes, series, max = 10, size = 280, onAxis }) {
+// min がマイナスなら、まん中の輪が 0（濃い線）
+export function Radar({ axes, series, min = 0, max = 10, size = 280, onAxis }) {
   const [hv, setHv] = useState(null)
   const c = size / 2, R = size / 2 - 46
-  const pt = (i, v) => { const a = -Math.PI / 2 + i * 2 * Math.PI / axes.length; return [c + Math.cos(a) * R * v / max, c + Math.sin(a) * R * v / max] }
-  const rings = [0.25, 0.5, 0.75, 1].map(f => axes.map((_, i) => pt(i, max * f).join(',')).join(' '))
+  const at = (i, f) => { const a = -Math.PI / 2 + i * 2 * Math.PI / axes.length; return [c + Math.cos(a) * R * f, c + Math.sin(a) * R * f] }
+  const pt = (i, v) => at(i, (v - min) / (max - min))
+  const ring = f => axes.map((_, i) => at(i, f).join(',')).join(' ')
+  const rings = [0.25, 0.5, 0.75, 1].map(ring)
   return html`<div class="chart radar" style=${{ maxWidth: size + 'px' }}>
     ${series.length > 1 && html`<${Legend} items=${series.map(s => ({ label: s.name, color: s.color, kind: 'line' }))} />`}
     <div style="position:relative">
     <svg viewBox=${`0 0 ${size} ${size}`} width="100%">
       ${rings.map(r => html`<polygon points=${r} class="grid" fill="none" />`)}
-      ${axes.map((a, i) => { const [x, y] = pt(i, max); const [lx, ly] = pt(i, max * 1.2); return html`<g><line x1=${c} y1=${c} x2=${x} y2=${y} class="grid" />
+      ${min < 0 && html`<polygon points=${ring(-min / (max - min))} class="axis0" fill="none" />`}
+      ${axes.map((a, i) => { const [x, y] = at(i, 1); const [lx, ly] = at(i, 1.2); return html`<g><line x1=${c} y1=${c} x2=${x} y2=${y} class="grid" />
         <text x=${lx} y=${ly + 4} text-anchor=${Math.abs(lx - c) < 8 ? 'middle' : lx > c ? 'start' : 'end'} class="tick strong" style=${onAxis ? 'cursor:pointer' : ''} onClick=${() => onAxis && onAxis(a)}>${a.label}</text></g>` })}
-      ${series.map((s, si) => html`<g><polygon points=${axes.map((a, i) => pt(i, s.values[a.key] ?? 0).join(',')).join(' ')} fill=${s.color} fill-opacity=${si === 0 ? 0.14 : 0.04} stroke=${s.color} stroke-width="2" stroke-dasharray=${s.dash || ''} stroke-linejoin="round" />
+      ${series.map((s, si) => html`<g><polygon points=${axes.map((a, i) => pt(i, s.values[a.key] ?? min).join(',')).join(' ')} fill=${s.color} fill-opacity=${si === 0 ? 0.14 : 0.04} stroke=${s.color} stroke-width="2" stroke-dasharray=${s.dash || ''} stroke-linejoin="round" />
         ${axes.map((a, i) => { const v = s.values[a.key]; if (v == null) return null; const [x, y] = pt(i, v); return html`<circle cx=${x} cy=${y} r="4" fill=${s.color} stroke="var(--surface)" stroke-width="2" onMouseEnter=${() => setHv({ x, y, s, a, v })} onMouseLeave=${() => setHv(null)} />` })}</g>`)}
     </svg>
-    ${hv && html`<div class="tip" style=${{ left: `${hv.x / size * 100}%`, top: `${hv.y / size * 100}%`, transform: 'translate(10px,-50%)' }}><b>${hv.a.label}</b><div>${hv.s.name ? hv.s.name + ': ' : ''}${hv.v}${max === 10 ? ' / 10' : ''}</div></div>`}
+    ${hv && html`<div class="tip" style=${{ left: `${hv.x / size * 100}%`, top: `${hv.y / size * 100}%`, transform: 'translate(10px,-50%)' }}><b>${hv.a.label}</b><div>${hv.s.name ? hv.s.name + ': ' : ''}${min < 0 ? sgn(hv.v) : hv.v}${max === 10 ? ' / 10' : ''}</div></div>`}
     </div>
   </div>`
 }
@@ -308,6 +312,12 @@ export function Spark({ values, color = 'var(--s1)', height = 32, width = 120 })
 
 /* ---------------- 進捗バー ---------------- */
 export const Meter = ({ value, max = 100, color, thin }) => html`<div class=${'meter' + (thin ? ' thin' : '')}><i style=${{ width: `${Math.max(0, Math.min(100, value / max * 100))}%`, background: color }}></i></div>`
+
+// −max〜+max の値：まん中を 0 として、プラスは右、マイナスは左に伸ばす
+export const ZeroMeter = ({ value, max = 5, color }) => {
+  const r = Math.min(1, Math.abs(value) / max) * 50
+  return html`<div class="meter thin zero"><i style=${{ left: `${value < 0 ? 50 - r : 50}%`, width: `${r}%`, background: color }}></i></div>`
+}
 
 /* ---------------- 日ごとのマス（習慣など） ----------------
    rows: [{ label, cells:[{ key, v, title }] }]  v: 'done' | 'miss' | 'rest' | null | 0〜1 */

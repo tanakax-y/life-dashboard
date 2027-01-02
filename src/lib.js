@@ -119,6 +119,8 @@ export const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 export const sum = a => a.reduce((s, x) => s + (Number(x) || 0), 0)
 export const avg = a => (a.length ? sum(a) / a.length : 0)
 export const round = (v, d = 0) => { const p = 10 ** d; return Math.round(v * p) / p }
+// 気持ち・満足度（−5〜+5）の表示：プラスには + を付ける
+export const sgn = v => (v > 0 ? '+' : '') + v
 export const num = v => (v === '' || v == null || isNaN(Number(v)) ? null : Number(v))
 // 万円の表示（1億以上は「億」）
 export function man(v, { sign = false, unit = true } = {}) {
