@@ -118,10 +118,10 @@ function buildBase() {
   const career = [
     { id: id(), kind: 'edu', start_date: `${ago(15)}-04-01`, end_date: `${ago(18)}-03-31`, org: '県立高校', role: '普通科', summary: 'サッカー部（2年で退部）。数学が得意', achievements: '', learnings: '', skills: [], satisfaction: null },
     { id: id(), kind: 'edu', start_date: `${ago(18)}-04-01`, end_date: `${ago(22)}-03-31`, org: '私立大学', role: '経済学部 経営学科', summary: 'ゼミで中小企業の事業承継を研究', achievements: '学園祭の実行委員長／簿記3級', learnings: '', skills: ['会計の基礎'], satisfaction: null },
-    { id: id(), start_date: `${ago(22)}-04-01`, end_date: `${ago(26)}-09-30`, org: '大手メーカー', role: '法人営業部', summary: '法人営業として大手顧客を担当。', achievements: '担当エリア売上 前年比120%を3年連続', learnings: '顧客の課題から逆算する。数字で語る。', skills: ['法人営業', '交渉'], satisfaction: 6 },
-    { id: id(), start_date: `${ago(26)}-10-01`, end_date: `${ago(30)}-03-31`, org: '大手メーカー', role: '経営企画部（新規事業）', summary: '社内公募で異動。新規事業の企画と事業計画づくり。', achievements: '新規事業の立ち上げ（社内表彰）', learnings: '小さく試して、数字で判断する。', skills: ['事業企画'], satisfaction: 7 },
-    { id: id(), start_date: `${ago(30)}-04-01`, end_date: `${ago(37)}-03-31`, org: 'コンサルティング会社', role: 'コンサルタント', summary: '業務改革・M&A後の統合（PMI）プロジェクト。', achievements: 'PMI プロジェクトを5件リード／財務デューデリジェンスの支援', learnings: '構造化して考える。最悪のシナリオから備える。', skills: ['財務分析', 'PMI', 'プロジェクト管理', '資料作成'], satisfaction: 7 },
-    { id: id(), start_date: `${ago(37)}-04-01`, end_date: null, org: '事業会社（現職）', role: '経営企画マネージャー', summary: '中期経営計画・新規事業投資の評価。', achievements: '中計の策定／新規事業3件の投資判断', learnings: 'チームで成果を出す。任せる勇気。', skills: ['経営企画', 'マネジメント', 'AI活用'], satisfaction: 7 },
+    { id: id(), start_date: `${ago(22)}-04-01`, end_date: `${ago(26)}-09-30`, org: '大手メーカー', role: '法人営業部', summary: '法人営業として大手顧客を担当。', achievements: '担当エリア売上 前年比120%を3年連続', learnings: '顧客の課題から逆算する。数字で語る。', skills: ['法人営業', '交渉'], satisfaction: 1 },
+    { id: id(), start_date: `${ago(26)}-10-01`, end_date: `${ago(30)}-03-31`, org: '大手メーカー', role: '経営企画部（新規事業）', summary: '社内公募で異動。新規事業の企画と事業計画づくり。', achievements: '新規事業の立ち上げ（社内表彰）', learnings: '小さく試して、数字で判断する。', skills: ['事業企画'], satisfaction: 2 },
+    { id: id(), start_date: `${ago(30)}-04-01`, end_date: `${ago(37)}-03-31`, org: 'コンサルティング会社', role: 'コンサルタント', summary: '業務改革・M&A後の統合（PMI）プロジェクト。', achievements: 'PMI プロジェクトを5件リード／財務デューデリジェンスの支援', learnings: '構造化して考える。最悪のシナリオから備える。', skills: ['財務分析', 'PMI', 'プロジェクト管理', '資料作成'], satisfaction: 2 },
+    { id: id(), start_date: `${ago(37)}-04-01`, end_date: null, org: '事業会社（現職）', role: '経営企画マネージャー', summary: '中期経営計画・新規事業投資の評価。', achievements: '中計の策定／新規事業3件の投資判断', learnings: 'チームで成果を出す。任せる勇気。', skills: ['経営企画', 'マネジメント', 'AI活用'], satisfaction: 2 },
   ]
   const skills = [
     ['財務分析', '専門', 4, 5], ['事業企画', '専門', 4, 5], ['プロジェクト管理', '専門', 4, 4], ['マネジメント', 'ヒューマン', 3, 4],
@@ -176,9 +176,9 @@ function buildBase() {
     { title: '子どもと過ごす時間を週14時間以上', area: 'family', horizon: 'q', progress: 70 },
   ].map((g, i) => ({ id: id(), target_date: null, status: 'active', why: '', next_action: '', position: i, ...g }))
   const wheel = [
-    { id: id(), day: dayKey(addDays(now, -300)), scores: { health: 4, work: 6, money: 5, family: 7, people: 5, growth: 5, fun: 4, purpose: 5 }, note: '' },
-    { id: id(), day: dayKey(addDays(now, -160)), scores: { health: 5, work: 6, money: 6, family: 8, people: 5, growth: 6, fun: 4, purpose: 6 }, note: '' },
-    { id: id(), day: dayKey(addDays(now, -20)), scores: { health: 6, work: 7, money: 6, family: 8, people: 4, growth: 7, fun: 3, purpose: 7 }, note: '友人と会う時間が減っている' },
+    { id: id(), day: dayKey(addDays(now, -300)), scores: { health: -2, work: 1, money: 0, family: 2, people: 0, growth: 0, fun: -2, purpose: 0 }, note: '' },
+    { id: id(), day: dayKey(addDays(now, -160)), scores: { health: 0, work: 1, money: 1, family: 3, people: 0, growth: 1, fun: -2, purpose: 1 }, note: '' },
+    { id: id(), day: dayKey(addDays(now, -20)), scores: { health: 1, work: 2, money: 1, family: 3, people: -2, growth: 2, fun: -3, purpose: 2 }, note: '友人と会う時間が減っている' },
   ]
   const acc = (name, kind, i) => ({ id: id(), name, kind, position: i, archived: false })
   const accounts = [acc('普通預金', 'cash', 1), acc('定期預金', 'cash', 2), acc('新NISA（つみたて・成長）', 'invest', 3), acc('特定口座（株式）', 'invest', 4), acc('iDeCo', 'pension', 5), acc('自宅（時価の目安）', 'realestate', 6), acc('住宅ローン', 'loan', 7)]
@@ -225,6 +225,7 @@ function buildBase() {
 
   const out = {
     profile, ld_people: people, ld_trips: trips, ld_events: events, ld_career: career, ld_skills: skills, ld_list_items: lists, ld_quotes: quotes,
+    satScale: 5, // 満足度は −5〜+5（store.js の Local.db が、前の 1〜10 のデモと見分ける）
     ld_risks: risks, ld_goals: goals, ld_wheel: wheel, ld_accounts: accounts, ld_balances: balances,
     ld_cf_plans: [{ id: id(), name: '基本プラン', params: plan, is_default: true }],
     lifelog: demoLifelog(R), health: demoHealth(R), tokens: [],

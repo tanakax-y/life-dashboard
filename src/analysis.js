@@ -1,5 +1,5 @@
 // LifeLog の集計・「デジタルツイン」スコア・ライフDD（自動で見つかるリスクの所見）
-import { dayKey, keyToDate, addDays, startOfWeek, startOfDay, avg, sum, clamp, round, ageAt, todayKey, daysBetween, birthdayIssue } from './lib.js'
+import { dayKey, keyToDate, addDays, startOfWeek, startOfDay, avg, sum, clamp, round, sgn, ageAt, todayKey, daysBetween, birthdayIssue } from './lib.js'
 import { financialAssets, latestBalances } from './sim.js'
 import { mapKey, subjectOf, spKey } from './learn.js'
 
@@ -226,7 +226,7 @@ export function wheelLatest(S) { const w = S.ld_wheel; return w.length ? w[w.len
 export function twinScores({ S, sum: s, health, sim, learn, exercise }) {
   const map = S.profile.settings?.actionMap || {}
   const { perWeek, covered } = dimHoursPerWeek(s, map, 28)
-  const wl = wheelLatest(S)?.scores || {}
+  const wl = wheelLatest(S)?.scores || {} // 自己評価は −5〜+5。ほかの材料とそろえて 0〜1 にして平均する
   const out = []
   // 健康
   {
@@ -237,7 +237,7 @@ export function twinScores({ S, sum: s, health, sim, learn, exercise }) {
     if (st) { xs.push(clamp(st.v / 8000, 0, 1)); parts.push(`歩数 ${Math.round(st.v).toLocaleString()}歩/日`) }
     // 運動は LifeLog の「運動・健康」＋ Studyplus の運動の教材（重なりは1回）。Studyplus を読み込み中（exercise が null）のあいだは入れない
     if (exercise && exercise.days >= 7 && (exercise.h > 0 || perWeek.health != null)) { xs.push(clamp(exercise.h / 2.5, 0, 1)); parts.push(`運動 ${round(exercise.h, 1)}h/週${exercise.sp >= 0.05 ? '（Studyplus 込み）' : ''}`) }
-    if (wl.health) { xs.push(wl.health / 10); parts.push(`自己評価 ${wl.health}/10`) }
+    if (wl.health != null) { xs.push((wl.health + 5) / 10); parts.push(`自己評価 ${sgn(wl.health)}`) }
     out.push({ key: 'health', label: '健康', score: xs.length ? Math.round(avg(xs) * 100) : null, parts })
   }
   // 時間（自己投資）
@@ -251,7 +251,7 @@ export function twinScores({ S, sum: s, health, sim, learn, exercise }) {
   {
     const parts = []; const xs = []
     if (covered >= 7 && S.ld_people.length) { const f = perWeek.family || 0; xs.push(clamp(f / 14, 0, 1)); parts.push(`家族との時間 ${round(f, 1)}h/週`) }
-    if (wl.family) { xs.push(wl.family / 10); parts.push(`自己評価 ${wl.family}/10`) }
+    if (wl.family != null) { xs.push((wl.family + 5) / 10); parts.push(`自己評価 ${sgn(wl.family)}`) }
     out.push({ key: 'family', label: '家族', score: xs.length ? Math.round(avg(xs) * 100) : null, parts })
   }
   // お金
@@ -260,7 +260,7 @@ export function twinScores({ S, sum: s, health, sim, learn, exercise }) {
     if (sim?.mc) { xs.push(sim.mc.success); parts.push(`資産が尽きない確率 ${Math.round(sim.mc.success * 100)}%`) }
     const ef = emergencyMonths(S, sim)
     if (ef != null) { xs.push(clamp(ef / 6, 0, 1)); parts.push(`生活防衛資金 ${round(ef, 1)}ヶ月分`) }
-    if (wl.money) { xs.push(wl.money / 10); parts.push(`自己評価 ${wl.money}/10`) }
+    if (wl.money != null) { xs.push((wl.money + 5) / 10); parts.push(`自己評価 ${sgn(wl.money)}`) }
     out.push({ key: 'money', label: 'お金', score: xs.length ? Math.round(avg(xs) * 100) : null, parts })
   }
   // 成長
@@ -283,15 +283,15 @@ export function twinScores({ S, sum: s, health, sim, learn, exercise }) {
       const past = (S.ld_learn_entries || []).filter(e => e.kind !== 'note' && e.month >= `${y}-01-01` && e.month < cur && e.status !== 'skipped')
       if (past.length >= 3) { const r = past.filter(e => e.status === 'done').length / past.length; xs.push(r); parts.push(`学びの予定の実行 ${Math.round(r * 100)}%（今年）`) }
     }
-    if (wl.growth) { xs.push(wl.growth / 10); parts.push(`自己評価 ${wl.growth}/10`) }
+    if (wl.growth != null) { xs.push((wl.growth + 5) / 10); parts.push(`自己評価 ${sgn(wl.growth)}`) }
     out.push({ key: 'growth', label: '成長', score: xs.length ? Math.round(avg(xs) * 100) : null, parts })
   }
   // 心・生きがい
   {
     const parts = []; const xs = []
     if (s) { const ws = weekList(4).map(w => s.habitRate(w)).filter(v => v != null); if (ws.length) { xs.push(avg(ws)); parts.push(`習慣の達成率 ${Math.round(avg(ws) * 100)}%（4週）`) } }
-    if (wl.purpose) { xs.push(wl.purpose / 10); parts.push(`生きがい 自己評価 ${wl.purpose}/10`) }
-    if (wl.fun) { xs.push(wl.fun / 10); parts.push(`遊び 自己評価 ${wl.fun}/10`) }
+    if (wl.purpose != null) { xs.push((wl.purpose + 5) / 10); parts.push(`生きがい 自己評価 ${sgn(wl.purpose)}`) }
+    if (wl.fun != null) { xs.push((wl.fun + 5) / 10); parts.push(`遊び 自己評価 ${sgn(wl.fun)}`) }
     out.push({ key: 'mind', label: '心・生きがい', score: xs.length ? Math.round(avg(xs) * 100) : null, parts })
   }
   return out
@@ -405,7 +405,7 @@ export function ddFindings({ S, sum: s, health, sim, learn }) {
   // ---- 人生の輪（自己評価） ----
   const wl = wheelLatest(S)
   if (wl) {
-    for (const [k, v] of Object.entries(wl.scores || {})) if (v <= 3) add('mid', '心', `「${WHEEL_LABEL[k] || k}」の満足度が低い`, `自己評価 ${v}/10（${wl.day}）`, '小さく1つ、今週できることを目標に')
+    for (const [k, v] of Object.entries(wl.scores || {})) if (v <= -3) add('mid', '心', `「${WHEEL_LABEL[k] || k}」の満足度が低い`, `自己評価 ${sgn(v)}（${wl.day}）`, '小さく1つ、今週できることを目標に')
     if (daysBetween(keyToDate(wl.day), new Date()) > 120) add('low', '心', 'ライフバランスの自己評価が古い', `最終記録 ${wl.day}`, '季節に1回くらい付け直すと変化が見える')
   }
   // ---- リスク台帳 ----

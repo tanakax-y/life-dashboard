@@ -1,5 +1,5 @@
 // キャリア：自分を知る（目的・アイデンティティ・キャリア構成インタビュー・Will/Can/Must・アンカー・興味・価値観）と、適応力（アダプタビリティ・見えない資産・偶然を活かす力）
-import { html, useState, cls } from '../lib.js'
+import { html, useState, cls, sgn } from '../lib.js'
 import { api } from '../store.js'
 import { Card, InlineText, Stars } from '../ui.js'
 import { CHECKS, INTERVIEW, WORK_PURPOSES, VALUE_CARDS, sheetOf, saveSheet, kindOf, careerSkills, careerLines, bestJobs, roleName, normName } from '../career.js'
@@ -55,7 +55,7 @@ function WillCanMust({ s }) {
   // 材料：Will＝満足度の高かった仕事、Can＝成果とスキル（低いレベルをつけたものは除く）、Must＝いまの役割の仕事
   const rows = s.ld_career, low = new Set(s.ld_skills.filter(k => k.level < 3).map(k => normName(k.name)))
   const refs = {
-    will: bestJobs(rows).map(c => `${roleName(c)}（満足度 ${c.satisfaction}）`),
+    will: bestJobs(rows).map(c => `${roleName(c)}（満足度 ${sgn(c.satisfaction)}）`),
     can: [...[...careerSkills(rows).values()].filter(k => !low.has(k.key)).sort((a, b) => b.years - a.years).map(k => k.name), ...careerLines(rows.filter(c => kindOf(c) === 'job'), 'achievements').map(x => x.text)],
     must: rows.filter(c => kindOf(c) === 'job' && !c.end_date && c.summary).map(c => c.summary),
   }

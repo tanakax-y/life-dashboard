@@ -1,6 +1,6 @@
 // キャリア：経歴（職歴・ライフライン・資格・棚卸の問い）と、スキル（保有スキル・ポータブルスキル・社会人基礎力）
 // 職歴（ld_career）・スキル（ld_skills）・棚卸の問い（settings.reflect）は、以前「振り返り・棚卸」にあったものをそのまま使う
-import { html, useState, useMemo, uuid, keyToDate, dayKey, addDays, todayKey, fmtDate, fmtYM, ymDiff, round, groupBy, avg, cls } from '../lib.js'
+import { html, useState, useMemo, uuid, keyToDate, dayKey, addDays, todayKey, fmtDate, fmtYM, ymDiff, round, groupBy, avg, cls, sgn } from '../lib.js'
 import { api, toast } from '../store.js'
 import { Card, Empty, Pill, FormModal, InlineText, go } from '../ui.js'
 import { Icon } from '../icons.js'
@@ -43,10 +43,10 @@ export function CareerHistory({ s }) {
   const first = jobs.reduce((m, c) => (!m || c.start_date < m ? c.start_date : m), null)
   const years = first ? ymDiff(first, new Date()) : null
   const skills = groupBy(rows.flatMap(c => c.skills || []), x => x)
-  const sat = jobs.filter(c => c.satisfaction)
+  const sat = jobs.filter(c => c.satisfaction != null)
   const refl = s.profile.settings?.reflect || {}
   // 棚卸の問いの横に、経歴から答えの材料を出す
-  const refs = { proud: careerLines(rows, 'achievements').map(x => x.text), learn: careerLines(rows, 'learnings').map(x => x.text), flow: bestJobs(rows).map(c => `${nameOf(c)}（満足度 ${c.satisfaction}）`) }
+  const refs = { proud: careerLines(rows, 'achievements').map(x => x.text), learn: careerLines(rows, 'learnings').map(x => x.text), flow: bestJobs(rows).map(c => `${nameOf(c)}（満足度 ${sgn(c.satisfaction)}）`) }
   const orgs = [...new Set(rows.map(c => c.org).filter(Boolean))]
   const addRole = st => { const l = st.roles[st.roles.length - 1]; setEdit({ kind: 'job', org: st.org, start_date: l.end_date || null }) }
   const del = c => { if (confirm(`「${nameOf(c)}」（${fmtYM(c.start_date)}〜${c.end_date ? fmtYM(c.end_date) : ''}）を削除しますか？`)) removeCareer(rows, c) }
@@ -69,14 +69,14 @@ export function CareerHistory({ s }) {
     ${c.achievements && html`<div class="car-k"><span>成果</span><p>${c.achievements}</p></div>`}
     ${c.learnings && html`<${Learned} c=${c} />`}
     <${MetPeople} s=${s} t="career" id=${c.id} />
-    ${((c.skills || []).length > 0 || c.satisfaction) && html`<div class="tags"><${Skills} c=${c} />${c.satisfaction && html`<span class="muted small">満足度 ${c.satisfaction}/10</span>`}</div>`}
+    ${((c.skills || []).length > 0 || c.satisfaction != null) && html`<div class="tags"><${Skills} c=${c} />${c.satisfaction != null && html`<span class="muted small">満足度 ${sgn(c.satisfaction)}</span>`}</div>`}
   </li>`
   return html`
     <${Card} title="キャリアのサマリー">
       <div class="kv2 cr-sum">
         <div><span>社会人経験</span><b>${years ? `${years.y}年${years.m}ヶ月` : '—'}</b></div>
         <div><span>経験した組織・役割</span><b>${new Set(jobs.map(c => normName(c.org))).size}社・${jobs.length}役割${jobs.length > stints.length ? `（異動 ${jobs.length - stints.length}回）` : ''}</b></div>
-        <div><span>満足度の平均</span><b>${sat.length ? round(avg(sat.map(c => c.satisfaction)), 1) + ' / 10' : '—'}</b></div>
+        <div><span>満足度の平均</span><b>${sat.length ? `${sgn(round(avg(sat.map(c => c.satisfaction)), 1))}（−5〜+5）` : '—'}</b></div>
       </div>
       ${Object.keys(skills).length > 0 && html`<div class="tags" style="margin-top:12px">${Object.entries(skills).sort((a, b) => b[1].length - a[1].length).map(([k, v]) => html`<span class="tag-cloud" style=${{ fontSize: `${12 + Math.min(6, v.length * 2)}px` }}>${k}${v.length > 1 && html`<small>×${v.length}</small>`}</span>`)}</div>`}
     <//>
@@ -128,7 +128,7 @@ function CareerModal({ edit, orgs, rows, skills, onClose }) {
     { key: 'achievements', label: '成果・活動・誇れること', type: 'textarea', full: true },
     { key: 'learnings', label: '学び・教訓', type: 'textarea', full: true },
     metField('出会った人・お世話になった人（上司・同僚・先生・友人など）'),
-    { key: 'satisfaction', label: '満足度', type: 'range', min: 1, max: 10 },
+    { key: 'satisfaction', label: '満足度', type: 'range', min: -5, max: 5, hint: '−5（とても不満）〜 0（ふつう）〜 +5（とても満足）。人生曲線に重ねて出ます' },
     { key: 'skills', label: '身についたスキル', type: 'tags', full: true, hint: 'スキルのタブの「保有スキル」にも出ます' },
   ]
   // ほかの経歴や保有スキルで使っている名前から選べるように（表記がそろうと、1つのスキルとしてまとまる）
@@ -150,7 +150,7 @@ function CareerModal({ edit, orgs, rows, skills, onClose }) {
 // ライフライン：過去の出来事の「そのときの気持ち」と満足度を年齢で描き、下に経歴の帯を並べる
 function LifeLine({ s }) {
   const b = s.profile.birthday
-  const sub = '点と線は出来事の「そのときの気持ち」（−5〜+5）、緑は仕事や学校の「満足度」（1〜10 を −5〜+5 に）。満足度が未入力の期間は空けています。山と谷の理由に、自分の大事にしているものが出ます'
+  const sub = '点と線は出来事の「そのときの気持ち」（−5〜+5）、緑は仕事や学校の「満足度」（−5〜+5）。満足度が未入力の期間は空けています。山と谷の理由に、自分の大事にしているものが出ます'
   if (!b || !lifeChartReady(s)) return html`<${Card} title="ライフライン（気持ちの浮き沈み）" sub=${sub}><${Empty} icon="〰️" text=${!b ? '設定で誕生日を入れると、年齢を横軸に描きます。' : '振り返り・棚卸で、過去の出来事に気持ちの点数（−5〜+5）をつけると曲線になります。'} action=${html`<button class="btn soft" onClick=${() => go(!b ? 'settings' : 'years', !b ? '' : 'curve')}>${!b ? '設定へ' : '振り返り・棚卸へ'}</button>`} /><//>`
   return html`<${Card} title="ライフライン（気持ちの浮き沈み）" sub=${sub} right=${html`<button class="link" onClick=${() => go('years', 'curve')}>人生曲線を開く</button>`}>
     <${LifeChart} s=${s} />
